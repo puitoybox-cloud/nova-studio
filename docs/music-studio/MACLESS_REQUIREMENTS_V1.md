@@ -4,7 +4,7 @@
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **91**、残数 **44**、受入確認率 **67.41%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **93**、残数 **42**、受入確認率 **68.89%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -21,7 +21,7 @@ A：総数 **135**、証拠付き完了 **91**、残数 **44**、受入確認率
 | 5 | 4 | 1 | 3 | 1 | 1 |
 | 6 | 4 | 4 | 0 | 1 | 0 |
 | 7 | 6 | 6 | 0 | 1 | 1 |
-| 8 | 5 | 2 | 3 | 1 | 1 |
+| 8 | 5 | 4 | 1 | 1 | 1 |
 | 9 | 4 | 4 | 0 | 1 | 1 |
 | 10 | 8 | 3 | 5 | 1 | 1 |
 | 11 | 3 | 2 | 1 | 1 | 1 |
@@ -92,8 +92,8 @@ A：総数 **135**、証拠付き完了 **91**、残数 **44**、受入確認率
 | MS07-C01 | C | 生成モデルとSection配置方針 | open | 未確認 |
 | MS08-A01 | A | Arrangement exact changing-meter entry is an anchor and leaves source MIDI and workspace unchanged | verified | [tests/music-studio-ai-arrangement-entry.test.js](../../tests/music-studio-ai-arrangement-entry.test.js) — `Arrangement exact changing-meter entry is an anchor and leaves source MIDI and workspace unchanged` |
 | MS08-A02 | A | 複数Sectionアレンジの実生成 | open | MS08-C01 |
-| MS08-A03 | A | 単一Track再生成 | open | MS08-C01 |
-| MS08-A04 | A | 複数Track再生成 | open | MS08-C01 |
+| MS08-A03 | A | 単一Track再生成 | verified | [scripts/music-arrangement-wav-browser.cjs](../../scripts/music-arrangement-wav-browser.cjs) — `Single track real model WAV comparison and approved addition or replacement with persistent Undo/Redo and exact PCM restoration` |
+| MS08-A04 | A | 複数Track再生成 | verified | [scripts/music-arrangement-wav-browser.cjs](../../scripts/music-arrangement-wav-browser.cjs) — `Real model WAV orchestration of piano and bass with locked interval and unchanged melody, comparison, Undo/Redo and exact archive recovery` |
 | MS08-A05 | A | メロディ固定と範囲固定の保存往復 | verified | [scripts/music-harmony-follow-browser.cjs](../../scripts/music-harmony-follow-browser.cjs) — `melody and range locks both survive arrangement` |
 | MS08-B01 | B | 音色と演奏表現の聴取 | open | 未確認 |
 | MS08-C01 | C | Destinationと音源生成モデルの契約 | open | 未確認 |
@@ -235,7 +235,7 @@ A：総数 **135**、証拠付き完了 **91**、残数 **44**、受入確認率
 
 | 分類 | 開始時点 | 現在の未完了 |
 |---|---:|---:|
-| 実装が必要 | 34 | 12 |
+| 実装が必要 | 34 | 10 |
 | 実装済み・検証不足 | 23 | 2 |
 | 仕様判断待ち | 41 | 30 |
 
@@ -269,8 +269,8 @@ A：総数 **135**、証拠付き完了 **91**、残数 **44**、受入確認率
 | MS07-A05 | 実装が必要 | verified |
 | MS07-A06 | 実装が必要 | verified |
 | MS08-A02 | 実装が必要 | open |
-| MS08-A03 | 実装が必要 | open |
-| MS08-A04 | 実装が必要 | open |
+| MS08-A03 | 実装が必要 | verified |
+| MS08-A04 | 実装が必要 | verified |
 | MS08-A05 | 実装が必要 | verified |
 | MS09-A02 | 実装が必要 | verified |
 | MS09-A03 | 実装が必要 | verified |

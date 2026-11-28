@@ -1101,8 +1101,15 @@
       "feature": 8,
       "category": "A",
       "requirement": "単一Track再生成",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-arrangement-wav-browser.cjs",
+          "acceptance": "Single track real model WAV comparison and approved addition or replacement with persistent Undo/Redo and exact PCM restoration",
+          "run": "verification/music-arrangement-wav-history-20261129.json",
+          "declaration": "WAV history changed unrelated sources or MIDI"
+        }
+      ],
       "dependsOn": [
         "MS08-C01"
       ],
@@ -1110,7 +1117,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。単一Track再生成のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実モデルの単一トラック候補2案をWAVで比較試聴。事前承認・取消、WAV追加／差し替え、Undo/Redo、元MIDI・未選択トラック・固定区間と範囲外のPCM保持を確認。Chromium完全再起動とArchive復元後のPCM一致およびRedoを確認。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -1122,8 +1129,15 @@
       "feature": 8,
       "category": "A",
       "requirement": "複数Track再生成",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-arrangement-wav-browser.cjs",
+          "acceptance": "Real model WAV orchestration of piano and bass with locked interval and unchanged melody, comparison, Undo/Redo and exact archive recovery",
+          "run": "verification/music-arrangement-wav-history-20261129.json",
+          "declaration": "WAV history changed unrelated sources or MIDI"
+        }
+      ],
       "dependsOn": [
         "MS08-C01"
       ],
@@ -1131,7 +1145,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。複数Track再生成のproduction受入と、依存するC01の残件を照合する。",
+        "note": "ピアノとベースを実モデル候補の対象にし、対象2トラックのWAV追加／差し替え、元PCM・固定範囲・範囲外とメロディ固定を照合。候補比較、事前承認・取消、Undo/Redo、完全再起動・Archive復元を確認。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -4387,6 +4401,10 @@
     {
       "date": "2026-11-29 JST",
       "reason": "91/135 verified。MS11-A03を実合成・非破壊再生成・完全再起動・Archive復元で受入。MS09-A02は同一正解WAVで700/800一致に改善。"
+    },
+    {
+      "date": "2026-11-29 JST",
+      "reason": "93/135 verified。MS08-A03・MS08-A04を単一／複数トラックの実モデルWAV編曲・Undo/Redo・完全復元で受入。"
     }
   ]
 }
