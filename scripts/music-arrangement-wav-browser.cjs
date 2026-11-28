@@ -8,7 +8,7 @@ async function run(){
   const origin=new URL(process.env.NOVA_HARMONY_ORIGIN||'http://127.0.0.1:8776');
   assert.equal(origin.hostname,'127.0.0.1');
   const profile=await mkdtemp(join(tmpdir(),'nova-sections-'));
-  const external=[],multiple=process.argv.includes('--multiple');
+  const external=[],sections=process.argv.includes('--sections'),multiple=sections||process.argv.includes('--multiple');
   let browser;
   async function open(){
     browser=await chromium.launchPersistentContext(profile,{headless:true,args:['--autoplay-policy=no-user-gesture-required'],viewport:{width:1180,height:820},
@@ -28,7 +28,7 @@ async function run(){
   }
   try{
     let page=await open();
-    const arrangement=await page.evaluate(async multiple=>{
+    const arrangement=await page.evaluate(async ({multiple,sections})=>{
       const app=MusicStudio,core=MusicStudioEditor,panel=MusicStudioAIAssistantPanel,id='voicing-and-locks';
       const repo=app.indexedDbRepository();app.setRepository(repo);
       const note=(id,pitch,startTick)=>({id,pitch,startTick,durationTicks:120,velocity:80});
@@ -48,44 +48,71 @@ async function run(){
         if(!locks.addRangeLock(session,core,{trackId,startTick,endTick}).changed)throw Error('arrangement lock failed');
       }
       panel.setTab(id,'candidates');
-      document.querySelector('#aiSectionName').value='chorus';
-      for(const role of ['piano','bass','strings','drums'])document.querySelector('#aiSection'+role).checked=targets.includes(role);
-      for(const role of targets)document.querySelector('#aiSectionTarget'+role).value=role;
-      panel.saveSectionArrangement(id);panel.confirmApprovedChange(id);
-      document.querySelector('#aiRemakeMode').value='ensemble';
-      document.querySelector('#aiModelChords').value='Cadd9/E G7/B';
-      const before=structuredClone(session.midiData);
-      await panel.generateLocalModel(id);
-      const record=panel._states.get(id),set=record.state.workspace.candidateSets.at(-1),voicings=[];
-      if(set?.candidates.length!==3||set.candidates.some(c=>c.value.ensemble?.chords!=='Cadd9/E G7/B'||!c.value.modelGeneration))throw Error(record.message);
-      for(const variant of ['A','B']){
-        panel.previewCandidate(id,variant);
-        const notes=record.candidatePreview?.result.changes.adds||[];
-        const first=notes.filter(n=>n.startTick>=1920&&n.startTick<2400);
-        if(first.length<4||first[0].pitch%12!==4||![0,2,4,7].every(pc=>first.some(n=>n.pitch%12===pc)))throw Error('extended chord or slash bass lost');
-        voicings.push(first.map(n=>[n.pitch,n.startTick]));
-        await panel.auditionCandidate(id,variant);
-        if(!record.message.includes('試聴中'))throw Error(record.message);
-        app.editorStopCandidateAudition();
+      const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),voicings=[];
+      let after;
+      if(sections){
+        for(const [from,to,name] of [[1,2,'verse'],[3,4,'chorus']]){
+          core.setEditRange(session,{startMeasure:from,endMeasure:to});
+          app.repaintEditor();
+          panel.setTab(id,'candidates');
+          document.querySelector('#aiSectionName').value=name;
+          for(const role of ['piano','bass','strings','drums'])document.querySelector('#aiSection'+role).checked=targets.includes(role);
+          for(const role of targets)document.querySelector('#aiSectionTarget'+role).value=role;
+          panel.saveSectionArrangement(id);panel.confirmApprovedChange(id);
+        }
+        after=structuredClone(session.midiData);
+        panel.generateWholeSong(id);
+        await panel.confirmApprovedChange(id);
+        const record=panel._states.get(id),set=record.state.workspace.candidateSets.at(-1);
+        if(set?.candidates.length!==3||new Set(set.candidates[0].value.ensemble.wholeSong.parts.map(part=>part.ensemble.section.name)).size!==2)
+          throw Error(record.message);
+      }else{
+        document.querySelector('#aiSectionName').value='chorus';
+        for(const role of ['piano','bass','strings','drums'])document.querySelector('#aiSection'+role).checked=targets.includes(role);
+        for(const role of targets)document.querySelector('#aiSectionTarget'+role).value=role;
+        panel.saveSectionArrangement(id);panel.confirmApprovedChange(id);
+        document.querySelector('#aiRemakeMode').value='ensemble';
+        document.querySelector('#aiModelChords').value='Cadd9/E G7/B';
+        const before=structuredClone(session.midiData);
+        await panel.generateLocalModel(id);
+        const record=panel._states.get(id),set=record.state.workspace.candidateSets.at(-1);
+        if(set?.candidates.length!==3||set.candidates.some(c=>c.value.ensemble?.chords!=='Cadd9/E G7/B'||!c.value.modelGeneration))throw Error(record.message);
+        for(const variant of ['A','B']){
+          panel.previewCandidate(id,variant);
+          const notes=record.candidatePreview?.result.changes.adds||[];
+          const first=notes.filter(n=>n.startTick>=1920&&n.startTick<2400);
+          if(first.length<4||first[0].pitch%12!==4||![0,2,4,7].every(pc=>first.some(n=>n.pitch%12===pc)))throw Error('extended chord or slash bass lost');
+          voicings.push(first.map(n=>[n.pitch,n.startTick]));
+          await panel.auditionCandidate(id,variant);
+          if(!record.message.includes('試聴中'))throw Error(record.message);
+          app.editorStopCandidateAudition();
+        }
+        if(JSON.stringify(voicings[0].map(n=>n[0]))===JSON.stringify(voicings[1].map(n=>n[0])))throw Error('voicings must differ');
+        panel.previewCandidate(id,'B');panel.applyCandidatePreview(id,'B');
+        if(record.approval?.kind!=='candidate'||!same(before,session.midiData))throw Error('preapproval voicing boundary');
+        panel.confirmApprovedChange(id);
+        after=structuredClone(session.midiData);
+        const originalPiano=before.tracks.find(t=>t.id==='piano');
+        const piano=after.tracks.find(t=>t.id==='piano');
+        if(same(originalPiano,piano)||!same(before.tracks.filter(t=>!targets.includes(t.id)),after.tracks.filter(t=>!targets.includes(t.id)))||
+           !same(before.editor.measureLocks,after.editor.measureLocks))throw Error('melody and range locks both survive arrangement');
+        for(const note of originalPiano.notes.filter(n=>n.id==='locked'||n.id==='pianoout')){
+          if(!same(note,piano.notes.find(n=>n.id===note.id)))throw Error('protected piano note changed');
+        }
+        core.undo(session);if(!same(before,session.midiData))throw Error('voicing Undo');
+        core.redo(session);if(!same(after,session.midiData))throw Error('voicing Redo');
+        if(!(await app.saveMidiEditor({silent:true})).ok)throw Error('voicing save');
+        await panel.generateLocalModel(id);
       }
-      if(JSON.stringify(voicings[0].map(n=>n[0]))===JSON.stringify(voicings[1].map(n=>n[0])))throw Error('voicings must differ');
-      panel.previewCandidate(id,'B');panel.applyCandidatePreview(id,'B');
-      const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-      if(record.approval?.kind!=='candidate'||!same(before,session.midiData))throw Error('preapproval voicing boundary');
-      panel.confirmApprovedChange(id);
-      const after=structuredClone(session.midiData),originalPiano=before.tracks.find(t=>t.id==='piano');
-      const piano=after.tracks.find(t=>t.id==='piano');
-      if(same(originalPiano,piano)||!same(before.tracks.filter(t=>!targets.includes(t.id)),after.tracks.filter(t=>!targets.includes(t.id)))||
-         !same(before.editor.measureLocks,after.editor.measureLocks))throw Error('melody and range locks both survive arrangement');
-      for(const note of originalPiano.notes.filter(n=>n.id==='locked'||n.id==='pianoout')){
-        if(!same(note,piano.notes.find(n=>n.id===note.id)))throw Error('protected piano note changed');
-      }
-      core.undo(session);if(!same(before,session.midiData))throw Error('voicing Undo');
-      core.redo(session);if(!same(after,session.midiData))throw Error('voicing Redo');
-      if(!(await app.saveMidiEditor({silent:true})).ok)throw Error('voicing save');
-      await panel.generateLocalModel(id);
       if(!(await app.saveMidiEditor({silent:true})).ok)throw Error('save candidates');
       const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+      function selectWav(variant){
+        if(sections){
+          document.querySelector('#aiFrom'+variant).value='2';
+          document.querySelector('#aiTo'+variant).value='3';
+        }
+        panel.previewCandidate(id,variant);
+      }
       const previews=[];
       const NativeAudio=window.Audio;
       window.Audio=function(url){
@@ -96,7 +123,7 @@ async function run(){
       const previewHashes=[];
       try{
         for(const variant of ['A','B']){
-          panel.previewCandidate(id,variant);
+          selectWav(variant);
           await panel.listenArrangementWav(id,variant);
           const audio=previews.at(-1);
           if(!audio||audio.paused)throw Error('WAV audition did not play: '+panel._states.get(id).message);
@@ -108,7 +135,7 @@ async function run(){
       }finally{window.Audio=NativeAudio;}
       const pick=async base=>{
         panel.chooseArrangementWavBase(id,base);
-        panel.previewCandidate(id,'B');
+        selectWav('B');
         const count=(await repo.get(id)).longWavAssets.length;
         panel.approveArrangementWav(id,'B');
         if(panel._states.get(id).approval?.kind!=='arrangementWav'||(await repo.get(id)).longWavAssets.length!==count)
@@ -141,13 +168,18 @@ async function run(){
         if(!a.subarray(first,last).every((value,i)=>b[first+i]===value))throw Error('protected WAV byte changed');
       }
       if(JSON.stringify(hashes[0])===JSON.stringify(hashes[2]))throw Error('replacement unchanged');
+      if(sections)for(const [first,last] of [[at(1920),at(3700)],[at(3840),at(5760)]]){
+        if(a.subarray(first,last).every((value,i)=>b[first+i]===value))throw Error('section PCM did not change');
+      }
       return {id,after,voicings,ids,hashes};
-    },multiple);
+    },{multiple,sections});
     await browser.close();
     page=await open();
     const saved=await page.evaluate(id=>MusicStudio.indexedDbRepository().get(id),arrangement.id);
     assert.deepEqual(saved.midiData,arrangement.after,'voicings and both lock types survive Chromium restart');
-    assert.equal(saved.aiWorkspace.candidateSets.at(-1).candidates[1].value.ensemble.chords,'Cadd9/E G7/B');
+    const savedCandidate=saved.aiWorkspace.candidateSets.at(-1).candidates[1];
+    if(sections)assert.equal(savedCandidate.value.ensemble.wholeSong.parts.length,4);
+    else assert.equal(savedCandidate.value.ensemble.chords,'Cadd9/E G7/B');
     const restored=await page.evaluate(async ({id,ids,hashes})=>{
       const app=MusicStudio;
       const archive=await app.createLongWavArchive();
@@ -171,7 +203,7 @@ async function run(){
     },arrangement);
     assert.equal(restored,true);
     assert.deepEqual(external,[]);
-    console.log(JSON.stringify({voicings:arrangement.voicings,external:0,restart:true,archive:true,wavAdd:true,wavReplace:true,compare:true,cancel:true,undoRedo:true,multiple}));
+    console.log(JSON.stringify({voicings:arrangement.voicings,external:0,restart:true,archive:true,wavAdd:true,wavReplace:true,compare:true,cancel:true,undoRedo:true,multiple,sections:sections?2:0}));
   }finally{
     await browser?.close();
     await rm(profile,{recursive:true,force:true});

@@ -1,14 +1,15 @@
 {
   "date": "2026-11-29 JST",
   "baselineHead": "cc70fac029d826f03f2a7fbbc8c73f2251c24ff2",
-  "passed": 2,
+  "passed": 3,
   "failed": 0,
   "acceptedCases": [
     "Single track real model WAV comparison and approved addition or replacement with persistent Undo/Redo and exact PCM restoration",
-    "Real model WAV orchestration of piano and bass with locked interval and unchanged melody, comparison, Undo/Redo and exact archive recovery"
+    "Real model WAV orchestration of piano and bass with locked interval and unchanged melody, comparison, Undo/Redo and exact archive recovery",
+    "Real model verse and chorus WAV replacement modifies both selected sections while preserving locked and out-of-range PCM"
   ],
   "sourceHashes": {
-    "scripts/music-arrangement-wav-browser.cjs": "0aa5a1c3c4ea341380b89d8e5b67d389902d17667bbcb91f1ff26f5ec4da2960"
+    "scripts/music-arrangement-wav-browser.cjs": "f3604f2633a7abf58a6a9592c2b11450183a00a6a064fafcc70f4c509805f3ad"
   },
   "runtimeHashes": {
     "music-studio.html": "08a7c8c2c12886885c665057e276857b3b1da218d2678f43917c343a1a2f03a0",
@@ -69,7 +70,8 @@
       "compare": true,
       "cancel": true,
       "undoRedo": true,
-      "multiple": false
+      "multiple": false,
+      "sections": 0
     },
     "multiple": {
       "voicings": [
@@ -126,7 +128,21 @@
       "compare": true,
       "cancel": true,
       "undoRedo": true,
-      "multiple": true
+      "multiple": true,
+      "sections": 0
+    },
+    "sections": {
+      "voicings": [],
+      "external": 0,
+      "restart": true,
+      "archive": true,
+      "wavAdd": true,
+      "wavReplace": true,
+      "compare": true,
+      "cancel": true,
+      "undoRedo": true,
+      "multiple": true,
+      "sections": 2
     }
   }
 }
