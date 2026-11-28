@@ -206,6 +206,7 @@ async function run() {
         measures.forEach((notes, offset)=>notes.forEach(([beat,pitch],j)=>{
           const tick=(bar+offset)*1920+beat*480;
           const duration=Math.round(((notes[j+1]?.[0]??4)-beat)*480)-(j===notes.length-1?72:28);
+          if(bar===32&&offset===1&&j===3)pitch+=2;
           add('melody',pitch,tick,duration,(bar>=20?88:76)+(beat%1===0?6:0));
           if(bar>=20&&bar<36){
             const thirdBelow=scale.includes((pitch-3)%12)?pitch-3:pitch-4;
