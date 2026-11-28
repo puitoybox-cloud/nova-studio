@@ -50,7 +50,8 @@
       "c9fd95244d7993ccfed04ec332aa62d20460ae7b",
       "ac3b8c04c922e6d43075613108376994bb33f197",
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
-      "ea8913f37a0af3196b83916bffe4f9740b2c7490"
+      "ea8913f37a0af3196b83916bffe4f9740b2c7490",
+      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -72,7 +73,8 @@
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
       "86227181fce006dd370f62ad443636a5ffb4c80c",
-      "ea8913f37a0af3196b83916bffe4f9740b2c7490"
+      "ea8913f37a0af3196b83916bffe4f9740b2c7490",
+      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
@@ -1555,8 +1557,15 @@
       "feature": 11,
       "category": "A",
       "requirement": "試聴中の日本語部分修正",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-live-vocal-correction-browser.cjs",
+          "acceptance": "Playback-selected Japanese score correction with real Sinsy range A/B, cancellation, non-destructive adoption and persistent Undo/Redo",
+          "run": "verification/music-live-vocal-correction-20261129.json",
+          "declaration": "audio position did not select the second note"
+        }
+      ],
       "dependsOn": [
         "MS11-C01"
       ],
@@ -1564,7 +1573,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。試聴中の日本語部分修正のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実Chromiumで試聴位置に対応する音符を選択。歌詞・発音・MIDI音程・音長の修正をプレビューして取消または承認し、Sinsyで対象小節だけを再生成。比較試聴後に譜面・別テイクを採用。元テイク・範囲外PCM、Undo/Redo、Chromium再起動とArchive復元を照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -4416,6 +4425,10 @@
     {
       "date": "2026-11-29 JST",
       "reason": "94/135 verified。MS08-A02を実モデルによる複数SectionのWAV編曲・保護区間のバイト一致・復元で受入。"
+    },
+    {
+      "date": "2026-11-29 JST",
+      "reason": "95/135 verified。MS11-A02を試聴位置連動編集・Sinsy範囲再生成・非破壊採用・復元で受入。"
     }
   ]
 }
