@@ -146,3 +146,19 @@ serialization), actual base/token `onnxCalls`, and summed raw `midiBytes`.
 Counts measure ONNX invocations, not output notes. Timing excludes HTTP transfer
 and checkpoint/backup serialization. These measurements do not assert a speedup,
 peak memory, eight-minute completion or musical quality.
+
+### Optional local Japanese composition planner
+
+Run a compatible chat-completions server on the same device, bound to
+`127.0.0.1` (for example, llama.cpp with a separately obtained GGUF model).
+Start the Music Studio host with `--planner-port PORT` and its usual
+`--weights` option. In New Song, enter the brief or reference lyrics and
+choose the local text-model proposal. The host sends only those two fields to
+the configured loopback port and validates the four returned music settings
+before publishing a preview. The existing rule proposal remains available.
+The text model proposes BPM, key, mood and genre. Rules still build sections,
+instrumentation and harmony, while SkyTNT generates the melody.
+
+Model weights and the planner runtime are separate installation components.
+Use a dedicated loopback port, and review the proposal before generating or
+saving a project.

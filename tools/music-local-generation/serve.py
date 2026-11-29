@@ -8,6 +8,7 @@ import secrets
 import ssl
 import time
 import ipaddress
+from http.client import HTTPConnection
 import io
 from http.cookies import SimpleCookie
 import tempfile
@@ -22,6 +23,48 @@ from synthesis_process import run_synthesis
 from package_paths import web_root
 ROOT = web_root(Path(__file__).resolve().parent)
 LOCK = threading.Lock()
+
+
+def plan_japanese_song(port, data):
+    brief, lyrics = data.get('brief'), data.get('lyrics')
+    if not isinstance(brief, str) or not isinstance(lyrics, str) or not (brief.strip() or lyrics.strip()):
+        raise ValueError('planner-text-required')
+    if len(brief) > 1000 or len(lyrics) > 4000:
+        raise ValueError('planner-text-limit')
+    fields = {
+        'bpm': {'type': 'integer', 'minimum': 30, 'maximum': 240},
+        'key': {'type': 'string', 'enum': [n + suffix for n in ('C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B') for suffix in ('','m')]},
+        'mood': {'type': 'string', 'enum': ['優しい', '切ない', '明るい']},
+        'genre': {'type': 'string', 'enum': ['ballad', 'pop']},
+    }
+    schema = {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
+    body = {
+        'messages': [
+            {'role': 'system', 'content': 'あなたは日本語の作曲プランナーです。指示と歌詞の意味を読み取り、BPM、調、曲調、ジャンルをJSONで提案してください。明示されたBPMと調を優先してください。'},
+            {'role': 'user', 'content': json.dumps({'作曲指示': brief, '参考歌詞': lyrics}, ensure_ascii=False)},
+        ],
+        'response_format': {'type': 'json_schema', 'json_schema': {'name': 'song_plan', 'schema': schema}},
+        'temperature': 0, 'max_tokens': 160, 'stream': False,
+    }
+    connection = HTTPConnection('127.0.0.1', port, timeout=90)
+    try:
+        connection.request('POST', '/v1/chat/completions', json.dumps(body),
+                           {'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536:
+            raise ValueError('planner-invalid-response')
+        reply = json.loads(raw)
+        plan = json.loads(reply['choices'][0]['message']['content'])
+        if (not isinstance(plan, dict) or set(plan) != set(fields)
+                or type(plan['bpm']) is not int or not 30 <= plan['bpm'] <= 240
+                or any(plan[k] not in fields[k]['enum'] for k in ('key', 'mood', 'genre'))):
+            raise ValueError('planner-invalid-music-settings')
+        return {'plan': plan, 'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+        raise ValueError('planner-invalid-response') from error
+    finally:
+        connection.close()
 
 
 def sinsy_preroll_seconds(tree):
@@ -154,7 +197,7 @@ def handler(options, port, token):
             if not self.allowed(): return self.send_error(403)
             if not self.authenticated(): return self.pairing_page()
             if self.path == '/__nova_generation/status':
-                return self.reply(200, {'token': token, 'composer': bool(options.weights), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
+                return self.reply(200, {'token': token, 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
             # Never expose hidden files or runtime/model directories through static serving.
             from urllib.parse import unquote
             relative = unquote(self.path.split('?', 1)[0])
@@ -173,12 +216,20 @@ def handler(options, port, token):
             if self.allowed() and remote and self.path == '/__nova_generation/pair': return self.pair()
             if not self.authenticated() or not self.allowed() or self.headers.get('Origin') != origin or not secrets.compare_digest(self.headers.get('X-Nova-Generation', ''), token):
                 return self.send_error(403)
-            if self.path not in ['/__nova_generation/compose', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
+            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
             try:
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1100000: return self.send_error(413)
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict): raise ValueError('generation-object-required')
+                if self.path == '/__nova_generation/plan':
+                    planner = getattr(options, 'planner_port', None)
+                    if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
+                    if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
+                    try:
+                        return self.reply(200, plan_japanese_song(planner, data))
+                    finally:
+                        LOCK.release()
                 singing = self.path.endswith(('/sing', '/cancel-sing'))
                 jobs = singer_jobs if singing else composer_jobs
                 if self.path.endswith(('/cancel-compose', '/cancel-sing')):
@@ -214,9 +265,11 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port', type=int, default=8766); p.add_argument('--weights', type=Path)
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
+    p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
     p.add_argument('--lan-ip', help='Explicit private IPv4 address; HTTPS certificate required')
     p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)
     options = p.parse_args()
+    if options.planner_port is not None and (not 1024 <= options.planner_port <= 65535 or options.planner_port == options.port): p.error('planner port outside bounds or conflicts with host port')
     bind = '127.0.0.1'
     if options.lan_ip:
         address = ipaddress.ip_address(options.lan_ip)
