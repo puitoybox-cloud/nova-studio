@@ -11,8 +11,8 @@
   "runtimeHashes": {
     "music-studio.html": "813a0fa0f4b8a41588f6f8601a6db0294223e304fb6575226c91e74682994313",
     "music-studio.js": "a9752328776c1011b1b33e63d538de193f26f854691841f28fa233397aa066ed",
-    "music-studio-ai-composition.js": "f87fa507f5ab9640d326071d7b89d954bf520b7587576f92dc6a73a0db894e90",
-    "music-studio-ai-assistant-panel.js": "ce8c98015ed85fcee592e1d155601486bbd50356723911936fbe321cf0b1aa5a"
+    "music-studio-ai-composition.js": "242bb200ee736137c71120af17dd963554d678f597134b248d643c80750b1542",
+    "music-studio-ai-assistant-panel.js": "9d3b4b5ce81204bac6f31ac5ba82662a9289203a1940556a54079ccccebaba03"
   },
   "observed": [
     {

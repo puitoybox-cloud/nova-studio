@@ -206,7 +206,8 @@
     ],
     "tools/music-local-generation/serve.py": [
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
-    ]
+    ],
+    "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c"
   },
   "requirements": [
     {

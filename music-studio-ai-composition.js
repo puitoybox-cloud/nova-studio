@@ -670,6 +670,45 @@
     const difference=candidates[0].score-candidates[1].score;
     return {seconds,status:difference<.13?'ambiguous':'candidate',candidates:candidates.slice(0,3)};
   }
+  function wavMeterCandidates(flux,hopsPerSecond,bpm){
+    if(!bpm)return [];
+    const period=60*hopsPerSecond/bpm;
+    const radius=Math.max(1,Math.floor(period*.10));
+    const onsets=new Float64Array(flux.length);
+    for(let i=0;i<flux.length;i++){
+      let peak=0;
+      for(let j=Math.max(0,i-radius);j<=Math.min(flux.length-1,i+radius);j++)peak=Math.max(peak,flux[j]);
+      onsets[i]=peak;
+    }
+    let best=[],weight=0;
+    for(let phase=0;phase<period;phase++){
+      const beats=[];
+      for(let pos=phase;pos<onsets.length;pos+=period)beats.push(onsets[Math.round(pos)]??0);
+      const mean=beats.reduce((sum,value)=>sum+value,0)/beats.length;
+      if(mean>weight){best=beats;weight=mean;}
+    }
+    if(best.length<12||weight===0)return [];
+    const candidates=[];
+    for(const beatsPerBar of [3,4]){
+      const bars=Math.floor(best.length/beatsPerBar);
+      if(bars<4)continue;
+      const first=Array(beatsPerBar).fill(0),second=Array(beatsPerBar).fill(0);
+      const split=Math.floor(bars/2);
+      for(let bar=0;bar<bars;bar++){
+        const target=bar<split?first:second;
+        const beats=best.slice(bar*beatsPerBar,(bar+1)*beatsPerBar);
+        const total=beats.reduce((a,b)=>a+b,0);
+        if(total)beats.forEach((beat,phase)=>{target[phase]+=beat/total;});
+      }
+      const strongest=list=>list.indexOf(Math.max(...list));
+      if(strongest(first)!==strongest(second))continue;
+      const peak=strongest(first);
+      const prominence=(values,divisor)=>(values[peak]-Math.max(...values.filter((_,i)=>i!==peak)))*beatsPerBar/divisor;
+      const score=Math.min(prominence(first,split),prominence(second,bars-split));
+      if(score>=.09)candidates.push({meter:beatsPerBar+'/4',score});
+    }
+    return candidates.sort((a,b)=>b.score-a.score);
+  }
   async function analyzeWavTempo(file){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
     const limitSeconds=120,envelope=[];
@@ -732,7 +771,7 @@
       if(peak.score<peaks[0].score*.65||candidates.length===3)break;
       if(candidates.every(item=>Math.abs(item.bpm-peak.bpm)>2))candidates.push(peak);
     }
-    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds};
+    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds,meters:candidates.flatMap(({bpm})=>wavMeterCandidates(flux,hopsPerSecond,bpm).map(meter=>({...meter,bpm})))};
   }
   async function analyzeWavChords(file,session,core){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
