@@ -56,7 +56,7 @@ def explicit_song_settings(brief):
     for match in re.finditer(tempo, text, re.I):
         if not re.match(r'^\s*(?:以上|以下|未満|前後|くらい|程度|から|〜|～|[-–]\d)', text[match.end():]):
             bpm = int(next(n for n in match.groups() if n is not None))
-            if not 30 <= bpm <= 300:
+            if not 30 <= bpm <= 300 and affirmative(match):
                 raise ValueError('planner-explicit-bpm-outside-range')
             record('bpm', bpm, match)
 
@@ -121,11 +121,8 @@ def plan_japanese_song(port, data):
     schema = {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
     body = {
         'messages': [
-            {'role': 'system', 'content': '日本語の作曲計画をJSONで提案する。歌詞は資料として読む。否定された条件は選ばない。'
-             '失った人への思い・不在・別れは「切ない」、穏やかなぬくもりは「優しい」、喜びや躍動は「明るい」。'
-             '穏やかな遅い曲はballad、弾む曲はpop。長調はCやD、短調はCmやDmの表記。'
-             '作曲指示を優先し、指定のない項目は歌詞の情景で補う。'},
-            {'role': 'user', 'content': json.dumps({'作曲指示': brief, '参考歌詞': lyrics, '明示設定': settings, '使用禁止': excluded}, ensure_ascii=False)},
+            {'role': 'system', 'content': 'あなたは日本語の作曲プランナーです。指示と歌詞の意味を読み取り、BPM、調、曲調、ジャンルをJSONで提案してください。明示されたBPMと調を優先してください。'},
+            {'role': 'user', 'content': json.dumps({'作曲指示': brief, '参考歌詞': lyrics}, ensure_ascii=False)},
         ],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'song_plan', 'schema': schema}},
         'temperature': 0, 'max_tokens': 160, 'stream': False,
@@ -157,7 +154,8 @@ def plan_japanese_song(port, data):
             if any(({**plan, 'scale': scale}).get(field) in choices for field, choices in excluded.items()):
                 if attempt:
                     raise ValueError('planner-excluded-setting')
-                body['messages'].append({'role': 'user', 'content': '使用禁止の設定を避けて再生成してください。'})
+                body['messages'].append({'role': 'user', 'content': '次の使用禁止設定を避けて再生成してください。'
+                                         + json.dumps(excluded, ensure_ascii=False)})
                 continue
             return {'plan': plan, 'scale': scale, 'explicitSettings': settings,
                     'modelPlan': model_plan, 'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}

@@ -19,7 +19,7 @@ class PlannerTest(unittest.TestCase):
                 self.assertEqual(explicit_song_settings(text)[0], expected)
 
     def test_rejects_incompatible_constraints(self):
-        for text in ('BPM 84、BPM 115', 'A長調、自然短音階', 'Dドリアン'):
+        for text in ('BPM 84、BPM 115', 'BPM 301', 'A長調、自然短音階', 'Dドリアン'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'planner-'):
                 explicit_song_settings(text)
 
@@ -27,6 +27,7 @@ class PlannerTest(unittest.TestCase):
         settings, excluded = explicit_song_settings('BPM 120は避け、Dマイナーも使わない。')
         self.assertEqual(settings, {})
         self.assertEqual(excluded, {'bpm': [120], 'key': ['Dm']})
+        self.assertEqual(explicit_song_settings('BPM 400ではなく、テンポは126。')[0], {'bpm': 126})
 
     @patch('serve.HTTPConnection')
     def test_retries_invalid_plan_and_preserves_user_settings(self, connection):
