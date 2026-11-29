@@ -39,3 +39,19 @@ test('new song routes piano, bass and strings to GM programs and reserves channe
   assert.deepEqual(plain(midiData.tracks.slice(0,4).map(track=>track.program)),[0,null,32,48]);
   assert.deepEqual(plain(midiData.tracks.map(track=>track.channel)),[1,10,2,3,4,5,6,7,8,9,11,12]);
 });
+
+test('Japanese song brief and lyric density propose tempo, key, and contiguous sections',()=>{
+  const {ai}=load();
+  const input={title:'New',bpm:120,bars:16};
+  const brief=ai.suggestNewSong(input,'切ないバラード。BPM 84。ピアノだけ','さよならを胸に');
+  assert.equal(brief.bpm,84);
+  assert.equal(brief.key,'Am');
+  assert.deepEqual(plain(brief.sections.map(s=>[s.startMeasure,s.endMeasure])),[[1,2],[3,8],[9,14],[15,16]]);
+  assert.deepEqual(plain(brief.tracks.map(t=>t.role)),['melody','piano']);
+  const sparse=ai.suggestNewSong(input,'','涙');
+  const dense=ai.suggestNewSong(input,'','今も胸に残るあなたの涙と遠い記憶');
+  assert.equal(dense.key,'Am');
+  assert.equal(dense.bpm,sparse.bpm+8);
+  assert.equal(ai.suggestNewSong(input,'キー Dmaj','').key,'D');
+  assert.equal(input.bpm,120);
+});
