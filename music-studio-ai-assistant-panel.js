@@ -864,7 +864,9 @@
       const plan=ai().newSongPlan({...rulePlan,...rulePlan.signature,...result.plan});
       record.state.newSongPreview=plan;
       record.songPlannerModel=result.model;
-      record.message=`文章モデル ${result.model} / ${plan.bpm} BPM / ${plan.key} / ${plan.mood} / ${plan.genre}。構成と編成は規則で作成しました。`;
+      const preserved=Object.keys(result.explicitSettings||{}).map(field=>({bpm:'BPM',tonic:'主音',scale:'スケール',genre:'ジャンル',mood:'曲調'})[field]).filter(Boolean);
+      const label=result.scale==='natural_minor'?'自然短音階':'長音階';
+      record.message=`文章モデル ${result.model} / ${plan.bpm} BPM / ${plan.key}（${label}） / ${plan.mood} / ${plan.genre}。${preserved.length?`入力指定を保持：${preserved.join('・')}。`:''}構成と編成は規則で作成しました。`;
     }catch(error){record.message=`文章モデルの提案を作成できません：${error.message}`;}
     finally{record.songPlanning=false;if(states.get(id)===record&&app().state.midiEditor===session)refresh(id);}
   }

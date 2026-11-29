@@ -209,7 +209,7 @@ test('Music Studio dependencies load sequentially without querying detached scri
   for(const entry of [hostSource,standaloneSource]){
     assert.match(entry,/music-studio-ai-composition\.js\?v=1\.0\.30/);
     assert.match(entry,/music-studio-ai-candidate-preview\.js\?v=1\.0\.26/);
-    assert.match(entry,/music-studio-ai-assistant-panel\.js\?v=1\.0\.72/);
+    assert.match(entry,/music-studio-ai-assistant-panel\.js\?v=1\.0\.73/);
   }
   assert.match(hostSource,/music-studio-audio\.js\?v=1\.4\.22/);assert.match(standaloneSource,/music-studio-audio\.js\?v=1\.4\.22/);
   assert.match(hostSource,/music-studio\.css\?v=1\.4\.162/);assert.match(standaloneSource,/music-studio\.css\?v=1\.4\.162/);
