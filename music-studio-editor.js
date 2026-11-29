@@ -1,7 +1,7 @@
 /* MS-RESTART-02: shared, dependency-free MIDI note editing model. */
 (function(root){
   'use strict';
-  const ASSET_VERSION='1.4.29';
+  const ASSET_VERSION='1.4.30';
   const coordinatedData=new WeakSet(),failures=new WeakMap();
   function editFailureCount(session){return failures.get(session)||0}
   function snapTick(session,tick,resolution='1/16'){const value=Math.max(0,Number(tick)||0);if(resolution==='off')return Math.round(value);if(!session.coordinatedTimeline){const step=resolution==='measure'?measureTicks(session):session.midiData.ppq*4/Number(resolution.split('/')[1]);return Math.round(value/step)*step}const pos=meterPosition(session.midiData,value),step=resolution==='measure'?pos.ticksPerMeasure:session.midiData.ppq*4/Number(resolution.split('/')[1]),nearest=resolution==='measure'?(value-pos.measureStartTick<pos.measureEndTick-value?pos.measureStartTick:pos.measureEndTick):pos.measureStartTick+Math.round((value-pos.measureStartTick)/step)*step;return Math.round(Math.max(pos.measureStartTick,Math.min(pos.measureEndTick,nearest)))}
@@ -298,7 +298,10 @@
     if(typeof model!=='string'||!model.trim())throw Error('Partial edit provider model is required.');
     const fetcher=options.fetch??root.fetch,Controller=options.AbortController??root.AbortController;if(typeof fetcher!=='function'||typeof Controller!=='function')throw Error('Partial edit provider transport is unavailable.');
     const timeoutMs=Number.isFinite(options.timeoutMs)&&options.timeoutMs>0?Math.min(Math.round(options.timeoutMs),120000):30000,controller=new Controller(),timer=root.setTimeout(()=>controller.abort(),timeoutMs),request=partialEditProviderRequest(provider,payload,{apiKey:options.apiKey,name:model});
+    const abort=()=>controller.abort();
+    options.signal?.addEventListener('abort',abort,{once:true});
     try{
+      if(options.signal?.aborted)return createPartialEditProviderExecutionResult(provider,{provider,error:{code:'provider-error'}});
       const response=await fetcher(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(request.body),signal:controller.signal});
       if(!response||typeof response.ok!=='boolean'||typeof response.text!=='function')return createPartialEditProviderExecutionResult(provider,{provider,error:{code:'provider-error'}});
       if(!response.ok)return createPartialEditProviderExecutionResult(provider,{provider,error:provider==='gemini'?await partialEditGeminiHttpError(response):await partialEditOpenAIHttpError(response)});
@@ -306,7 +309,7 @@
       let parsed;try{parsed=JSON.parse(text)}catch(_){return createPartialEditProviderExecutionResult(provider,'{malformed')}
       return createPartialEditProviderExecutionResult(provider,partialEditProviderResponse(provider,parsed))
     }catch(error){return createPartialEditProviderExecutionResult(provider,{provider,error:{code:error?.name==='AbortError'||controller.signal?.aborted?'timeout':'provider-error'}})}
-    finally{root.clearTimeout(timer)}
+    finally{root.clearTimeout(timer);options.signal?.removeEventListener('abort',abort)}
   }
   function partialEditLiveSmokeResult(ok,provider,model,stage,code,diagnostic){const result={ok,provider,model};if(!ok){result.stage=stage;result.code=code;if(Number.isInteger(diagnostic?.httpStatus))result.httpStatus=diagnostic.httpStatus;if(typeof diagnostic?.providerStatus==='string')result.providerStatus=diagnostic.providerStatus;if(typeof diagnostic?.category==='string')result.category=diagnostic.category;if(validProviderField(diagnostic?.providerField))result.providerField=diagnostic.providerField;if(validOpenAIProviderType(diagnostic?.providerType))result.providerType=diagnostic.providerType;if(validOpenAIProviderParam(diagnostic?.providerParam))result.providerParam=diagnostic.providerParam;if(validProviderRequestId(diagnostic?.requestId))result.requestId=diagnostic.requestId}return result}
   async function runPartialEditLiveApiSmokeTest(input={},options={}){
