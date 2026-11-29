@@ -49,7 +49,10 @@
     const bpm=explicitTempo?Number(explicitTempo[1]):(fast?144:slow?76:dark?90:112)+(dense?8:0);
     const key=explicitKey?explicitKey[1][0].toUpperCase()+explicitKey[1].slice(1)+(/^m(?:in)?$/i.test(explicitKey[2]||'')?'m':''):dark?'Am':'C';
     const bars=integer(input.bars,1,10000,16);
-    const form=bars<4?[['verse','Aメロ',1]]:bars<12?[['verse','Aメロ',.5],['chorus','サビ',1]]:[
+    const form=bars>=32?[
+      ['intro','イントロ',.0625],['verse','Aメロ',.1875],['pre','Bメロ',.25],['chorus','サビ',.375],
+      ['verse2','2番',.625],['bridge','間奏',.75],['final','ラスサビ',.9375],['outro','アウトロ',1]
+    ]:bars<4?[['verse','Aメロ',1]]:bars<12?[['verse','Aメロ',.5],['chorus','サビ',1]]:[
       ['intro','イントロ',.125],['verse','Aメロ',.5],['chorus','サビ',.875],['outro','アウトロ',1]
     ];
     let startMeasure=1;
