@@ -396,6 +396,10 @@ async function arrangementReferenceCases(browser,base,width,inspectTracks=false)
       const proposal=await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.newSongPreview);
       assert.equal(proposal.key,'Dm');
       assert.equal(proposal.genre,'pop');
+      await page.getByLabel('提案の曲調',{exact:true}).selectOption('優しい');
+      const revised=await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.newSongPreview);
+      assert.deepEqual([revised.bpm,revised.key,revised.genre,revised.mood],[96,'Dm','pop','優しい']);
+
       assert.ok(proposal.tracks.some(track=>track.role==='drums'));
       assert.equal(await page.evaluate(async()=>JSON.stringify(await __aiRepo.get('ai-browser'))),sourceBefore);
       await page.fill('#aiSongBrief','');

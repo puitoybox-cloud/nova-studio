@@ -54,7 +54,8 @@
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
       "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
       "62fca4798e09f3141b620f78762e8ca8244c3b09",
-      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
+      "8b83c9c06c833706d6363ac30b37e1cc56d5f38c"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -95,7 +96,8 @@
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
       "f85d950d3e719431d116216fc198a09681a6989b",
-      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
+      "8b83c9c06c833706d6363ac30b37e1cc56d5f38c"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -107,7 +109,8 @@
       "c9fd95244d7993ccfed04ec332aa62d20460ae7b",
       "ac3b8c04c922e6d43075613108376994bb33f197",
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
-      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc"
+      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc",
+      "8b83c9c06c833706d6363ac30b37e1cc56d5f38c"
     ],
     "tests/music-studio-whole-song.test.js": [
       "0d6d04e9d8056579d61539d96a3a2d92e2cc8abc"
@@ -491,8 +494,14 @@
       "feature": 3,
       "category": "A",
       "requirement": "音声KeyとScale解析",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-wav-key-browser.cjs",
+          "acceptance": "WAV key candidates include labeled major and minor and leave project and audio intact",
+          "run": "verification/music-wav-key-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS03-C01"
       ],
@@ -4479,6 +4488,10 @@
       "date": "2026-11-29 JST",
       "reason": "純ローカルのPCM WAV BPM候補と、部分編集の曲別外部送信拒否・送信前の確認と取消を実Chromiumで照合。短尺・無音を含むPCMの候補表示に限定し、MS03-C01の解析品質全体とMS25-C01の配布条件はopen。",
       "verifiedA": 100
+    },
+    {
+      "date": "2026-11-29 JST",
+      "reason": "101/135 verified。MS03-A03はPCM WAVの単旋律と混合音、制作調が既知の完成曲から長調・自然短調候補を表示。単音のみの判定保留、完成曲の曖昧表示、IndexedDB原本の保持を実Chromiumで確認。MS03-C01の品質全体と拍子・セクションはopen。"
     }
   ]
 }
