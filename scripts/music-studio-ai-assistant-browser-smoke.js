@@ -376,7 +376,30 @@ async function arrangementReferenceCases(browser,base,width,inspectTracks=false)
       await page.selectOption('#aiCandidateKind','continuation');await page.getByRole('button',{name:'A/B/Cを生成',exact:true}).click();await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.workspace.candidateSets.at(-1)?.kind==='continuation');assert.equal(await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.workspace.candidateSets.at(-1).candidates.every(candidate=>candidate.value.derivedFromExisting&&candidate.value.sourcePhrase.noteCount===2)),true);
       await page.selectOption('#aiCandidateKind','chord');await page.getByRole('button',{name:'A/B/Cを生成',exact:true}).click();await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.workspace.candidateSets.at(-1)?.kind==='chord');await page.fill('#aiFromB','1');await page.fill('#aiToB','2');card=page.locator('.music-ai-candidates article').nth(1);await card.getByRole('button',{name:'MIDI Preview'}).click();await page.waitForFunction(()=>document.querySelector('.music-ai-candidates article:nth-child(2) .music-ai-status')?.textContent.includes('MIDI Preview'));assert.equal(await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').candidatePreview.companion.melodyAlignment.mutates),false);assert.equal((await page.evaluate(()=>MusicStudioEditor.getTrackById(MusicStudio.state.midiEditor.midiData.tracks,'bass').notes.length)),0);await card.getByRole('button',{name:'PreviewをApply'}).click();await page.getByRole('button',{name:'承認して実行',exact:true}).click();await page.waitForFunction(()=>MusicStudioEditor.getTrackById(MusicStudio.state.midiEditor.midiData.tracks,'bass').notes.length===4);const saved=await page.evaluate(()=>MusicStudio.saveMidiEditor({silent:true}));assert.equal(saved.ok,true);
       const persisted=await page.evaluate(async()=>__aiRepo.get('ai-browser')),chordSet=persisted.aiWorkspace.candidateSets.find(set=>set.kind==='chord');assert.equal(chordSet.adopted[0].candidateId,'B');assert.deepEqual(chordSet.adopted[0].selection.measures,[1,2]);assert.equal(chordSet.candidates[1].value.bassCandidate.familyId,chordSet.candidates[1].value.candidateFamily.id);assert.equal(persisted.midiData.tracks.find(track=>track.id==='bass').notes.length,4);assert.equal(persisted.midiData.tracks.find(track=>track.id==='bass').notes.every(note=>note.startTick<3840),true);const sourceBefore=await page.evaluate(async()=>JSON.stringify(await __aiRepo.get('ai-browser')));
-      await page.getByRole('button',{name:'New Song'}).click();await page.fill('#aiSongTitle','Synthetic New Song');await page.fill('#aiSongBpm','72');await page.fill('#aiSongMeter','6/8');await page.locator('.music-ai-panel').getByRole('button',{name:new RegExp('^Preview(?:（.*）)?$'),exact:true}).click();assert.equal((await page.evaluate(()=>__aiRepo.list())).length,1);await page.fill('#aiSongBpm','80');
+      await page.getByRole('button',{name:'New Song'}).click();
+      await page.route('**/__nova_generation/status',route=>route.fulfill({json:{planner:true,token:'fixture'}}));
+      const planButton=page.getByRole('button',{name:'ローカル文章モデルで提案'});
+      const cancelPlan=page.getByRole('button',{name:'文章モデルの提案を取消'});
+      await page.fill('#aiSongBrief','BPM 12ではなく、テンポは96。バラードではなくポップ。');
+      let previousRoute;
+      await page.route('**/__nova_generation/plan',route=>{previousRoute=route},{times:1});
+      await Promise.all([page.waitForRequest('**/__nova_generation/plan'),planButton.click()]);
+      await cancelPlan.click();
+      await previousRoute.abort().catch(()=>{});
+      assert.equal(await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.newSongPreview),null);
+      await page.route('**/__nova_generation/plan',route=>route.fulfill({json:{
+        provider:'loopback',model:'browser-fixture',scale:'natural_minor',
+        plan:{bpm:96,key:'Dm',genre:'pop',mood:'切ない'}
+      }}));
+      await planButton.click();
+      await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.newSongPreview?.bpm===96);
+      const proposal=await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('ai-browser').state.newSongPreview);
+      assert.equal(proposal.key,'Dm');
+      assert.equal(proposal.genre,'pop');
+      assert.ok(proposal.tracks.some(track=>track.role==='drums'));
+      assert.equal(await page.evaluate(async()=>JSON.stringify(await __aiRepo.get('ai-browser'))),sourceBefore);
+      await page.fill('#aiSongBrief','');
+      await page.fill('#aiSongTitle','Synthetic New Song');await page.fill('#aiSongBpm','72');await page.fill('#aiSongMeter','6/8');await page.locator('.music-ai-panel').getByRole('button',{name:new RegExp('^Preview(?:（.*）)?$'),exact:true}).click();assert.equal((await page.evaluate(()=>__aiRepo.list())).length,1);await page.fill('#aiSongBpm','80');
       await page.getByRole('button',{name:'Confirmして新規作成'}).click();assert.equal(await approval.count(),0);
       await page.fill('#aiSongBpm','72');
       await page.getByRole('button',{name:'Confirmして新規作成'}).click();

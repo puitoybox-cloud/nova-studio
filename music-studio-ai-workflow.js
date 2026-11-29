@@ -35,14 +35,14 @@
   function applyEdit(workspace,requestId,project,session,core,selection){const request=workspace.requests.find(item=>item.requestId===requestId);if(!request||request.status!=='preview')throw Error('preview-required');if(signature(projectSnapshot(project))!==signature(request.sourceSnapshot.project))throw Error('stale-project');const current=core.getTrackById(session.midiData.tracks,request.context.target.trackId);if(!current||signature(current.notes)!==request.context.target.trackSignature)throw Error('stale-track');const result=selection?core.createPartialEditResult(request.partialRequest,subsetProposal(request,selection)):request.proposal.result,preview=core.createPartialEditPreview(request.partialRequest,result),before=signature(session.midiData),applied=core.applyPartialEditPreview(session,request.partialRequest,result,preview);if(applied?.applied!==true)throw Error(`apply-rejected:${applied?.reason||'protected'}`);request.status='applied';request.decision={kind:'apply',partial:Boolean(selection),resultSignature:signature(result)};workspace.status='applied';workspace.history.push({eventId:id('history',{requestId,before,result}),kind:'edit-applied',requestId,beforeSignature:before,afterSignature:signature(session.midiData),provenance:clone(request.provenance)});return{ok:true,request:clone(request),applied}}
   function rejectEdit(workspace,requestId,reason='user-rejected'){const request=workspace.requests.find(item=>item.requestId===requestId);if(!request||!['requested','preview'].includes(request.status))throw Error('request-not-rejectable');request.status='rejected';request.decision={kind:'reject',reason:text(reason,500)};workspace.status='rejected';workspace.history.push({eventId:id('history',{requestId,reason}),kind:'edit-rejected',requestId,reason:text(reason,500)});return clone(request)}
   function newSongPlan(input={}){const numerator=integer(input.numerator,1,16,4),denominator=[1,2,4,8,16,32].includes(Number(input.denominator))?Number(input.denominator):4,bars=integer(input.bars,1,10000,16),bpm=Number(input.bpm);if(!Number.isFinite(bpm)||bpm<20||bpm>400)throw Error('invalid-bpm');const plan={version:VERSION,kind:'new-song',status:'preview',title:text(input.title,200)||'Untitled',bpm,signature:{numerator,denominator},key:text(input.key,20)||null,bars,mood:text(input.mood,200),genre:text(input.genre,200),memo:text(input.memo,2000),tracks:(Array.isArray(input.tracks)&&input.tracks.length?input.tracks:['melody','drums','bass']).map((item,index)=>({id:text(item.id||item,100)||`track-${index+1}`,role:text(item.role||item,100)||'unassigned',name:text(item.name||item,200)||`Track ${index+1}`})),sections:(Array.isArray(input.sections)?input.sections:[]).map((item,index)=>({id:text(item.id,100)||`section-${index+1}`,label:text(item.label,100)||`Section ${index+1}`,startMeasure:integer(item.startMeasure,1,bars,1),endMeasure:integer(item.endMeasure,1,bars,bars),adopted:false}))};plan.planId=id('song',plan);return plan}
-  function suggestNewSong(input,brief,lyrics){
+  function suggestNewSong(input,brief,lyrics,modelSettings=null){
     const instruction=text(brief,1000).normalize('NFKC');
     const lines=text(lyrics,4000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     if(!instruction&&!lines.length)throw Error('作曲指示または歌詞を入力してください。');
     const explicitTempo=instruction.match(/\bBPM\s*[:=]?\s*(\d{1,3})(?!\d)/i);
     const explicitKey=instruction.match(/(?:key|キー|調)\s*[:=]?\s*([A-Ga-g][#b]?)(maj|min|m)?(?![a-z#])/i);
     const dark=/切な|寂し|悲し|暗く|マイナー/.test(instruction)||(!/明る|メジャー/.test(instruction)&&lines.some(line=>/涙|別れ|孤独|さよなら/.test(line)));
-    const slow=/ゆっくり|バラード|静か/.test(instruction);
+    const slow=modelSettings?modelSettings.genre==='ballad':/ゆっくり|バラード|静か/.test(instruction);
     const fast=/速く|アップテンポ|疾走/.test(instruction);
     const characters=lines.reduce((count,line)=>count+[...line.replace(/[\s、。！？,.!?]/g,'')].length,0);
     const dense=characters>=lines.length*14&&lines.length>0;
@@ -64,7 +64,7 @@
     });
     const roles=/ピアノ(だけ|のみ)/.test(instruction)?['melody','piano']:slow?['melody','piano','bass','strings']:['melody','piano','bass','drums'];
     const names={melody:'メロディー',piano:'ピアノ',bass:'ベース',strings:'ストリングス',drums:'ドラム'};
-    return newSongPlan({...input,bpm,key,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
+    return newSongPlan({...input,bpm:modelSettings?.bpm??bpm,key:modelSettings?.key??key,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
   }
   function tracksForNewSong(tracks){
     const programs=new Map([['piano',0],['bass',32],['strings',48]]);
