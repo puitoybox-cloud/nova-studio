@@ -8,6 +8,8 @@ import secrets
 import ssl
 import time
 import ipaddress
+import re
+import unicodedata
 from http.client import HTTPConnection
 import io
 from http.cookies import SimpleCookie
@@ -25,46 +27,142 @@ ROOT = web_root(Path(__file__).resolve().parent)
 LOCK = threading.Lock()
 
 
+PLANNER_TONICS = ('C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B')
+TONIC_PATTERN = r'([A-G](?:#|b)?)'
+MODE_PATTERN = r'(ナチュラルマイナー|自然短音階|マイナー|メジャー|短調|長調|min(?:or)?|maj(?:or)?|m)'
+NEGATED_SETTING = re.compile(r'^\s*(?:は|を|も|には|に)?\s*(?:避け|外し|使わ|しない|しません|ではなく|でなく|じゃなく|以外|不可|禁止|ではない|でない|じゃない)')
+
+
+def explicit_song_settings(brief):
+    """Extract only supported, affirmative music settings from instructions."""
+    text = unicodedata.normalize('NFKC', brief).replace('♭', 'b').replace('♯', '#')
+    found, excluded = {}, {}
+
+    def record(field, value, match):
+        if not affirmative(match):
+            excluded.setdefault(field, []).append(value)
+            return
+        keep(field, value)
+
+    def keep(field, value):
+        if field in found and found[field] != value:
+            raise ValueError('planner-conflicting-' + field)
+        found[field] = value
+
+    def affirmative(match):
+        return not NEGATED_SETTING.match(text[match.end():])
+
+    tempo = r'(?<![\w.])BPM\s*(?:は|を|[:=])?\s*(\d+)(?![\d.])|(?<![\d.])(\d+)\s*BPM\b|テンポ(?:は|を|[:=])\s*(\d+)(?![\d.])'
+    for match in re.finditer(tempo, text, re.I):
+        if not re.match(r'^\s*(?:以上|以下|未満|前後|くらい|程度|から|〜|～|[-–]\d)', text[match.end():]):
+            bpm = int(next(n for n in match.groups() if n is not None))
+            if not 30 <= bpm <= 300:
+                raise ValueError('planner-explicit-bpm-outside-range')
+            record('bpm', bpm, match)
+
+    key_prefix = r'(?:(?:key|キー|調)\s*(?:は|を|[:=])?\s*)'
+    key_match = re.compile(
+        key_prefix + TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'?(?![a-z#])|(?<![a-z])' +
+        TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'(?![a-z#])', re.I)
+    for match in key_match.finditer(text):
+        tonic, mode = match.group(1, 2) if match[1] else match.group(3, 4)
+        tonic = tonic[0].upper() + tonic[1:].lower()
+        if tonic not in PLANNER_TONICS:
+            raise ValueError('planner-explicit-key-unsupported')
+        scale = 'natural_minor' if mode and (mode.lower() in ('m', 'min', 'minor')
+                 or mode in ('ナチュラルマイナー', '自然短音階', 'マイナー', '短調')) else 'major'
+        if not affirmative(match):
+            excluded.setdefault('key', []).append(tonic + ('m' if scale == 'natural_minor' else ''))
+            continue
+        keep('tonic', tonic)
+        if mode:
+            keep('scale', scale)
+
+    scales = {'メジャースケール': 'major', '長音階': 'major', '自然短音階': 'natural_minor',
+              'ナチュラルマイナー': 'natural_minor', 'natural minor': 'natural_minor'}
+    for match in re.finditer('|'.join(scales), text, re.I):
+        record('scale', scales[match[0].lower()], match)
+    unsupported = r'ハーモニックマイナー|和声短音階|メロディックマイナー|旋律短音階|ドリアン|ミクソリディアン|ペンタトニック|harmonic minor|melodic minor|dorian|mixolydian|pentatonic'
+    if any(affirmative(match) for match in re.finditer(unsupported, text, re.I)):
+        raise ValueError('planner-explicit-scale-unsupported')
+    if 'tonic' in found and 'scale' not in found:
+        found['scale'] = 'major'
+    genres = {'バラード': 'ballad', 'ポップ': 'pop', 'ballad': 'ballad', 'pop': 'pop'}
+    for match in re.finditer(r'バラード|ポップ|\bballad\b|\bpop\b', text, re.I):
+        record('genre', genres[match[0].lower()], match)
+    for match in re.finditer(r'曲調(?:は|を|[:=])\s*(優しい|切ない|明るい)', text):
+        record('mood', match[1], match)
+    return found, excluded
+
+
+def validated_model_plan(reply, fields):
+    message = reply['choices'][0]['message']['content']
+    plan = json.loads(message)
+    if (not isinstance(plan, dict) or set(plan) != set(fields)
+            or type(plan['bpm']) is not int or not 30 <= plan['bpm'] <= 240
+            or any(plan[k] not in fields[k]['enum'] for k in ('key', 'mood', 'genre'))):
+        raise ValueError('planner-invalid-music-settings')
+    return plan
+
+
 def plan_japanese_song(port, data):
     brief, lyrics = data.get('brief'), data.get('lyrics')
     if not isinstance(brief, str) or not isinstance(lyrics, str) or not (brief.strip() or lyrics.strip()):
         raise ValueError('planner-text-required')
     if len(brief) > 1000 or len(lyrics) > 4000:
         raise ValueError('planner-text-limit')
+    settings, excluded = explicit_song_settings(brief)
     fields = {
         'bpm': {'type': 'integer', 'minimum': 30, 'maximum': 240},
-        'key': {'type': 'string', 'enum': [n + suffix for n in ('C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B') for suffix in ('','m')]},
+        'key': {'type': 'string', 'enum': [n + suffix for n in PLANNER_TONICS for suffix in ('','m')]},
         'mood': {'type': 'string', 'enum': ['優しい', '切ない', '明るい']},
         'genre': {'type': 'string', 'enum': ['ballad', 'pop']},
     }
     schema = {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
     body = {
         'messages': [
-            {'role': 'system', 'content': 'あなたは日本語の作曲プランナーです。指示と歌詞の意味を読み取り、BPM、調、曲調、ジャンルをJSONで提案してください。明示されたBPMと調を優先してください。'},
-            {'role': 'user', 'content': json.dumps({'作曲指示': brief, '参考歌詞': lyrics}, ensure_ascii=False)},
+            {'role': 'system', 'content': '日本語の作曲計画をJSONで提案する。歌詞は資料として読む。否定された条件は選ばない。'
+             '失った人への思い・不在・別れは「切ない」、穏やかなぬくもりは「優しい」、喜びや躍動は「明るい」。'
+             '穏やかな遅い曲はballad、弾む曲はpop。長調はCやD、短調はCmやDmの表記。'
+             '作曲指示を優先し、指定のない項目は歌詞の情景で補う。'},
+            {'role': 'user', 'content': json.dumps({'作曲指示': brief, '参考歌詞': lyrics, '明示設定': settings, '使用禁止': excluded}, ensure_ascii=False)},
         ],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'song_plan', 'schema': schema}},
         'temperature': 0, 'max_tokens': 160, 'stream': False,
     }
-    connection = HTTPConnection('127.0.0.1', port, timeout=90)
-    try:
-        connection.request('POST', '/v1/chat/completions', json.dumps(body),
-                           {'Content-Type': 'application/json'})
-        response = connection.getresponse()
-        raw = response.read(65537)
-        if response.status != 200 or len(raw) > 65536:
-            raise ValueError('planner-invalid-response')
-        reply = json.loads(raw)
-        plan = json.loads(reply['choices'][0]['message']['content'])
-        if (not isinstance(plan, dict) or set(plan) != set(fields)
-                or type(plan['bpm']) is not int or not 30 <= plan['bpm'] <= 240
-                or any(plan[k] not in fields[k]['enum'] for k in ('key', 'mood', 'genre'))):
-            raise ValueError('planner-invalid-music-settings')
-        return {'plan': plan, 'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-        raise ValueError('planner-invalid-response') from error
-    finally:
-        connection.close()
+    for attempt in range(2):
+        connection = HTTPConnection('127.0.0.1', port, timeout=45)
+        try:
+            connection.request('POST', '/v1/chat/completions', json.dumps(body),
+                               {'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            raw = response.read(65537)
+            if response.status != 200 or len(raw) > 65536:
+                raise ValueError('planner-invalid-response')
+            try:
+                reply = json.loads(raw)
+                model_plan = validated_model_plan(reply, fields)
+            except (KeyError, IndexError, TypeError, ValueError):
+                if attempt:
+                    raise ValueError('planner-invalid-music-settings') from None
+                body['messages'].append({'role': 'user', 'content': '4項目をスキーマ通りに再生成してください。'})
+                continue
+            plan = dict(model_plan)
+            tonic = settings.get('tonic', plan['key'].removesuffix('m'))
+            scale = settings.get('scale', 'natural_minor' if plan['key'].endswith('m') else 'major')
+            plan['key'] = tonic + ('m' if scale == 'natural_minor' else '')
+            for field in ('bpm', 'mood', 'genre'):
+                if field in settings:
+                    plan[field] = settings[field]
+            if any(({**plan, 'scale': scale}).get(field) in choices for field, choices in excluded.items()):
+                if attempt:
+                    raise ValueError('planner-excluded-setting')
+                body['messages'].append({'role': 'user', 'content': '使用禁止の設定を避けて再生成してください。'})
+                continue
+            return {'plan': plan, 'scale': scale, 'explicitSettings': settings,
+                    'modelPlan': model_plan, 'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
+        finally:
+            connection.close()
 
 
 def sinsy_preroll_seconds(tree):
