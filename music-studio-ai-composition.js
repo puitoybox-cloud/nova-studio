@@ -624,6 +624,70 @@
     }).sort((a,b)=>b.score-a.score||a.symbol.localeCompare(b.symbol)).slice(0,3);
     return ranked[0]?.score>=.66?ranked:null;
   }
+  async function analyzeWavTempo(file){
+    if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
+    const limitSeconds=120,envelope=[];
+    let frame=0,sampleRate=0,hop=0,levels=[],previous=[],low=[],samples=0;
+    for await(const chunk of root.MusicStudio.pcmDecodeWavStream(file)){
+      if(!sampleRate){
+        sampleRate=chunk.sampleRate;
+        hop=Math.round(sampleRate/100);
+        low=Array(chunk.channels.length).fill(0);
+        levels=[0,0];
+      }
+      const alpha=1-Math.exp(-2*Math.PI*160/sampleRate);
+      const count=Math.min(chunk.channels[0].length,sampleRate*limitSeconds-frame);
+      for(let i=0;i<count;i++){
+        for(const [channel,pcm] of chunk.channels.entries()){
+          const signal=pcm[i];
+          low[channel]+=alpha*(signal-low[channel]);
+          levels[0]+=low[channel]**2;
+          levels[1]+=(signal-low[channel])**2;
+        }
+        frame++;
+        if(++samples!==hop)continue;
+        const log=levels.map(power=>Math.log1p(100*Math.sqrt(power/(hop*low.length))));
+        if(previous.length)envelope.push(log.reduce((sum,value,j)=>sum+Math.max(0,value-previous[j]),0));
+        previous=log;
+        samples=0;levels.fill(0);
+      }
+      if(frame>=sampleRate*limitSeconds)break;
+      await new Promise(resolve=>root.setTimeout(resolve,0));
+    }
+    if(!sampleRate||frame<sampleRate*6)return {candidates:[],reason:'short',seconds:sampleRate?frame/sampleRate:0};
+    const seconds=frame/sampleRate,hopsPerSecond=sampleRate/hop;
+    const strength=envelope.reduce((sum,x)=>sum+x,0)/envelope.length;
+    if(strength<.006)return {candidates:[],reason:'no-pulse',seconds};
+    const flux=envelope.map(x=>Math.max(0,x-strength));
+    const scoreAt=lag=>{
+      let product=0,left=0,right=0;
+      for(let i=lag;i<flux.length;i++){
+        const a=flux[i],b=flux[i-lag];
+        product+=a*b;left+=a*a;right+=b*b;
+      }
+      return left&&right?product/Math.sqrt(left*right):0;
+    };
+    const min=Math.floor(60*hopsPerSecond/200),max=Math.ceil(60*hopsPerSecond/55);
+    const scores=Array.from({length:max*2+2},(_,lag)=>lag<min-1?0:scoreAt(lag));
+    const peaks=[];
+    for(let lag=min;lag<=max;lag++){
+      const [left,score,right]=scores.slice(lag-1,lag+2);
+      if(score<.12||score<left||score<=right)continue;
+      const offset=.5*(left-right)/(left-2*score+right);
+      const bpm=Number((60*hopsPerSecond/(lag+offset)).toFixed(1));
+      if(bpm<55||bpm>200)continue;
+      // Beat subdivisions can yield a second plausible tempo. Leave the
+      // choice to the listener when multiple periodicities are present.
+      peaks.push({bpm,score:score+.28*Math.max(...scores.slice(lag*2-1,lag*2+2))});
+    }
+    peaks.sort((a,b)=>b.score-a.score||b.bpm-a.bpm);
+    const candidates=[];
+    for(const peak of peaks){
+      if(peak.score<peaks[0].score*.65||candidates.length===3)break;
+      if(candidates.every(item=>Math.abs(item.bpm-peak.bpm)>2))candidates.push(peak);
+    }
+    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds};
+  }
   async function analyzeWavChords(file,session,core){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
     const range=selectedRange(session,core),data=session.midiData,midiSignature=JSON.stringify(data);
@@ -866,5 +930,5 @@
     if(value.kind==='continuation')return[`Method ${value.method}`,`Source notes ${value.sourcePhrase?.noteCount||0}`,`Variation ${value.variation}`,`Cadence ${value.cadence}`,family];
     return[`Section ${value.section}`,`${value.lineCount} lines / ${value.lines?.map(line=>line.syllableCount).join('-')} syllables`,`Stress ${value.stressPolicy}`,`Linked melody ${value.linkedMelodyCandidate}`,family];
   }
-  root.MusicStudioAIComposition=Object.freeze({VERSION,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
+  root.MusicStudioAIComposition=Object.freeze({VERSION,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
 })(typeof window!=='undefined'?window:globalThis);

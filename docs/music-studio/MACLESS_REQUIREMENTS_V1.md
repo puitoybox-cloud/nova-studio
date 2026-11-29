@@ -1,10 +1,10 @@
 # Macなし開発・受入台帳 v1
 
-確認日：2026-11-28 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
+確認日：2026-11-29 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率 **71.85%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **100**、残数 **35**、受入確認率 **74.07%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -16,7 +16,7 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 |---|---:|---:|---:|---:|---:|
 | 1 | 5 | 5 | 0 | 1 | 0 |
 | 2 | 3 | 3 | 0 | 1 | 0 |
-| 3 | 5 | 1 | 4 | 1 | 1 |
+| 3 | 5 | 2 | 3 | 1 | 1 |
 | 4 | 5 | 3 | 2 | 1 | 1 |
 | 5 | 4 | 1 | 3 | 1 | 1 |
 | 6 | 4 | 4 | 0 | 1 | 0 |
@@ -38,7 +38,7 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 | 22 | 4 | 3 | 1 | 1 | 0 |
 | 23 | 8 | 5 | 3 | 1 | 1 |
 | 24 | 4 | 4 | 0 | 1 | 0 |
-| 25 | 5 | 2 | 3 | 1 | 1 |
+| 25 | 5 | 4 | 1 | 1 | 1 |
 | 26 | 5 | 1 | 4 | 1 | 1 |
 | 27 | 5 | 1 | 4 | 1 | 1 |
 | 28 | 4 | 4 | 0 | 1 | 0 |
@@ -58,7 +58,7 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 | MS02-A03 | A | テンポ拍子変化録音の再保存往復 | verified | [tests/music-studio-midi-variable-roundtrip.test.js](../../tests/music-studio-midi-variable-roundtrip.test.js) — `variable tempo and meter live MIDI recording survives save reopen JSON Backup and SMF roundtrip` |
 | MS02-B01 | B | Keystation権限・再接続・入力遅延 | open | 未確認 |
 | MS03-A01 | A | explicit key changes select key and scale family at their exact tick | verified | [tests/music-studio-structure-info.test.js](../../tests/music-studio-structure-info.test.js) — `explicit key changes select key and scale family at their exact tick` |
-| MS03-A02 | A | 音声BPM解析 | open | MS03-C01 |
+| MS03-A02 | A | 音声BPM解析 | verified | [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `WAV tempo candidates include known musical pulse without changing project tempo` |
 | MS03-A03 | A | 音声KeyとScale解析 | open | MS03-C01 |
 | MS03-A04 | A | 音声拍子解析 | open | MS03-C01 |
 | MS03-A05 | A | 音声セクション解析 | open | MS03-C01 |
@@ -188,8 +188,8 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 | MS24-A04 | A | 修復同意とtransaction再開 | verified | [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction no-consent preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction wrong-bytes preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction quota preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction cancel preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction mid-hash-cancel preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `repair transaction source-race preserves original and retries after fresh runtime reopen`; [tests/music-studio-repair-timeline-acceptance.test.js](../../tests/music-studio-repair-timeline-acceptance.test.js) — `binary recovery publishes one session-linked receipt atomically and preserves it across reopen and archive`; [scripts/music-indexeddb-browser-persistence.cjs](../../scripts/music-indexeddb-browser-persistence.cjs) — `real Chromium IndexedDB persists production history and backup restore across browser restart` |
 | MS24-B01 | B | 実機負荷と軽量化効果 | open | 未確認 |
 | MS25-A01 | A | missing local runtime reports failure and retains notes/candidate workspace | verified | [tests/music-studio-local-model.test.js](../../tests/music-studio-local-model.test.js) — `missing local runtime reports failure and retains notes/candidate workspace` |
-| MS25-A02 | A | Project単位の外部送信禁止境界 | open | MS25-C01 |
-| MS25-A03 | A | 送信内容の明示と取消 | open | MS25-C01 |
+| MS25-A02 | A | Project単位の外部送信禁止境界 | verified | [scripts/music-provider-consent-browser.cjs](../../scripts/music-provider-consent-browser.cjs) — `project permission defaults to deny and resets across projects and reload` |
+| MS25-A03 | A | 送信内容の明示と取消 | verified | [scripts/music-provider-consent-browser.cjs](../../scripts/music-provider-consent-browser.cjs) — `OpenAI and Gemini show scoped payload before consent and cancel in-flight preview` |
 | MS25-A04 | A | 全処理の配布依存閉包検証 | open | MS25-C01 |
 | MS25-B01 | B | IntelとApple Siliconの署名配布と容量 | open | 未確認 |
 | MS25-C01 | C | 対象モデルの容量・配布許諾・署名公証方式 | open | 未確認 |
@@ -237,7 +237,7 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 |---|---:|---:|
 | 実装が必要 | 34 | 6 |
 | 実装済み・検証不足 | 23 | 2 |
-| 仕様判断待ち | 41 | 30 |
+| 仕様判断待ち | 41 | 27 |
 
 仕様判断待ちはC依存の全受入を指す。共通の非破壊保存・中断処理は改善可能。関連実装の存在を要件全体の受入成功とは扱わない。
 
@@ -249,7 +249,7 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 | MS01-A05 | 実装が必要 | verified |
 | MS02-A02 | 実装済み・検証不足 | verified |
 | MS02-A03 | 実装済み・検証不足 | verified |
-| MS03-A02 | 仕様判断待ち | open |
+| MS03-A02 | 仕様判断待ち | verified |
 | MS03-A03 | 仕様判断待ち | open |
 | MS03-A04 | 仕様判断待ち | open |
 | MS03-A05 | 仕様判断待ち | open |
@@ -321,8 +321,8 @@ A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率
 | MS24-A02 | 実装が必要 | verified |
 | MS24-A03 | 実装が必要 | verified |
 | MS24-A04 | 実装済み・検証不足 | verified |
-| MS25-A02 | 仕様判断待ち | open |
-| MS25-A03 | 仕様判断待ち | open |
+| MS25-A02 | 仕様判断待ち | verified |
+| MS25-A03 | 仕様判断待ち | verified |
 | MS25-A04 | 仕様判断待ち | open |
 | MS26-A02 | 仕様判断待ち | open |
 | MS26-A03 | 仕様判断待ち | open |

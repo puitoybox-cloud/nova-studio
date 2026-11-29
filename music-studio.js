@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.253';
+  const ASSET_VERSION='1.4.254';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -4011,7 +4011,7 @@
   ${settingSection('backup','バックアップ設定',`${toggle('backup.automaticEnabled','自動バックアップ',s.backup.automaticEnabled,'初期状態は無効です')}<div class="music-form-grid"><label>間隔（時間）<input type="number" name="backup.intervalHours" min="1" max="720" value="${s.backup.intervalHours}"></label><label>最大保持件数<input type="number" name="backup.maxCopies" min="1" max="100" value="${s.backup.maxCopies}"></label></div><p class="music-help">ブラウザからの手動JSONバックアップを提供します。クラウド同期と一括削除はありません。</p><button class="music-secondary" type="button" onclick="MusicStudio.goBackup()">バックアップ管理を開く</button>`)}
   ${settingSection('display','表示',`<div class="music-form-grid"><label>テーマ<select name="display.theme">${option('music-studio',s.display.theme,'Music Studio')}</select></label><label>文字サイズ<select name="display.fontSize">${option('standard',s.display.fontSize,'標準')}${option('large',s.display.fontSize,'大きい')}</select></label><label>カード密度<select name="display.cardDensity">${option('standard',s.display.cardDensity,'標準')}${option('compact',s.display.cardDensity,'コンパクト')}</select></label><label>動きの軽減<select name="display.reducedMotion">${option('system',s.display.reducedMotion,'OS設定に従う')}${option('reduce',s.display.reducedMotion,'軽減する')}</select></label></div>`)}
   ${settingSection('accessibility','アクセシビリティ',`${toggle('accessibility.focusVisible','フォーカス表示',s.accessibility.focusVisible)}${toggle('accessibility.keyboard','キーボード操作',s.accessibility.keyboard)}${toggle('accessibility.textStatus','状態を文字でも表示',s.accessibility.textStatus)}`)}
-  ${settingSection('privacy','プライバシー',`<p><b>保存場所：</b>端末内のMusic Studio専用IndexedDB</p>${toggle('privacy.externalTransfer','外部送信',false,'安全のため無効固定',true)}${toggle('privacy.analytics','解析送信',false,'安全のため無効固定',true)}${toggle('privacy.cloudSync','クラウド同期',false,'未実装',true)}`)}
+  ${settingSection('privacy','プライバシー',`<p><b>保存場所：</b>端末内のMusic Studio専用IndexedDB</p>${toggle('privacy.externalTransfer','自動外部送信',false,'無効固定。部分編集で手動送信を許可できます',true)}${toggle('privacy.analytics','解析送信',false,'安全のため無効固定',true)}${toggle('privacy.cloudSync','クラウド同期',false,'未実装',true)}`)}
   ${settingSection('appInfo','アプリ情報',`<dl class="music-info-list"><div><dt>アプリ名</dt><dd>Music Studio</dd></div><div><dt>所属</dt><dd>Dream Architect Studio</dd></div><div><dt>現在のバージョン</dt><dd>${APP_VERSION}</dd></div><div><dt>開発段階</dt><dd>Music Studio 0.4 実装完了</dd></div><div><dt>設定形式</dt><dd>${SETTINGS_FORMAT} Version ${SETTINGS_VERSION}</dd></div><div><dt>プロジェクト形式</dt><dd>${FORMAT} Version 1</dd></div><div><dt>バックアップ形式</dt><dd>${BACKUP_FORMAT} Version ${BACKUP_VERSION}</dd></div><div><dt>保存場所</dt><dd>端末内</dd></div><div><dt>外部送信</dt><dd>行いません</dd></div></dl><p>単体アプリ化を前提とし、端末内保存のみを行います。ライセンス情報とCHANGELOGは同梱文書を参照してください。</p><p><a href="./docs/music-studio/MS-00C_LICENSE_REGISTER.md">ライセンス情報</a> · <a href="./CHANGELOG.md">CHANGELOG</a></p>`)}
   ${settingSection('experimental','詳細設定',`<p>将来機能用です。販売版で不安定機能を誤って有効化しないため、すべて無効です。</p>${toggle('experimental.enabled','実験機能',false,'現在は変更できません',true)}`)}
   <div class="music-sticky-actions"><button class="music-primary" type="submit">変更を保存</button><button class="music-secondary" type="button" onclick="MusicStudio.discardSettings()">変更を破棄</button><button class="music-secondary" type="button" onclick="MusicStudio.resetSettings()">初期値に戻す</button><button class="music-secondary" type="button" onclick="MusicStudio.exportSettings()">設定を書き出す</button><input id="musicSettingsImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.importSettingsFile(this.files[0]);this.value=''"><button class="music-secondary" type="button" onclick="document.querySelector('#musicSettingsImport').click()">設定を読み込む</button></div></form>${productionManagementView()}</div></div></main>`}
@@ -4537,7 +4537,29 @@
   function editorTransportSettings(session=state.midiEditor){const transport=session?.midiData?.editor?.transport||{};return{countInEnabled:transport.countInEnabled!==false,metronomeEnabled:transport.metronomeEnabled!==false}}
   function countInBeatDisplay(session){const beats=Math.max(1,Number(session?.midiData?.timeSignature?.numerator)||4),active=state.midiInput.countingIn,current=state.midiInput.countInBeat;return`<div class="music-count-in-display ${active?'is-counting':''}" role="status" aria-live="polite" aria-label="${active?`カウントイン ${current}拍目`:'カウントイン待機'}"><b>Count-in（録音前の拍数）</b>${Array.from({length:beats},(_,index)=>`<span class="${active&&current===index+1?'is-current':''}">${index+1}</span>`).join('')}</div>`}
   function partialEditMessage(reason){return reason==='stale-track'?'Trackが変更されています。Partial Editを開始し直してください。':reason==='stale-range'?'Edit Rangeが変更されています。Partial Editを開始し直してください。':reason==='id-conflict'?'Note IDが競合しています。Previewを作り直してください。':reason==='already-applied'?'このPartial EditはすでにApply済みです。':reason==='cancelled'?'このPartial EditはCancel済みです。':reason==='stale-project'?'NoteまたはLockが変更されています。Previewを作り直してください。':'現在の状態ではPartial Editを実行できません。'}
-  function resetPartialEditProviderRun(){const runtime=state.partialEditProvider;runtime.status='idle';runtime.errorCode='';runtime.runId++}
+  // Permission belongs to the current in-memory project and is never exported.
+  const externalAIProjects=new WeakSet();
+  let partialEditProviderAbort=null;
+  function currentExternalAIProject(){
+    return state.projects.find(p=>p.projectId===state.midiEditor?.projectId);
+  }
+  function editorSetExternalAIAllowed(allowed){
+    const project=currentExternalAIProject();
+    if(!project)return false;
+    if(allowed===true)externalAIProjects.add(project);
+    else {
+      externalAIProjects.delete(project);
+      resetPartialEditProviderRun();
+    }
+    repaintEditor();
+    return true;
+  }
+  function resetPartialEditProviderRun(){
+    const runtime=state.partialEditProvider;
+    partialEditProviderAbort?.abort();
+    partialEditProviderAbort=null;
+    runtime.status='idle';runtime.errorCode='';runtime.runId++;
+  }
   function editorStartPartialEdit(){const core=root.MusicStudioEditor,session=state.midiEditor,track=core?.currentTrack?.(session);if(!core||!session||core.resolveTrackCapabilities(track).supportsPartialEdit!==true)return{ok:false,reason:'unsupported-track'};try{const request=core.createPartialEditRequest(session,{trackId:track.id});resetPartialEditProviderRun();state.partialEditSession=core.createPartialEditSession(request);notice(`Partial Editを開始しました。${track.name||track.id} / Measure ${request.range.startMeasure}–${request.range.endMeasure}`,'success');repaintEditor();return state.partialEditSession}catch(error){notice(`Partial Editを開始できません：${error.message}`,'error');return false}}
   function editorPreviewPartialEditPitchUp(){const core=root.MusicStudioEditor,session=state.midiEditor,partial=state.partialEditSession,track=core?.currentTrack?.(session);if(!core||!session||!partial)return notice('先にPartial Editを開始してください。','info');if(!track||track.id!==partial.request.trackId)return{ok:false,reason:'stale-track'};if(!['created','result-ready'].includes(partial.status))return notice(partialEditMessage(partial.status==='applied'?'already-applied':partial.status),'info');const selectedIds=new Set(core.selectedIds(session)),targetId=partial.request.targetNoteIds.find(noteId=>selectedIds.has(noteId)),source=partial.request.notes.find(note=>note.id===targetId);if(!source)return notice('Edit Range内のUnlocked Noteを1つ選択してください。','info');try{const result=core.createPartialEditResult(partial.request,{updates:[{...clone(source),pitch:source.pitch+1}]});const attachedResult=core.attachPartialEditResult(partial,result);if(!attachedResult.attached)return notice(partialEditMessage(attachedResult.reason),'error');const preview=core.createPartialEditPreview(partial.request,partial.result),attachedPreview=core.attachPartialEditPreview(partial,preview);if(!attachedPreview.attached)return notice(partialEditMessage(attachedPreview.reason),'error');notice('Pitch +1のPreviewを作成しました。内容を確認してApplyしてください。','success');repaintEditor();return partial.preview}catch(error){notice(`Previewを作成できません：${error.message}`,'error');return false}}
   function partialEditProviderErrorMessage(code){return code==='timeout'?'Providerへの接続がtimeoutしました。Projectは変更していません。':code==='authentication-failure'?'Providerの認証に失敗しました。runtime API Keyを確認してください。':code==='rate-limit'?'Providerの利用上限に達しました。時間をおいて再実行してください。':code==='provider-server-error'?'Provider側で一時的な問題が発生しました。Projectは変更していません。':code==='request-invalid'?'Providerがrequestを受け付けませんでした。':code==='malformed-response'||code==='invalid-output'?'Provider responseを安全に検証できませんでした。Projectは変更していません。':'Provider実行に失敗しました。Projectは変更していません。'}
@@ -4548,34 +4570,48 @@
     if(!['created','result-ready'].includes(partial.status)){notice(partialEditMessage(partial.status),'error');return false}
     const provider=String(form.elements?.provider?.value||''),model=String(form.elements?.model?.value||'').trim(),apiKey=String(form.elements?.apiKey?.value||''),intent=String(form.elements?.intent?.value||''),text=String(form.elements?.instruction?.value||'').trim();
     if(form.elements?.apiKey)form.elements.apiKey.value='';
+    const project=currentExternalAIProject();
+    if(!externalAIProjects.has(project))return{ok:false,reason:'external-provider-project-blocked'};
+    const current=()=>state.midiEditor===session&&state.partialEditSession===partial&&
+      currentExternalAIProject()===project&&externalAIProjects.has(project);
     let runId=runtime.runId;
-
+    let controller;
     try{
       const aiInput=core.createPartialEditAIInput(partial.request,{context:{tempo:session.midiData.tempo,timeSignature:session.midiData.timeSignature}}),instruction=core.createPartialEditInstruction({intent,...(text?{text}:{})}),context=core.createPartialEditPromptContext(partial.request,aiInput,instruction),payload=core.createPartialEditProviderPayload(provider,context),config=core.createPartialEditProviderConfig(provider,{apiKey,model});
       const range=partial.request.range;
       const review=[
         `外部AIへの送信を承認しますか？ ${config.provider} / ${config.model}`,
         `対象: ${range.startMeasure}〜${range.endMeasure}小節、ノート ${partial.request.targetNoteIds.length}件`,
-        '送信内容: トラックID、対象小節、編集可能・固定音符のIDと音程・長さ・強さ、テンポ・拍子、編集指示。音声ファイルの送信はありません。',
-        `編集指示: ${text||intent}`,
+        `送信内容（認証情報を除く）:\n${JSON.stringify(payload.messages??[payload.systemInstruction,...payload.contents],null,2)}`,
         '予想費用: 確認できません。プロバイダーの契約に応じて課金される場合があります。',
       ].join('\n');
       if(root.confirm?.(review)!==true)return{ok:false,reason:'external-provider-not-approved'};
+      if(!current())return{ok:false,reason:'stale-response'};
       runtime.provider=provider;runtime.model=model;runtime.intent=intent;runtime.text=text;runtime.errorCode='';
+      controller=new root.AbortController();
+      partialEditProviderAbort=controller;
       runId=++runtime.runId;runtime.status='loading';repaintEditor();
-      const execution=await core.executePartialEditProviderRequest(provider,payload,{config,apiKey});
-      if(runtime.runId!==runId||state.partialEditSession!==partial)return{ok:false,reason:'stale-response'};
+      if(!current()||controller.signal.aborted)return{ok:false,reason:'stale-response'};
+      const execution=await core.executePartialEditProviderRequest(provider,payload,{config,apiKey,signal:controller.signal});
+      if(runtime.runId!==runId||!current())return{ok:false,reason:'stale-response'};
       if(execution.status!=='success'){const code=execution.error?.category||execution.error?.code||'provider-error';runtime.status='error';runtime.errorCode=code;notice(partialEditProviderErrorMessage(code),'error');repaintEditor();return{ok:false,error:clone(execution.error)}}
       const output=core.extractPartialEditProviderOutput(execution),proposal=core.parsePartialEditAIOutput(partial.request,output),result=core.createPartialEditResult(partial.request,proposal),preview=core.createPartialEditPreview(partial.request,result),staleCheck=core.applyPartialEditPreview(core.clone(session),partial.request,result,preview);
       if(!staleCheck.applied){runtime.status='error';runtime.errorCode=staleCheck.reason;notice(partialEditMessage(staleCheck.reason),'error');repaintEditor();return{ok:false,reason:staleCheck.reason}}
       const attachedResult=core.attachPartialEditResult(partial,result);if(!attachedResult.attached)throw Error('Partial Edit result could not be attached.');const attachedPreview=core.attachPartialEditPreview(partial,preview);if(!attachedPreview.attached)throw Error('Partial Edit preview could not be attached.');runtime.status='success';notice('Provider responseからPreviewを作成しました。Apply前はProjectを変更していません。','success');repaintEditor();return{ok:true,provider,model,preview:core.clone(partial.preview)}
     }catch(error){if(runtime.runId!==runId||state.partialEditSession!==partial)return{ok:false,reason:'stale-response'};const code=error?.code==='invalid-output'?'invalid-output':'provider-error';runtime.status='error';runtime.errorCode=code;notice(partialEditProviderErrorMessage(code),'error');repaintEditor();return{ok:false,reason:code}}
+    finally{
+      if(controller&&partialEditProviderAbort===controller){
+        partialEditProviderAbort=null;
+        if(runtime.status==='loading'){runtime.status='idle';repaintEditor()}
+      }
+    }
   }
   function editorApplyPartialEdit(){const core=root.MusicStudioEditor,session=state.midiEditor,partial=state.partialEditSession;if(!core||!session||!partial)return false;if(core.currentTrackId(session)!==partial.request.trackId)return{applied:false,reason:'stale-track'};const result=core.applyPartialEditSession(session,partial);if(!result.applied){notice(partialEditMessage(result.reason),'error');repaintEditor();return result}resetPartialEditProviderRun();scheduleMidiEditorSave();notice(`Partial EditをApplyしました。Updated ${result.summary.updated} / Added ${result.summary.added} / Deleted ${result.summary.deleted}`,'success');repaintEditor();return result}
   function editorCancelPartialEdit(){const core=root.MusicStudioEditor,partial=state.partialEditSession;if(!core||!partial)return false;resetPartialEditProviderRun();const result=core.cancelPartialEditSession(partial);if(!result.cancelled){notice(partialEditMessage(result.reason),'info');return result}notice('Partial EditをCancelしました。Projectは変更していません。','info');repaintEditor();return result}
   function partialEditControls(){
+    const externalAllowed=externalAIProjects.has(currentExternalAIProject());
     const partial=state.partialEditSession,status=partial?.status||'idle',runtime=state.partialEditProvider,summary=partial?.preview?.summary||{updated:0,added:0,deleted:0,unchanged:0},active=['created','result-ready','preview-ready'].includes(status),canPreview=['created','result-ready'].includes(status)&&runtime.status!=='loading',canApply=status==='preview-ready'&&runtime.status!=='loading',range=partial?.request?.range,context=partial?`${partial.request.part} / Measure ${range.startMeasure}–${range.endMeasure}`:'現在のTrackとEdit Rangeを使用',providerStatus=runtime.status==='loading'?'Provider実行中…':runtime.status==='success'?'Previewを作成しました':runtime.status==='error'?partialEditProviderErrorMessage(runtime.errorCode):'runtime credentialは保存されません',intentOptions=[['simpler','Simpler'],['brighter','Brighter'],['darker','Darker'],['more-energy','More energy'],['less-energy','Less energy'],['smoother','Smoother']].map(([value,label])=>`<option value="${value}" ${runtime.intent===value?'selected':''}>${label}</option>`).join('');
-    return`<section class="music-partial-edit" aria-labelledby="partialEditTitle"><div class="music-partial-edit-heading"><h2 id="partialEditTitle">Partial Edit（部分編集）</h2><span class="music-partial-edit-status" role="status">${escapeHtml(status)}</span></div><div class="music-partial-edit-content"><p>${escapeHtml(context)}</p><form id="partialEditProviderForm" class="music-partial-edit-provider" onsubmit="event.preventDefault();MusicStudio.editorRunPartialEditProvider()" autocomplete="off"><label><span>AI instruction（AIへの指示）</span><select name="intent" ${canPreview?'':'disabled'}>${intentOptions}</select></label><label class="music-partial-edit-instruction"><span>Supplemental instruction（任意）</span><textarea name="instruction" maxlength="200" ${canPreview?'':'disabled'}>${escapeHtml(runtime.text)}</textarea></label><label><span>Provider（AI提供元）</span><select name="provider" ${canPreview?'':'disabled'}><option value="openai" ${runtime.provider==='openai'?'selected':''}>OpenAI</option><option value="gemini" ${runtime.provider==='gemini'?'selected':''}>Gemini</option></select></label><label><span>Model（モデル）</span><input name="model" value="${escapeHtml(runtime.model)}" required ${canPreview?'':'disabled'}></label><label><span>Runtime API Key（実行環境のAPIキー）</span><input name="apiKey" type="password" value="" required autocomplete="new-password" ${canPreview?'':'disabled'}></label><button class="music-primary" type="submit" ${canPreview?'':'disabled'}>${runtime.status==='loading'?'Running…':'Run Provider'}</button></form><p class="music-partial-edit-provider-status is-${escapeHtml(runtime.status)}" role="status" aria-live="polite">${escapeHtml(providerStatus)}</p><div class="music-partial-edit-actions"><button class="music-primary" onclick="MusicStudio.editorStartPartialEdit()" ${active?'disabled':''}>Start Edit（編集開始）</button><button class="music-secondary" onclick="MusicStudio.editorPreviewPartialEditPitchUp()" ${canPreview?'':'disabled'}>Pitch +1 Preview（Local）</button><button class="music-primary" onclick="MusicStudio.editorApplyPartialEdit()" ${canApply?'':'disabled'}>Apply（採用）</button><button class="music-secondary" onclick="MusicStudio.editorCancelPartialEdit()" ${active?'':'disabled'}>Cancel / Preview破棄</button></div><dl class="music-partial-edit-summary" aria-label="Partial Edit summary"><div><dt>Updated（更新）</dt><dd>${summary.updated}</dd></div><div><dt>Added（追加）</dt><dd>${summary.added}</dd></div><div><dt>Deleted（削除）</dt><dd>${summary.deleted}</dd></div><div><dt>Unchanged（変更なし）</dt><dd>${summary.unchanged}</dd></div></dl><p class="music-assist-description">ProviderとLocal Previewは既存の安全境界を共有します。Apply前はProjectを変更しません。</p></div></section>`
+    return`<section class="music-partial-edit" aria-labelledby="partialEditTitle"><div class="music-partial-edit-heading"><h2 id="partialEditTitle">Partial Edit（部分編集）</h2><span class="music-partial-edit-status" role="status">${escapeHtml(status)}</span></div><div class="music-partial-edit-content"><p>${escapeHtml(context)}</p><label><input type="checkbox" onchange="MusicStudio.editorSetExternalAIAllowed(this.checked)" ${externalAllowed?'checked':''}>この曲から外部AIへの送信を許可（この作業中のみ）</label><form id="partialEditProviderForm" class="music-partial-edit-provider" onsubmit="event.preventDefault();MusicStudio.editorRunPartialEditProvider()" autocomplete="off"><label><span>AI instruction（AIへの指示）</span><select name="intent" ${canPreview?'':'disabled'}>${intentOptions}</select></label><label class="music-partial-edit-instruction"><span>Supplemental instruction（任意）</span><textarea name="instruction" maxlength="200" ${canPreview?'':'disabled'}>${escapeHtml(runtime.text)}</textarea></label><label><span>Provider（AI提供元）</span><select name="provider" ${canPreview?'':'disabled'}><option value="openai" ${runtime.provider==='openai'?'selected':''}>OpenAI</option><option value="gemini" ${runtime.provider==='gemini'?'selected':''}>Gemini</option></select></label><label><span>Model（モデル）</span><input name="model" value="${escapeHtml(runtime.model)}" required ${canPreview?'':'disabled'}></label><label><span>Runtime API Key（実行環境のAPIキー）</span><input name="apiKey" type="password" value="" required autocomplete="new-password" ${canPreview?'':'disabled'}></label><button class="music-primary" type="submit" ${canPreview&&externalAllowed?'':'disabled'}>${runtime.status==='loading'?'Running…':'Run Provider'}</button></form><p class="music-partial-edit-provider-status is-${escapeHtml(runtime.status)}" role="status" aria-live="polite">${escapeHtml(providerStatus)}</p><div class="music-partial-edit-actions"><button class="music-primary" onclick="MusicStudio.editorStartPartialEdit()" ${active?'disabled':''}>Start Edit（編集開始）</button><button class="music-secondary" onclick="MusicStudio.editorPreviewPartialEditPitchUp()" ${canPreview?'':'disabled'}>Pitch +1 Preview（Local）</button><button class="music-primary" onclick="MusicStudio.editorApplyPartialEdit()" ${canApply?'':'disabled'}>Apply（採用）</button><button class="music-secondary" onclick="MusicStudio.editorCancelPartialEdit()" ${active?'':'disabled'}>Cancel / Preview破棄</button></div><dl class="music-partial-edit-summary" aria-label="Partial Edit summary"><div><dt>Updated（更新）</dt><dd>${summary.updated}</dd></div><div><dt>Added（追加）</dt><dd>${summary.added}</dd></div><div><dt>Deleted（削除）</dt><dd>${summary.deleted}</dd></div><div><dt>Unchanged（変更なし）</dt><dd>${summary.unchanged}</dd></div></dl><p class="music-assist-description">ProviderとLocal Previewは既存の安全境界を共有します。Apply前はProjectを変更しません。</p></div></section>`
   }
   let noteLengthPresets='';
   function editorBottomBarMarkup(session,track,selectionCount){
@@ -6516,6 +6552,7 @@
   api.editorSetSelectedNoteLength=editorSetSelectedNoteLength;
   api.editorStartPartialEdit=editorStartPartialEdit;
   api.editorPreviewPartialEditPitchUp=editorPreviewPartialEditPitchUp;
+  api.editorSetExternalAIAllowed=editorSetExternalAIAllowed;
   api.editorRunPartialEditProvider=editorRunPartialEditProvider;
   api.editorApplyPartialEdit=editorApplyPartialEdit;
   api.editorCancelPartialEdit=editorCancelPartialEdit;

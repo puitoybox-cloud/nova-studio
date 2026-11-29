@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "date": "2026-11-28 JST",
+  "date": "2026-11-29 JST",
   "source": "docs/music-studio/COMPLETION_MASTER_PLAN_V1.md",
   "baselinePR": 607,
   "baselineHead": "376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9",
@@ -106,7 +106,8 @@
       "ca6b499e716724ca40f03f5aa1631147f6ee4d19",
       "c9fd95244d7993ccfed04ec332aa62d20460ae7b",
       "ac3b8c04c922e6d43075613108376994bb33f197",
-      "9c707fc4f2a718936c231d3e3e9f6a693181e71d"
+      "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
+      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc"
     ],
     "tests/music-studio-whole-song.test.js": [
       "0d6d04e9d8056579d61539d96a3a2d92e2cc8abc"
@@ -197,7 +198,8 @@
     ],
     "tests/music-studio-performance-quality.test.js": "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
     "music-studio-editor.js": [
-      "fdf0847ce478c801fe92dc9dbdb5eb66bee933b4"
+      "fdf0847ce478c801fe92dc9dbdb5eb66bee933b4",
+      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc"
     ],
     "tools/music-local-generation/serve.py": [
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
@@ -462,8 +464,14 @@
       "feature": 3,
       "category": "A",
       "requirement": "音声BPM解析",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "WAV tempo candidates include known musical pulse without changing project tempo",
+          "run": "verification/music-wav-tempo-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS03-C01"
       ],
@@ -3516,8 +3524,14 @@
       "feature": 25,
       "category": "A",
       "requirement": "Project単位の外部送信禁止境界",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-provider-consent-browser.cjs",
+          "acceptance": "project permission defaults to deny and resets across projects and reload",
+          "run": "verification/music-provider-consent-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS25-C01"
       ],
@@ -3537,8 +3551,14 @@
       "feature": 25,
       "category": "A",
       "requirement": "送信内容の明示と取消",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-provider-consent-browser.cjs",
+          "acceptance": "OpenAI and Gemini show scoped payload before consent and cancel in-flight preview",
+          "run": "verification/music-provider-consent-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS25-C01"
       ],
@@ -4454,6 +4474,11 @@
     {
       "date": "2026-11-29 JST",
       "reason": "95/135 verified。MS11-A02を試聴位置連動編集・Sinsy範囲再生成・非破壊採用・復元で受入。"
+    },
+    {
+      "date": "2026-11-29 JST",
+      "reason": "純ローカルのPCM WAV BPM候補と、部分編集の曲別外部送信拒否・送信前の確認と取消を実Chromiumで照合。短尺・無音を含むPCMの候補表示に限定し、MS03-C01の解析品質全体とMS25-C01の配布条件はopen。",
+      "verifiedA": 100
     }
   ]
 }
