@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.251';
+  const ASSET_VERSION='1.4.252';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -5911,18 +5911,18 @@
     const playback=root.MusicStudioPlayback,rate=48000;
     const frame=tick=>Math.round(rate*playback.tickDurationSeconds(0,tick,midi.ppq,midi.tempoMap,midi.tempo));
     const first=frame(range.startTick),last=frame(range.endTick);
-    if(!Number.isSafeInteger(last)||first<0||last<=first||last>rate*120)throw Error('WAV編曲は曲の先頭から120秒までです。');
+    if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<0||last<=first||last>rate*480)throw Error('WAV編曲は曲の先頭から8分までです。');
     const tracks=midi.tracks.filter(track=>trackIds.includes(track.id)).map(track=>({...track,muted:false,
       notes:track.notes.filter(note=>note.startTick>=range.startTick&&note.startTick+note.durationTicks<=range.endTick)}));
     if(!tracks.some(track=>track.notes.length))throw Error('対象範囲に音声化できる音符がありません。');
-    const render=await root.MusicStudioAudio.renderMidiStream({...midi,tracks},instrumentEntries(p),{guard});
+    const render=await root.MusicStudioAudio.renderMidiStream({...midi,tracks,totalTick:range.endTick},instrumentEntries(p),{guard});
     const rendered=await finalWav(render.chunks,guard);
     const fromByte=44+first*4,toByte=44+last*4;
-    const data=rendered.slice(fromByte,toByte),padded=new Blob([data,new Uint8Array(toByte-fromByte-data.size)]);
+    const replacement=rendered.slice(fromByte,toByte);
     if(!baseId){
       const header=pcmEncodeWav({sampleRate:rate,channels:[[0],[0]]}).slice(0,44),view=new DataView(header);
       view.setUint32(4,36+last*4,true);view.setUint32(40,last*4,true);
-      return {blob:new Blob([header,new Uint8Array(first*4),padded],{type:'audio/wav'}),frames:last,noteCount:render.noteCount};
+      return {blob:new Blob([header,rendered.slice(44,toByte)],{type:'audio/wav'}),frames:last,noteCount:render.noteCount};
     }
     const asset=activeLongWavAssets(p).find(a=>a.id===baseId);
     if(!asset||asset.sampleRate!==rate||asset.channels!==2||asset.frames<last||asset.vocalTake||
@@ -5946,11 +5946,11 @@
     const parts=[original.slice(0,fromByte)];
     let cursor=first;
     for(const [a,b] of protectedSpans){
-      if(a>cursor)parts.push(padded.slice((cursor-first)*4,(a-first)*4));
+      if(a>cursor)parts.push(replacement.slice((cursor-first)*4,(a-first)*4));
       if(b>cursor)parts.push(original.slice(44+Math.max(a,cursor)*4,44+b*4));
       cursor=Math.max(cursor,b);
     }
-    parts.push(padded.slice((cursor-first)*4),original.slice(toByte));
+    parts.push(replacement.slice((cursor-first)*4),original.slice(toByte));
     return {blob:new Blob(parts,{type:'audio/wav'}),frames:asset.frames,noteCount:render.noteCount};
   }
   function arrangementWavHistory(project){
