@@ -611,8 +611,14 @@
       "feature": 4,
       "category": "A",
       "requirement": "構成と編成を生成",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-full-song-composition-browser.cjs",
+          "acceptance": "section and instrumentation generation",
+          "run": "verification/music-full-song-composition-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS04-C01"
       ],
@@ -620,7 +626,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。構成と編成を生成のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実ChromiumとローカルSkyTNTで64小節・8セクション・4楽器の3候補を生成。候補比較と承認後の独立保存、再起動、Archive復元を照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -632,8 +638,14 @@
       "feature": 4,
       "category": "A",
       "requirement": "生成物をPreviewから新曲保存へ統合",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-full-song-composition-browser.cjs",
+          "acceptance": "preview, approval, new-project save, restart and archive restore",
+          "run": "verification/music-full-song-composition-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS04-C01"
       ],
@@ -641,7 +653,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。生成物をPreviewから新曲保存へ統合のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実ChromiumとローカルSkyTNTで64小節・8セクション・4楽器の3候補を生成。候補比較と承認後の独立保存、再起動、Archive復元を照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
