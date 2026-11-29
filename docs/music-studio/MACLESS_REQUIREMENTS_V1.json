@@ -126,7 +126,10 @@
       "d889137661f54781e59d74853771566141f92084",
       "09a58aa30c4e09a3fa2297f7c916375387d0c831"
     ],
-    "music-studio-ai-workflow.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
+    "music-studio-ai-workflow.js": [
+      "460ebf9f285abefc01c00df0ff5bac8d742574a3",
+      "dec1dbd63e14ad902327f1238958f67a5b64670d"
+    ],
     "tests/music-production-tools.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
     "tests/music-studio-vocal-correction-comp.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
     "tests/music-studio-audio-pipeline.test.js": [
