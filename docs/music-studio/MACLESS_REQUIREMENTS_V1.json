@@ -51,7 +51,8 @@
       "ac3b8c04c922e6d43075613108376994bb33f197",
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
-      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2"
+      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
+      "62fca4798e09f3141b620f78762e8ca8244c3b09"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -74,7 +75,8 @@
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
       "86227181fce006dd370f62ad443636a5ffb4c80c",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
-      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2"
+      "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
+      "62fca4798e09f3141b620f78762e8ca8244c3b09"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
@@ -88,7 +90,8 @@
       "c9fd95244d7993ccfed04ec332aa62d20460ae7b",
       "ac3b8c04c922e6d43075613108376994bb33f197",
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
-      "ea8913f37a0af3196b83916bffe4f9740b2c7490"
+      "ea8913f37a0af3196b83916bffe4f9740b2c7490",
+      "f85d950d3e719431d116216fc198a09681a6989b"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -608,8 +611,14 @@
       "feature": 4,
       "category": "A",
       "requirement": "構成と編成を生成",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-full-song-composition-browser.cjs",
+          "acceptance": "section and instrumentation generation",
+          "run": "verification/music-full-song-composition-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS04-C01"
       ],
@@ -617,7 +626,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。構成と編成を生成のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実ChromiumとローカルSkyTNTで64小節・8セクション・4楽器の3候補を生成。候補比較と承認後の独立保存、再起動、Archive復元を照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -629,8 +638,14 @@
       "feature": 4,
       "category": "A",
       "requirement": "生成物をPreviewから新曲保存へ統合",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-full-song-composition-browser.cjs",
+          "acceptance": "preview, approval, new-project save, restart and archive restore",
+          "run": "verification/music-full-song-composition-20261129.json"
+        }
+      ],
       "dependsOn": [
         "MS04-C01"
       ],
@@ -638,7 +653,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "実装が必要",
-        "note": "2026-11-28の基本方針確定済み。生成物をPreviewから新曲保存へ統合のproduction受入と、依存するC01の残件を照合する。",
+        "note": "実ChromiumとローカルSkyTNTで64小節・8セクション・4楽器の3候補を生成。候補比較と承認後の独立保存、再起動、Archive復元を照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"

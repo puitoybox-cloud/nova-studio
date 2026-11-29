@@ -4,7 +4,7 @@
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **95**、残数 **40**、受入確認率 **70.37%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **97**、残数 **38**、受入確認率 **71.85%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -17,7 +17,7 @@ A：総数 **135**、証拠付き完了 **95**、残数 **40**、受入確認率
 | 1 | 5 | 5 | 0 | 1 | 0 |
 | 2 | 3 | 3 | 0 | 1 | 0 |
 | 3 | 5 | 1 | 4 | 1 | 1 |
-| 4 | 5 | 1 | 4 | 1 | 1 |
+| 4 | 5 | 3 | 2 | 1 | 1 |
 | 5 | 4 | 1 | 3 | 1 | 1 |
 | 6 | 4 | 4 | 0 | 1 | 0 |
 | 7 | 6 | 6 | 0 | 1 | 1 |
@@ -67,8 +67,8 @@ A：総数 **135**、証拠付き完了 **95**、残数 **40**、受入確認率
 | MS04-A01 | A | hosted editor never dispatches model requests; local host must be explicit | verified | [tests/music-studio-local-model.test.js](../../tests/music-studio-local-model.test.js) — `hosted editor never dispatches model requests; local host must be explicit` |
 | MS04-A02 | A | 文章と歌詞からBPMとKeyを提案 | open | MS04-C01 |
 | MS04-A03 | A | 文章と歌詞からコードとメロディを生成 | open | MS04-C01 |
-| MS04-A04 | A | 構成と編成を生成 | open | MS04-C01 |
-| MS04-A05 | A | 生成物をPreviewから新曲保存へ統合 | open | MS04-C01 |
+| MS04-A04 | A | 構成と編成を生成 | verified | [scripts/music-full-song-composition-browser.cjs](../../scripts/music-full-song-composition-browser.cjs) — `section and instrumentation generation` |
+| MS04-A05 | A | 生成物をPreviewから新曲保存へ統合 | verified | [scripts/music-full-song-composition-browser.cjs](../../scripts/music-full-song-composition-browser.cjs) — `preview, approval, new-project save, restart and archive restore` |
 | MS04-B01 | B | 新曲の音楽品質聴取 | open | 未確認 |
 | MS04-C01 | C | 文章理解・作曲モデルとライセンス・品質基準 | open | 未確認 |
 | MS05-A01 | A | workspace is optional serializable state and does not mutate the project | verified | [tests/music-studio-ai-workflow.test.js](../../tests/music-studio-ai-workflow.test.js) — `workspace is optional serializable state and does not mutate the project` |
@@ -235,7 +235,7 @@ A：総数 **135**、証拠付き完了 **95**、残数 **40**、受入確認率
 
 | 分類 | 開始時点 | 現在の未完了 |
 |---|---:|---:|
-| 実装が必要 | 34 | 8 |
+| 実装が必要 | 34 | 6 |
 | 実装済み・検証不足 | 23 | 2 |
 | 仕様判断待ち | 41 | 30 |
 
@@ -255,8 +255,8 @@ A：総数 **135**、証拠付き完了 **95**、残数 **40**、受入確認率
 | MS03-A05 | 仕様判断待ち | open |
 | MS04-A02 | 実装が必要 | open |
 | MS04-A03 | 実装が必要 | open |
-| MS04-A04 | 実装が必要 | open |
-| MS04-A05 | 実装が必要 | open |
+| MS04-A04 | 実装が必要 | verified |
+| MS04-A05 | 実装が必要 | verified |
 | MS05-A02 | 仕様判断待ち | open |
 | MS05-A03 | 仕様判断待ち | open |
 | MS05-A04 | 仕様判断待ち | open |
