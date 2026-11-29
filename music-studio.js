@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.252';
+  const ASSET_VERSION='1.4.253';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -1229,9 +1229,9 @@
     return result;
   }
   async function localGenerationRequest(kind,payload,options={}){
-    if(!(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)||!['compose','sing','cancel-compose','cancel-sing'].includes(kind))throw Error('local-generation-host-required');
+    if(!(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)||!['compose','plan','sing','cancel-compose','cancel-sing'].includes(kind))throw Error('local-generation-host-required');
     const statusResponse=await root.fetch('/__nova_generation/status',{signal:options.signal});if(!statusResponse.ok)throw Error('local-generation-host-required');
-    const status=await statusResponse.json();if(!(kind==='sing'||kind==='cancel-sing'?status.singer:status.composer))throw Error('local-generation-assets-not-configured');
+    const status=await statusResponse.json();if(!(kind==='sing'||kind==='cancel-sing'?status.singer:kind==='plan'?status.planner:status.composer))throw Error('local-generation-assets-not-configured');
     const response=await root.fetch(`/__nova_generation/${kind}`,{method:'POST',headers:{'Content-Type':'application/json','X-Nova-Generation':status.token},body:JSON.stringify(payload),signal:options.signal});
     const result=await response.json();if(!response.ok)throw Error(result.error||'local-generation-failed');return result;
   }
@@ -5889,14 +5889,45 @@
       const group=Array.isArray(trackId),trackIds=trackId===null?null:group?[...trackId]:[trackId];
       if(trackIds&&(!trackIds.length||new Set(trackIds).size!==trackIds.length||
         trackIds.some(id=>typeof id!=='string'||!p.midiData.tracks.some(track=>track.id===id))))throw Error('midi-render-invalid-track-selection');
-      const audio=root.MusicStudioAudio,onProgress=progress=>{guard();pcmEditor.message=`Rendering MIDI（演奏音を音声化） ${Math.floor(progress.ratio*100)}%`;requestPaint()};
-      const result=await (audio.renderMidiStream||audio.renderMidi)(clone(p.midiData),instrumentEntries(p),{guard,onProgress,...(trackIds?{trackIds}:{})});
+      const audio=root.MusicStudioAudio,midi=clone(p.midiData),entries=instrumentEntries(p);
+      let phase='Rendering MIDI（演奏音を音声化）';
+      const onProgress=progress=>{guard();pcmEditor.message=`${phase} ${Math.floor(progress.ratio*100)}%`;requestPaint()};
+      const render=()=> (audio.renderMidiStream||audio.renderMidi)(midi,entries,{guard,onProgress,...(trackIds?{trackIds}:{})});
+      let result=await render();
       if(root.navigator?.storage?.estimate){const estimate=await root.navigator.storage.estimate();guard();const available=estimate.quota-estimate.usage;if(Number.isFinite(available)&&available<result.frames*4+1048576)throw Error('midi-render-storage-capacity')}
-      async function* chunks(){for(let at=0;at<result.frames;at+=16384){guard();yield{sampleRate:48000,channels:[0,1].map(c=>Array.from(result.buffer.getChannelData(c).subarray(at,Math.min(at+16384,result.frames))))};if(root.setTimeout)await new Promise(r=>root.setTimeout(r,0))}}
-      const blob=await finalWav(result.chunks||chunks(),guard);pcmEditor.message='Saving MIDI audio（音声を保存しています）';requestPaint();const hashes=await longWavDigest(blob,guard);guard();
+      async function* bufferChunks(){
+        for(let at=0;at<result.frames;at+=16384){
+          guard();yield{sampleRate:48000,channels:[0,1].map(c=>Array.from(result.buffer.getChannelData(c).subarray(at,Math.min(at+16384,result.frames))))};
+          if(root.setTimeout)await new Promise(r=>root.setTimeout(r,0));
+        }
+      }
+      const renderChunks=()=>result.chunks||bufferChunks();
+      let gain=1,peak=0;
+      // OfflineAudioContext returns floating-point PCM. Measure the entire sum
+      // before PCM16 conversion so every window uses the same gain.
+      if(trackId===null&&result.trackIds.length>1){
+        phase='Measuring MIDI peak（合算ピーク測定）';
+        for await(const chunk of renderChunks()){
+          guard();
+          for(const channel of chunk.channels)for(const sample of channel){
+            if(!Number.isFinite(sample))throw Error('midi-render-nonfinite-sample');
+            peak=Math.max(peak,Math.abs(sample));
+          }
+        }
+        if(peak>1)gain=10**(-1/20)/peak;
+        phase='Rendering MIDI（演奏音を音声化）';
+        if(result.chunks)result=await render();
+      }
+      async function* outputChunks(){
+        for await(const chunk of renderChunks()){
+          guard();
+          yield gain===1?chunk:{...chunk,channels:chunk.channels.map(channel=>channel.map(sample=>sample*gain))};
+        }
+      }
+      const blob=await finalWav(outputChunks(),guard);pcmEditor.message='Saving MIDI audio（音声を保存しています）';requestPaint();const hashes=await longWavDigest(blob,guard);guard();
       const assetId=uuid(),updated=clone(p),name=trackId===null?`MIDI Render（演奏音） r${p.revision}.wav`:
         group?`Arrangement source（${trackIds.length}トラック） r${p.revision}.wav`:`Stem ${p.midiData.tracks.find(t=>t.id===trackId).name||trackId} r${p.revision}.wav`;
-      updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name,size:blob.size,frames:result.frames,sampleRate:48000,channels:2,hashes,midiRender:{sourceRevision:p.revision,trackIds:result.trackIds,noteCount:result.noteCount,seconds:result.seconds,tail:result.tail,...(trackId===null||group?{}:{stemTrackId:trackId})}}];
+      updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name,size:blob.size,frames:result.frames,sampleRate:48000,channels:2,hashes,midiRender:{sourceRevision:p.revision,trackIds:result.trackIds,noteCount:result.noteCount,seconds:result.seconds,tail:result.tail,...(gain<1?{gainStage:{inputPeak:peak,gainDb:20*Math.log10(gain)}}:{}),...(trackId===null||group?{}:{stemTrackId:trackId})}}];
       updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('midi-render-invalid-project');
       const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,()=>guard(true));
@@ -6015,7 +6046,7 @@
     }catch(error){return {ok:false,error:error.message};}
     finally{pcmEditor.busy=false;requestPaint();}
   }
-  function midiRenderView(p){return `<details class="music-midi-render"${midiRenderPanel.open?' open':''} ontoggle="if(this.isConnected)MusicStudio.midiRenderPanel.open=this.open"><summary style="color:#eef6ff;background:#112031">MIDI Audio（演奏音をMixへ）</summary><p>保存済みMIDIを現在の簡易音源・指定サンプルで音声化します。8分・2万音符まで、48 kHz。30秒ずつ処理し、1音の余韻を含む長さは120秒まで。Muteを反映し、Solo・ループは反映しません。Stemは選択楽器だけを全曲と同じ時間軸で個別保存します。各WAVはSourcesから選択して書き出せます。元MIDIと既存音声は保持。古い音声化と重複しないようExportのSourcesで選択してください。</p><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderForMix(${JSON.stringify(p.projectId)})`)}">Render / Save（音声化・保存）</button><label style="color:#eef6ff;display:grid;gap:4px;max-width:420px">Stem（楽器別WAV）<select id="midiRenderTrack" style="color:#eef6ff;background:#112031;border:1px solid #5f7f9f;min-height:44px" onchange="${escapeHtml(`MusicStudio.midiRenderPanel.selectedTracks.set(${JSON.stringify(p.projectId)},this.value)`)}">${(p.midiData?.tracks||[]).filter(t=>!t.muted&&t.notes?.length).map(t=>`<option value="${escapeHtml(t.id)}"${midiRenderPanel.selectedTracks.get(p.projectId)===t.id?' selected':''}>${escapeHtml(t.name||t.id)}</option>`).join('')}</select></label><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderForMix(${JSON.stringify(p.projectId)},document.getElementById('midiRenderTrack').value)`)}">Render Stem（選択楽器を音声化・保存）</button><fieldset style="max-height:180px;overflow:auto"><legend>Batch Stems（複数楽器を順次保存）</legend>${(p.midiData?.tracks||[]).filter(t=>!t.muted&&t.notes?.length).map(t=>`<label style="display:inline-flex;align-items:center;min-height:44px;margin-right:12px"><input type="checkbox" name="midiStemTrack" value="${escapeHtml(t.id)}">${escapeHtml(t.name||t.id)}</label>`).join('')}</fieldset><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderStems(${JSON.stringify(p.projectId)},Array.from(document.querySelectorAll('[name=midiStemTrack]:checked'),el=>el.value))`)}">Render Selected Stems（選択楽器を順次保存）</button><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="MusicStudio.midiRenderForMix('${escapeHtml(p.projectId)}',Array.from(document.querySelectorAll('[name=midiStemTrack]:checked'),el=>el.value))">Render Arrangement Source（選択楽器を1つの差し替え用WAVに保存）</button><fieldset style="max-height:160px;overflow:auto"><legend>Saved Stems（ZIPに含める保存済み音声）</legend>${(p.longWavAssets||[]).filter(a=>a.midiRender?.stemTrackId).map(a=>`<label style="display:flex;align-items:center;min-height:44px"><input type="checkbox" name="midiStemAsset" value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</label>`).join('')}</fieldset><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiStemZip(${JSON.stringify(p.projectId)},Array.from(document.querySelectorAll('[name=midiStemAsset]:checked'),el=>el.value),true)`)}">Stem ZIP（選択WAVをまとめて出力・512 MiBまで）</button><button type="button" class="music-secondary" onclick="MusicStudio.pcmCancel()">Cancel Render（音声化を取消）</button><p role="status">${escapeHtml(pcmEditor.message)}</p></details>`}
+  function midiRenderView(p){return `<details class="music-midi-render"${midiRenderPanel.open?' open':''} ontoggle="if(this.isConnected)MusicStudio.midiRenderPanel.open=this.open"><summary style="color:#eef6ff;background:#112031">MIDI Audio（演奏音をMixへ）</summary><p>保存済みMIDIを現在の簡易音源・指定サンプルで音声化します。8分・2万音符まで、48 kHz。30秒ずつ処理し、1音の余韻を含む長さは120秒まで。全トラック合算時にピークが上限を超える場合は、全区間を同じゲインで減衰します。Muteを反映し、Solo・ループは反映しません。Stemは選択楽器だけを全曲と同じ時間軸で個別保存します。各WAVはSourcesから選択して書き出せます。元MIDIと既存音声は保持。古い音声化と重複しないようExportのSourcesで選択してください。</p><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderForMix(${JSON.stringify(p.projectId)})`)}">Render / Save（音声化・保存）</button><label style="color:#eef6ff;display:grid;gap:4px;max-width:420px">Stem（楽器別WAV）<select id="midiRenderTrack" style="color:#eef6ff;background:#112031;border:1px solid #5f7f9f;min-height:44px" onchange="${escapeHtml(`MusicStudio.midiRenderPanel.selectedTracks.set(${JSON.stringify(p.projectId)},this.value)`)}">${(p.midiData?.tracks||[]).filter(t=>!t.muted&&t.notes?.length).map(t=>`<option value="${escapeHtml(t.id)}"${midiRenderPanel.selectedTracks.get(p.projectId)===t.id?' selected':''}>${escapeHtml(t.name||t.id)}</option>`).join('')}</select></label><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderForMix(${JSON.stringify(p.projectId)},document.getElementById('midiRenderTrack').value)`)}">Render Stem（選択楽器を音声化・保存）</button><fieldset style="max-height:180px;overflow:auto"><legend>Batch Stems（複数楽器を順次保存）</legend>${(p.midiData?.tracks||[]).filter(t=>!t.muted&&t.notes?.length).map(t=>`<label style="display:inline-flex;align-items:center;min-height:44px;margin-right:12px"><input type="checkbox" name="midiStemTrack" value="${escapeHtml(t.id)}">${escapeHtml(t.name||t.id)}</label>`).join('')}</fieldset><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiRenderStems(${JSON.stringify(p.projectId)},Array.from(document.querySelectorAll('[name=midiStemTrack]:checked'),el=>el.value))`)}">Render Selected Stems（選択楽器を順次保存）</button><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="MusicStudio.midiRenderForMix('${escapeHtml(p.projectId)}',Array.from(document.querySelectorAll('[name=midiStemTrack]:checked'),el=>el.value))">Render Arrangement Source（選択楽器を1つの差し替え用WAVに保存）</button><fieldset style="max-height:160px;overflow:auto"><legend>Saved Stems（ZIPに含める保存済み音声）</legend>${(p.longWavAssets||[]).filter(a=>a.midiRender?.stemTrackId).map(a=>`<label style="display:flex;align-items:center;min-height:44px"><input type="checkbox" name="midiStemAsset" value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</label>`).join('')}</fieldset><button type="button" class="music-secondary"${pcmEditor.busy?' disabled':''} onclick="${escapeHtml(`MusicStudio.midiStemZip(${JSON.stringify(p.projectId)},Array.from(document.querySelectorAll('[name=midiStemAsset]:checked'),el=>el.value),true)`)}">Stem ZIP（選択WAVをまとめて出力・512 MiBまで）</button><button type="button" class="music-secondary" onclick="MusicStudio.pcmCancel()">Cancel Render（音声化を取消）</button><p role="status">${escapeHtml(pcmEditor.message)}</p></details>`}
   function finalSources(p,includeUndone=false){return[...(p.pcmMix?.assets||[]).map(a=>({key:'pcm:'+a.id,id:a.id,name:a.name,kind:'pcm'})),...(includeUndone?p.longWavAssets||[]:activeLongWavAssets(p)).map(a=>({key:'wav:'+a.id,id:a.id,name:a.name,kind:a.vocalTake?'vocal':'wav'}))]}
   function finalReleaseReview(p,plan){
     const required=plan.routes.filter(route=>!route.muted).map(route=>route.key);

@@ -22,7 +22,8 @@
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
-      "86227181fce006dd370f62ad443636a5ffb4c80c"
+      "86227181fce006dd370f62ad443636a5ffb4c80c",
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ],
     "music-studio-auto-finish.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -52,7 +53,8 @@
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
       "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
-      "62fca4798e09f3141b620f78762e8ca8244c3b09"
+      "62fca4798e09f3141b620f78762e8ca8244c3b09",
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -76,7 +78,8 @@
       "86227181fce006dd370f62ad443636a5ffb4c80c",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
       "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
-      "62fca4798e09f3141b620f78762e8ca8244c3b09"
+      "62fca4798e09f3141b620f78762e8ca8244c3b09",
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
@@ -91,7 +94,8 @@
       "ac3b8c04c922e6d43075613108376994bb33f197",
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
-      "f85d950d3e719431d116216fc198a09681a6989b"
+      "f85d950d3e719431d116216fc198a09681a6989b",
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -191,6 +195,9 @@
     "tests/music-studio-performance-quality.test.js": "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
     "music-studio-editor.js": [
       "fdf0847ce478c801fe92dc9dbdb5eb66bee933b4"
+    ],
+    "tools/music-local-generation/serve.py": [
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ]
   },
   "requirements": [
