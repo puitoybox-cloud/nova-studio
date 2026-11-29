@@ -11,7 +11,7 @@ const runtime=['music-studio.html','music-studio.js','music-studio-ai-compositio
 const caseName='WAV tempo candidates include known musical pulse without changing project tempo';
 const root=resolve(__dirname,'..');
 
-function fixture(bpm,seconds,rate=22050){
+function fixture(bpm,seconds,rate=22050,beatsPerBar=4){
   const frames=rate*seconds,period=60/bpm;
   const wav=Buffer.alloc(44+frames*2);
   wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
@@ -21,9 +21,9 @@ function fixture(bpm,seconds,rate=22050){
   if(!bpm)return wav;
   for(let i=0;i<frames;i++){
     const time=i/rate,beat=Math.floor(time/period),beatTime=time-beat*period;
-    const accent=beat%4===0?1:.65;
+    const accent=beat%beatsPerBar===0?1:.35;
     const kick=.55*accent*Math.sin(2*Math.PI*59*beatTime)*Math.exp(-beatTime*34);
-    const note=[261.6,329.6,392,293.7][Math.floor(beat/4)%4];
+    const note=[261.6,329.6,392,293.7][Math.floor(beat/beatsPerBar)%4];
     const chord=.15*Math.sin(2*Math.PI*note*time)+.08*Math.sin(2*Math.PI*note*1.5*time);
     wav.writeInt16LE(Math.round(32767*(kick+chord)),44+i*2);
   }
@@ -60,27 +60,32 @@ async function main(){
     const input=page.getByLabel('BPMを調べるWAV');
     if(!await input.isVisible())await summary.click();
     const files=[...([72,96,132,158].map(bpm=>({name:`pulse-${bpm}.wav`,bpm,buffer:fixture(bpm,16)}))),
+      {name:'waltz-96.wav',bpm:96,meter:'3/4',buffer:fixture(96,22,24000,3)},
+      {name:'quadruple-120.wav',bpm:120,meter:'4/4',buffer:fixture(120,22,24000,4)},
       {name:'silent.wav',reason:'no-pulse',buffer:fixture(0,10)},
       {name:'short.wav',reason:'short',buffer:fixture(120,4)}];
     if(process.env.NOVA_TEMPO_REFERENCE){
       const path=process.env.NOVA_TEMPO_REFERENCE;
-      files.push({name:basename(path),bpm:Number(process.env.NOVA_TEMPO_REFERENCE_BPM),buffer:readFileSync(path)});
+      files.push({name:basename(path),bpm:Number(process.env.NOVA_TEMPO_REFERENCE_BPM),meter:process.env.NOVA_TEMPO_REFERENCE_METER,reference:true,buffer:readFileSync(path)});
     }
     const observed=[];
-    for(const {name,bpm,reason,buffer} of files){
+    for(const {name,bpm,meter,reason,reference,buffer} of files){
       const input=page.getByLabel('BPMを調べるWAV');
       await input.setInputFiles({name,mimeType:'audio/wav',buffer});
       await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('tempo-check')?.tempoWavAnalysis!=null);
       const result=await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('tempo-check').tempoWavAnalysis);
-      observed.push({name,bpm,reason,sha256:hash(buffer),result});
+      observed.push({name,bpm,meter,reason,sha256:hash(buffer),result});
       if(bpm)assert.ok(result.candidates.some(c=>Math.abs(c.bpm-bpm)<=2),JSON.stringify({bpm,result}));
       else assert.deepEqual([result.reason,result.candidates],[reason,[]]);
+      if(meter&&!reference)assert.equal(result.meters?.find(item=>Math.abs(item.bpm-bpm)<=2)?.meter,meter,JSON.stringify({name,result}));
+      const meterRows=await page.locator('li').filter({hasText:/^[34]\/4（/}).allTextContents();
+      for(const item of result.meters??[])assert.ok(meterRows.includes(item.meter+'（'+item.bpm+' BPM）'));
       assert.equal(await page.evaluate(()=>MusicStudio.state.midiEditor.midiData.tempo),109);
       assert.equal(await page.evaluate(async()=> (await MusicStudio.indexedDbRepository().get('tempo-check')).musicalSettings.bpm),109);
       const visible=await page.locator('li').filter({hasText:/ BPM$/}).allTextContents();
       for(const candidate of result.candidates)assert.ok(visible.includes(candidate.bpm+' BPM'));
     }
-    const report={date:'2026-11-29 JST',passed:files.length,failed:0,acceptedCases:[caseName],sourceHashes:{[source]:hash(readFileSync(resolve(root,source)))},runtimeHashes:Object.fromEntries(runtime.map(name=>[name,hash(readFileSync(resolve(root,name)))])),observed};
+    const report={date:'2026-11-29 JST',passed:files.length,failed:0,acceptedCases:[caseName,'A consistent triple or quadruple accent yields a meter candidate without altering MIDI'],sourceHashes:{[source]:hash(readFileSync(resolve(root,source)))},runtimeHashes:Object.fromEntries(runtime.map(name=>[name,hash(readFileSync(resolve(root,name)))])),observed};
     if(process.env.NOVA_TEMPO_EVIDENCE)writeFileSync(process.env.NOVA_TEMPO_EVIDENCE,JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify(report,null,2));
   }finally{

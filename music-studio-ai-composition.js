@@ -583,7 +583,7 @@
     }
     return{method:'duration-pitch-class-rules-v1',range:clone(range),midiSignature:JSON.stringify(session.midiData),rows};
   }
-  function audioChordFrame(channels,from,to,rate,vocabulary){
+  function audioPitchFrame(channels,from,to,rate){
     const stride=Math.max(1,Math.floor(rate/8000)),size=Math.min(4096,Math.floor((to-from)/stride));
     if(size<256)return null;
     const samples=new Float64Array(size);
@@ -614,7 +614,12 @@
       weights[pitch%12]=Math.max(weights[pitch%12],power);
     });
     const distinct=weights.filter(Boolean).length,total=weights.reduce((a,b)=>a+b,0);
-    if(distinct<3)return null;
+    return {weights,bass,total,distinct};
+  }
+  function audioChordFrame(channels,from,to,rate,vocabulary){
+    const frame=audioPitchFrame(channels,from,to,rate);
+    if(!frame||frame.distinct<3)return null;
+    const {weights,bass,total}=frame;
     const ranked=vocabulary.map(chord=>{
       const covered=chord.pcs.reduce((sum,pc)=>sum+weights[pc],0)/total;
       const missing=chord.pcs.filter(pc=>!weights[pc]).length;
@@ -623,6 +628,86 @@
       return {...chord,symbol,score};
     }).sort((a,b)=>b.score-a.score||a.symbol.localeCompare(b.symbol)).slice(0,3);
     return ranked[0]?.score>=.66?ranked:null;
+  }
+  async function analyzeWavKey(file){
+    if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
+    const chroma=Array(12).fill(0),bassVotes=Array(12).fill(0);
+    const tail=[];
+    let frames=0,rate=0,usable=0;
+    for await(const chunk of root.MusicStudio.pcmDecodeWavStream(file)){
+      rate=chunk.sampleRate;
+      const count=Math.min(chunk.channels[0].length,rate*120-frames);
+      const frame=audioPitchFrame(chunk.channels,0,count,rate);
+      if(frame){
+        const {weights,bass,total}=frame;
+        if(total>0){
+          for(let pc=0;pc<12;pc++)chroma[pc]+=weights[pc]/total;
+          if(bass!==null)bassVotes[bass]++;
+          tail.push(bass);
+          if(tail.length>6)tail.shift();
+          usable++;
+        }
+      }
+      frames+=count;
+      if(frames>=rate*120)break;
+      await new Promise(resolve=>root.setTimeout(resolve,0));
+    }
+    const seconds=rate?frames/rate:0;
+    if(usable<8||chroma.filter(x=>x>=usable*.035).length<3)
+      return {seconds,status:'insufficient',candidates:[]};
+    const candidates=[];
+    for(let rootNote=0;rootNote<12;rootNote++){
+      const pitch=interval=>chroma[(rootNote+interval)%12]/usable;
+      for(const [mode,scale] of Object.entries(MODES)){
+        const membership=scale.intervals.reduce((sum,interval)=>sum+pitch(interval),0);
+        const triad=pitch(0)+pitch(mode==='major'?4:3)+pitch(7);
+        const tonicTrail=tail.filter(note=>note===rootNote).length/tail.length;
+        const score=membership+.18*triad+.16*pitch(0)+.18*bassVotes[rootNote]/usable+.17*tonicTrail;
+        candidates.push({key:FLAT_NAMES[rootNote],scale:mode,score});
+      }
+    }
+    candidates.sort((a,b)=>b.score-a.score);
+    const difference=candidates[0].score-candidates[1].score;
+    return {seconds,status:difference<.13?'ambiguous':'candidate',candidates:candidates.slice(0,3)};
+  }
+  function wavMeterCandidates(flux,hopsPerSecond,bpm){
+    if(!bpm)return [];
+    const period=60*hopsPerSecond/bpm;
+    const radius=Math.max(1,Math.floor(period*.10));
+    const onsets=new Float64Array(flux.length);
+    for(let i=0;i<flux.length;i++){
+      let peak=0;
+      for(let j=Math.max(0,i-radius);j<=Math.min(flux.length-1,i+radius);j++)peak=Math.max(peak,flux[j]);
+      onsets[i]=peak;
+    }
+    let best=[],weight=0;
+    for(let phase=0;phase<period;phase++){
+      const beats=[];
+      for(let pos=phase;pos<onsets.length;pos+=period)beats.push(onsets[Math.round(pos)]??0);
+      const mean=beats.reduce((sum,value)=>sum+value,0)/beats.length;
+      if(mean>weight){best=beats;weight=mean;}
+    }
+    if(best.length<12||weight===0)return [];
+    const candidates=[];
+    for(const beatsPerBar of [3,4]){
+      const bars=Math.floor(best.length/beatsPerBar);
+      if(bars<4)continue;
+      const first=Array(beatsPerBar).fill(0),second=Array(beatsPerBar).fill(0);
+      const split=Math.floor(bars/2);
+      for(let bar=0;bar<bars;bar++){
+        const target=bar<split?first:second;
+        const beats=best.slice(bar*beatsPerBar,(bar+1)*beatsPerBar);
+        const total=beats.reduce((a,b)=>a+b,0);
+        if(total)beats.forEach((beat,phase)=>{target[phase]+=beat/total;});
+      }
+      const strongest=list=>list.indexOf(Math.max(...list));
+      if(strongest(first)!==strongest(second))continue;
+      const peak=strongest(first);
+      const prominence=(values,divisor)=>(values[peak]-Math.max(...values.filter((_,i)=>i!==peak)))*beatsPerBar/divisor;
+      const score=Math.min(prominence(first,split),prominence(second,bars-split));
+      if(score>=.09)candidates.push({meter:beatsPerBar+'/4',score});
+    }
+    return candidates.sort((a,b)=>b.score-a.score);
   }
   async function analyzeWavTempo(file){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
@@ -686,7 +771,7 @@
       if(peak.score<peaks[0].score*.65||candidates.length===3)break;
       if(candidates.every(item=>Math.abs(item.bpm-peak.bpm)>2))candidates.push(peak);
     }
-    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds};
+    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds,meters:candidates.flatMap(({bpm})=>wavMeterCandidates(flux,hopsPerSecond,bpm).map(meter=>({...meter,bpm})))};
   }
   async function analyzeWavChords(file,session,core){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
@@ -930,5 +1015,5 @@
     if(value.kind==='continuation')return[`Method ${value.method}`,`Source notes ${value.sourcePhrase?.noteCount||0}`,`Variation ${value.variation}`,`Cadence ${value.cadence}`,family];
     return[`Section ${value.section}`,`${value.lineCount} lines / ${value.lines?.map(line=>line.syllableCount).join('-')} syllables`,`Stress ${value.stressPolicy}`,`Linked melody ${value.linkedMelodyCandidate}`,family];
   }
-  root.MusicStudioAIComposition=Object.freeze({VERSION,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
+  root.MusicStudioAIComposition=Object.freeze({VERSION,analyzeWavKey,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
 })(typeof window!=='undefined'?window:globalThis);

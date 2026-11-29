@@ -37,6 +37,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm install --prefix "$RUNNER_TEMP/checkpoint-browser" playwright
       - name: Browser UI, restart and complete recovery
+        if: ${{ !cancelled() && steps.browser-setup.outcome == 'success' }}
         env:
           NODE_PATH: ${{ runner.temp }}/checkpoint-browser/node_modules
           CHROME_EXECUTABLE: /usr/bin/google-chrome
