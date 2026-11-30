@@ -5,7 +5,7 @@ import json
 import struct
 import re
 import time
-from model_runtime import load_runtime
+from model_runtime import load_runtime, production_tokenizer
 from generation_budget import RangeBudget, memory_snapshot
 from pathlib import Path
 
@@ -204,17 +204,15 @@ def compose(weights, output, seed=72, events=128, bpm=72, max_ticks=7680, key=No
     constraints(key, pitch_min, pitch_max, numerator, denominator, style)
     import numpy as np
     import onnxruntime as rt
-    from vendor.midi_tokenizer import MIDITokenizer
     from vendor.onnx_generate import generate
     if type(max_ticks) is not int or not 120 <= max_ticks <= 122880: raise ValueError('invalid-range-ticks')
     if not 8 <= events <= 512 or not 30 <= bpm <= 300 or not 0 <= seed <= 2147483645: raise ValueError('generation settings outside bounds')
     source = source_notes(sourceNotes, max_ticks)
     weights, output = Path(weights), Path(output)
     manifest = json.loads((Path(__file__).parent / 'model-lock.json').read_text())
-    (models, config), reused = load_runtime(weights, manifest, digest, rt, cancel)
+    (models, _), reused = load_runtime(weights, manifest, digest, rt, cancel)
     load_seconds = time.perf_counter() - started
-    tokenizer = MIDITokenizer('v2'); tokenizer.set_optimise_midi(True)
-    if config['tokenizer'] != tokenizer.to_dict(): raise ValueError('tokenizer configuration mismatch')
+    tokenizer = production_tokenizer()
     output.mkdir(parents=True, exist_ok=False)
     result = {'format': 'nova-local-model-candidates', 'version': 1, 'model': manifest['model'], 'revision': manifest['revision'], 'license': 'Apache-2.0', 'runtime': rt.__version__, 'provider': 'CPUExecutionProvider', 'synthetic': False, 'maxTicks': max_ticks, 'postprocess': 'clip-to-selected-range', 'candidates': []}
     prompt = [[tokenizer.bos_id] + [tokenizer.pad_id] * 7, tokenizer.event2tokens(['set_tempo', 0, 0, 0, bpm]), tokenizer.event2tokens(['patch_change', 0, 0, 0, 0, 0])]

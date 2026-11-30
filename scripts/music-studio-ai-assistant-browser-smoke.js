@@ -320,6 +320,12 @@ async function arrangementReferenceCases(browser,base,width,inspectTracks=false)
         await repo.put(p);let writes=0;const put=repo.put;repo.put=async value=>{writes++;return put(value)};window.__aiRepo=repo;window.__aiWrites=()=>writes;app.setRepository(repo);app.state.projects=[p];location.hash='music-studio/midi-editor/ai-browser';
       });
       await page.waitForSelector('.music-ai-panel');await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>__aiWrites()),0,'render must not write');assert.equal(await page.locator('.music-ai-safe').textContent(),'External request 0');
+      await page.fill('#musicAIInstruction','器楽曲で完成WAVまでの手順');
+      await page.locator('.music-ai-panel').getByRole('button',{name:new RegExp('^Preview(?:（.*）)?$'),exact:true}).click();
+      const guide=page.locator('.music-ai-production-guide[open]');
+      await guide.getByRole('button',{name:'完成WAVを書き出す',exact:true}).waitFor();
+      assert.equal(await guide.getByRole('button',{name:'日本語歌詞を割り付ける',exact:true}).count(),0);
+      assert.equal(await guide.getByRole('button',{name:'歌唱を録音・編集する',exact:true}).count(),0);
       await page.fill('#musicAIInstruction','音を半音上げる');const original=await page.evaluate(()=>MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note=>note.pitch));await page.locator('.music-ai-panel').getByRole('button',{name:new RegExp('^Preview(?:（.*）)?$'),exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('input[name="musicAINote"]').length===2);assert.deepEqual(await page.evaluate(()=>MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note=>note.pitch)),original);
       await page.locator('input[name="musicAINote"]').nth(1).uncheck();await page.locator('.music-ai-panel').getByRole('button',{name:new RegExp('^Apply(?:（.*）)?$'),exact:true}).click();
       const approval=page.getByRole('group',{name:'実行前の承認'});

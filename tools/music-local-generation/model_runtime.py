@@ -14,6 +14,14 @@ def fingerprint(paths):
                  for p in paths for s in [p.stat()])
 
 
+def production_tokenizer():
+    from vendor.midi_tokenizer import MIDITokenizer
+
+    tokenizer = MIDITokenizer('v2')
+    tokenizer.set_optimise_midi(True)
+    return tokenizer
+
+
 def load_runtime(weights, manifest, digest, rt, cancel=None):
     global _cached
     weights = Path(weights).resolve(strict=True)
@@ -33,6 +41,8 @@ def load_runtime(weights, manifest, digest, rt, cancel=None):
                 if digest(weights / name) != expected['sha256']:
                     raise ValueError('model identity mismatch: ' + name)
             config = json.loads((weights / 'config.json').read_text())
+            if not isinstance(config, dict) or config.get('tokenizer') != production_tokenizer().to_dict():
+                raise ValueError('tokenizer configuration mismatch')
             if signature[1] != fingerprint(paths):
                 raise ValueError('model files changed during verification')
             # Release the previous pair before ONNX opens the replacement to bound RAM.
