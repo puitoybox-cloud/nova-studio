@@ -4,7 +4,7 @@
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **109**、残数 **26**、受入確認率 **80.74%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認率 **81.48%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -40,7 +40,7 @@ A：総数 **135**、証拠付き完了 **109**、残数 **26**、受入確認�
 | 24 | 4 | 4 | 0 | 1 | 0 |
 | 25 | 5 | 4 | 1 | 1 | 1 |
 | 26 | 5 | 1 | 4 | 1 | 1 |
-| 27 | 5 | 2 | 3 | 1 | 1 |
+| 27 | 5 | 3 | 2 | 1 | 1 |
 | 28 | 4 | 4 | 0 | 1 | 0 |
 | 29 | 4 | 4 | 0 | 1 | 1 |
 | 30 | 4 | 3 | 1 | 1 | 0 |
@@ -202,7 +202,7 @@ A：総数 **135**、証拠付き完了 **109**、残数 **26**、受入確認�
 | MS26-C01 | C | 有料Provider・価格根拠・課金取消契約 | open | 未確認 |
 | MS27-A01 | A | complete portable package to separate durable origin reload preserves logical state/settings/bytes | verified | [tests/music-studio-generation-package.test.js](../../tests/music-studio-generation-package.test.js) — `complete portable package to separate durable origin reload preserves logical state/settings/bytes` |
 | MS27-A02 | A | Provider交換と互換拒否 | open | MS27-C01 |
-| MS27-A03 | A | 旧モデル保持と切替 | open | MS27-C01 |
+| MS27-A03 | A | 旧モデル保持と切替 | verified | [scripts/music-planner-switch-browser.cjs](../../scripts/music-planner-switch-browser.cjs) — `Restore a previously selected pinned local planner and retain the saved project after browser and host restart.` |
 | MS27-A04 | A | 更新前fixture品質互換ゲート | open | MS27-C01 |
 | MS27-A05 | A | モデルの速度容量報告 | verified | [tools/music-local-generation/benchmark_planner.py](../../tools/music-local-generation/benchmark_planner.py) — `Measure two pinned GGUF planners through the production inference functions.` |
 | MS27-B01 | B | 実モデル速度品質と互換受入 | open | 未確認 |
@@ -237,7 +237,7 @@ A：総数 **135**、証拠付き完了 **109**、残数 **26**、受入確認�
 |---|---:|---:|
 | 実装が必要 | 34 | 6 |
 | 実装済み・検証不足 | 23 | 2 |
-| 仕様判断待ち | 41 | 18 |
+| 仕様判断待ち | 41 | 17 |
 
 仕様判断待ちはC依存の全受入を指す。共通の非破壊保存・中断処理は改善可能。関連実装の存在を要件全体の受入成功とは扱わない。
 
@@ -329,7 +329,7 @@ A：総数 **135**、証拠付き完了 **109**、残数 **26**、受入確認�
 | MS26-A04 | 仕様判断待ち | open |
 | MS26-A05 | 仕様判断待ち | open |
 | MS27-A02 | 仕様判断待ち | open |
-| MS27-A03 | 仕様判断待ち | open |
+| MS27-A03 | 仕様判断待ち | verified |
 | MS27-A04 | 仕様判断待ち | open |
 | MS27-A05 | 仕様判断待ち | verified |
 | MS28-A02 | 実装済み・検証不足 | verified |

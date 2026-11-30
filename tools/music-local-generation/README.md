@@ -235,3 +235,31 @@ SHA-256と空いているループバックポートを検査してから、計�
 [Qwen2.5 GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)、
 [Qwen3 GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF)、
 [llama.cppのライセンス](https://github.com/ggml-org/llama.cpp/blob/b12843/LICENSE)。
+
+### ローカル文章モデルの切り替え
+
+2つの llama-server を独立したループバックポートで起動します。
+それぞれの `--model` に固定版GGUFの絶対パスを渡します。
+静的配信ディレクトリの外に次の形式のマニフェストを置きます。
+
+```json
+{
+  "initial": "qwen2.5",
+  "profiles": {
+    "qwen2.5": {"port": 18899, "weights": "/path/to/qwen.gguf"},
+    "qwen3": {"port": 18900, "weights": "/path/to/qwen3.gguf"}
+  }
+}
+```
+
+Music Studioホストを `--planner-manifest` と `--planner-state` 付きで起動すると、
+状態ファイルにある前回の選択を読み込みます。この構成はループバック専用です。
+既存の `--planner-port` 構成も利用できます。状態ファイルも静的配信ディレクトリの外に置いてください。
+
+Music Studioのローカル画面から検証する場合は、
+`MusicStudio.localGenerationRequest('planner-switch', {target: 'qwen3', expected: 'qwen2.5'})`
+を実行します。候補の重みハッシュとロード済みファイルのパス、既存の日本語設定・歌詞fixtureを検査します。
+検査が成功した場合に選択を確定します。
+直前に稼働していた版へ戻す操作は `{restore: true, expected: "qwen3"}` を指定します。
+復元時は状態に保存した版の固定ハッシュと、ロード済みファイルのパスを照合します。
+同じパスにある重みを上書きせず、版ごとに固定したファイルをお使いください。

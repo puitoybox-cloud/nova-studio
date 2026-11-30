@@ -105,18 +105,35 @@ class PlannerTest(unittest.TestCase):
             self.assertEqual(result['draft']['text'], good)
             self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
 
+    @patch('serve.plan_lyric_scene', return_value={'scene':'駅の喫茶店', 'action':'切符を持つ'})
     @patch('serve.HTTPConnection')
-    def test_multiple_required_readings_must_all_be_present(self, connection):
+    def test_multiple_required_readings_must_all_be_present(self, connection, scene):
         response = connection.return_value.getresponse.return_value
         response.status = 200
-        request = {'instruction': '喫茶店と旅の歌', 'source': '', 'slots': 9,
+        request = {'instruction': '喫茶店と旅の歌', 'source': '', 'slots': 12,
                    'requiredReadings': ['こーひー', 'きっぷ']}
         def payload(text):
             return json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
-        response.read.side_effect = [payload('こーひーをのむ'), payload('きっぷとこーひー')]
+        response.read.side_effect = [payload('こーひーをのむ'), payload('こーひーときっぷをもつ')]
         result = draft_japanese_lyrics(8791, request)
-        self.assertEqual(result['draft']['text'], 'きっぷとこーひー')
+        self.assertEqual(result['draft']['text'], 'こーひーときっぷをもつ')
         self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
+
+    @patch('serve.plan_lyric_scene', return_value={'scene':'駅の喫茶店', 'action':'切符を持つ'})
+    @patch('serve.HTTPConnection')
+    def test_anchored_lyrics_rejects_listing_and_checks_budget(self, connection, scene):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps({
+            'choices': [{'message': {'content': json.dumps({'text': 'こーひーきっぷ'})}}]
+        }).encode()
+        data = {'instruction': '駅へ向かう', 'source': '', 'slots': 12,
+                'requiredReadings': ['こーひー', 'きっぷ']}
+        with self.assertRaisesRegex(ValueError, 'required-readings-need-connected-phrase'):
+            draft_japanese_lyrics(8791, data)
+        with self.assertRaisesRegex(ValueError, 'leave-no-phrase-budget'):
+            draft_japanese_lyrics(8791, {**data, 'slots': 9})
+
 
 
 if __name__ == '__main__':

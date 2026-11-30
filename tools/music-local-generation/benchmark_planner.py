@@ -15,10 +15,8 @@ from pathlib import Path
 
 from serve import draft_japanese_lyrics, plan_japanese_song
 
-MODELS = {
-    'qwen2.5': '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e',
-    'qwen3': '061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a',
-}
+from planner_selection import PLANNER_WEIGHTS as MODELS
+
 SETTINGS = [
     ('変ロ長調、BPM 82', 82, 'Bb'),
     ('イ短調ではなくヘ長調。BPM 104', 104, 'F'),

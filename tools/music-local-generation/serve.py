@@ -22,6 +22,7 @@ from compose import compose, digest
 from cancellation import ComposerJobs
 from synthesis_process import run_synthesis
 from semantic_search import MaterialRanker
+from planner_selection import PlannerSelection
 
 from package_paths import web_root
 ROOT = web_root(Path(__file__).resolve().parent)
@@ -179,13 +180,58 @@ SMALL_LYRIC_KANA = 'ぁぃぅぇぉゃゅょゎ'
 COMBINING_LYRIC_KANA = 'きぎしじちぢにひびぴみりふうてでとどゔくぐすずつ'
 
 
-def lyric_mora_pattern(slots):
+def lyric_mora_atoms():
     full = ''.join(chr(code) for code in range(ord('ぁ'), ord('ゖ') + 1)
                    if chr(code) not in SMALL_LYRIC_KANA)
     compound = f'[{COMBINING_LYRIC_KANA}][{SMALL_LYRIC_KANA}]'
-    first = f'({compound}|[{full}])'
-    remaining = f'({compound}|[{full}ー]){{0,{slots - 1}}}' if slots > 1 else ''
-    return f'^{first}{remaining}$'
+    return f'({compound}|[{full}])', f'({compound}|[{full}ー])'
+
+
+def lyric_mora_pattern(slots):
+    first, subsequent = lyric_mora_atoms()
+    return f'^{first}{subsequent}{{0,{slots - 1}}}$' if slots > 1 else f'^{first}$'
+
+
+def anchored_lyric_pattern(required, slots):
+    """Place fixed readings in order, reserving a sung ending after them."""
+    morae = sum(len(re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', term)) for term in required)
+    bridges = len(required) - 1
+    ending = slots - morae - bridges
+    if ending < 2:
+        raise ValueError('required-lyric-readings-leave-no-phrase-budget')
+    _, subsequent = lyric_mora_atoms()
+    anchors = '[とがをにへでやのもは]?'.join(re.escape(term) for term in required)
+    return f'^{anchors}{subsequent}{{2,{ending}}}$'
+
+
+def plan_lyric_scene(port, instruction, source):
+    """Choose a concrete scene and action before fitting the reading to notes."""
+    fields = {'scene': {'type':'string'}, 'action': {'type':'string'}}
+    body = {
+        'messages': [
+            {'role':'system', 'content':'日本語の作詞の構想を作る。歌詞そのものではなく、誰が何を見たりする場面かをsceneに書く。次に、場面を動かす一つの動作をactionに短く書く。指定がAメロなら状況、Bメロなら変化、サビなら中心感情を優先する。'},
+            {'role':'user', 'content':json.dumps({'作詞指示':instruction,'参考歌詞':source}, ensure_ascii=False)},
+        ],
+        'response_format':{'type':'json_schema','json_schema':{'name':'lyric_scene','schema':{
+            'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}}},
+        'temperature':0, 'max_tokens':128, 'stream':False,
+    }
+    connection = HTTPConnection('127.0.0.1', port, timeout=45)
+    try:
+        connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type':'application/json'})
+        response = connection.getresponse()
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536:
+            raise ValueError('lyric-scene-response')
+        scene = json.loads(json.loads(raw)['choices'][0]['message']['content'])
+        if not isinstance(scene, dict) or set(scene) != fields.keys() or any(
+                not isinstance(value, str) or not 1 <= len(value.strip()) <= 160 for value in scene.values()):
+            raise ValueError('lyric-scene-invalid')
+        return scene
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError('lyric-scene-invalid') from error
+    finally:
+        connection.close()
 
 
 def draft_japanese_lyrics(port, data):
@@ -201,11 +247,15 @@ def draft_japanese_lyrics(port, data):
                    or not re.fullmatch(lyric_mora_pattern(slots), term) for term in required)
             or 'requiredReadings' in data and 'requiredReading' in data):
         raise ValueError('invalid-required-lyric-reading')
+    anchored = anchored_lyric_pattern(required, slots) if len(required) > 1 else None
     prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
     if required:
         prompt['必ずそのまま含める読み'] = required
+    if anchored:
+        prompt['場面の構想'] = plan_lyric_scene(port, instruction, source)
+        prompt['構造'] = '指定順の読みを使い、必要な箇所を助詞で結ぶ。最後に構想の動作を短く歌う。'
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
-              'properties': {'text': {'type': 'string', 'pattern': lyric_mora_pattern(slots)}}}
+              'properties': {'text': {'type': 'string', 'pattern': anchored or lyric_mora_pattern(slots)}}}
     body = {
         'messages': [
             {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
@@ -243,6 +293,10 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('mora-overflow')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
+                if anchored and not re.fullmatch(anchored, spelling):
+                    raise ValueError('required-readings-need-connected-phrase')
+                if anchored and spelling.endswith(('ーー', 'っ', 'ーっ')):
+                    raise ValueError('incomplete-lyric-phrase')
                 tokens.extend(['~'] * (slots - len(tokens)))
                 return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
                         'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
@@ -253,6 +307,8 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
+                    'required-readings-need-connected-phrase': '指定順の読みを使い、構想に合う短い述語で結んでください。',
+                    'incomplete-lyric-phrase': '途中で切れない言葉で歌詞を結んでください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
                     'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',
@@ -325,6 +381,19 @@ def synthesize(xml, executable, dictionary, voice, directory, cancel=None):
     return target.read_bytes()
 
 
+def qualify_planner_port(port):
+    # Use the same pinned fixture inputs as the production benchmark.
+    from benchmark_planner import measure
+    settings, lyrics = measure(port)
+    if not all(row['match'] for row in settings):
+        raise ValueError('planner-settings-fixture-failed')
+    connected = (r'こーひーときっぷを(?:もつ|にぎる|みつめる)',
+                 r'きっとぼーと(?:みおくる|みつめる|はなれる)')
+    if not all(row['match'] and re.fullmatch(pattern, row['draft']['text'])
+               for row, pattern in zip(lyrics, connected, strict=True)):
+        raise ValueError('planner-lyric-fixture-failed')
+
+
 def handler(options, port, token):
     origin = getattr(options, 'origin', None) or f'http://127.0.0.1:{port}'
     remote = origin.startswith('https://')
@@ -332,6 +401,7 @@ def handler(options, port, token):
     sessions = {}
     semantic_directory = getattr(options, 'semantic_model', None)
     semantic_ranker = MaterialRanker(semantic_directory, family=getattr(options, 'semantic_model_family', 'ruri')) if semantic_directory else None
+    selection = getattr(options, 'planner_selection', None)
     composer_jobs = ComposerJobs()
     singer_jobs = ComposerJobs(kind="sing", timeout=125)
     pairing = getattr(options, 'pairing', None)
@@ -394,7 +464,7 @@ def handler(options, port, token):
             if not self.allowed(): return self.send_error(403)
             if not self.authenticated(): return self.pairing_page()
             if self.path == '/__nova_generation/status':
-                return self.reply(200, {'token': token, 'semanticSearch': bool(semantic_ranker and not remote), 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
+                return self.reply(200, {'token': token, 'semanticSearch': bool(semantic_ranker and not remote), 'composer': bool(options.weights), 'planner': bool(selection or getattr(options, 'planner_port', None)), 'plannerProfile': selection.active() if selection and not remote else None, 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
             # Never expose hidden files or runtime/model directories through static serving.
             from urllib.parse import unquote
             relative = unquote(self.path.split('?', 1)[0])
@@ -413,12 +483,20 @@ def handler(options, port, token):
             if self.allowed() and remote and self.path == '/__nova_generation/pair': return self.pair()
             if not self.authenticated() or not self.allowed() or self.headers.get('Origin') != origin or not secrets.compare_digest(self.headers.get('X-Nova-Generation', ''), token):
                 return self.send_error(403)
-            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/material-search', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
+            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/planner-switch', '/__nova_generation/material-search', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
             try:
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1100000: return self.send_error(413)
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict): raise ValueError('generation-object-required')
+                if self.path == '/__nova_generation/planner-switch':
+                    if remote or not selection:
+                        return self.reply(403, {'error': 'planner-switch-unavailable'})
+                    restore = set(data) == {'restore','expected'} and data['restore'] is True
+                    if not restore and set(data) != {'target', 'expected'}:
+                        raise ValueError('invalid-planner-selection-request')
+                    return self.reply(200, selection.switch(data.get('target'), data['expected'],
+                                                           qualify_planner_port, restore=restore))
                 if self.path == '/__nova_generation/material-search':
                     if not semantic_ranker or remote:
                         return self.reply(503, {'error': 'local-semantic-model-unavailable'})
@@ -430,7 +508,7 @@ def handler(options, port, token):
                     finally:
                         LOCK.release()
                 if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
-                    planner = getattr(options, 'planner_port', None)
+                    planner = selection.port() if selection else getattr(options, 'planner_port', None)
                     if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
@@ -478,11 +556,17 @@ if __name__ == '__main__':
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
     p.add_argument('--semantic-model', type=Path, help='Local Ruri ONNX model and tokenizer directory')
     p.add_argument('--semantic-model-family', choices=['ruri', 'e5', 'minilm'], default='ruri')
+    p.add_argument('--planner-manifest', type=Path)
+    p.add_argument('--planner-state', type=Path)
     p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
     p.add_argument('--lan-ip', help='Explicit private IPv4 address; HTTPS certificate required')
     p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)
     options = p.parse_args()
     if options.planner_port is not None and (not 1024 <= options.planner_port <= 65535 or options.planner_port == options.port): p.error('planner port outside bounds or conflicts with host port')
+    if options.planner_manifest or options.planner_state:
+        if options.planner_port or options.lan_ip or not (options.planner_manifest and options.planner_state):
+            p.error('planner profiles require manifest and state, and a loopback Music Studio host')
+        options.planner_selection = PlannerSelection(options.planner_manifest, options.planner_state, ROOT, options.port)
     bind = '127.0.0.1'
     if options.lan_ip:
         address = ipaddress.ip_address(options.lan_ip)

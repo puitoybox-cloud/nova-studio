@@ -54,6 +54,7 @@ jobs:
       - run: python tools/music-local-generation/test_synthesis_process.py
       - run: python tools/music-local-generation/test_transport.py
       - run: python tools/music-local-generation/test_japanese_planner.py
+      - run: python tools/music-local-generation/test_planner_selection.py
       - run: python tools/music-local-generation/test_verify_model_load.py
       - run: python tools/music-local-generation/test_launch_lifecycle.py
       - run: python tools/music-local-generation/test_startup_process.py
@@ -205,6 +206,7 @@ jobs:
       - run: python tools/music-local-generation/test_synthesis_process.py
       - run: python tools/music-local-generation/test_transport.py
       - run: python tools/music-local-generation/test_japanese_planner.py
+      - run: python tools/music-local-generation/test_planner_selection.py
       - run: python tools/music-local-generation/test_verify_model_load.py
       - run: python tools/music-local-generation/test_launch_lifecycle.py
       - run: python tools/music-local-generation/test_startup_process.py
@@ -266,7 +268,7 @@ jobs:
         with:
           name: music-studio-intel-test-app-${{ github.event.pull_request.head.sha || github.sha }}
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
           compression-level: 0
           path: |
             ${{ runner.temp }}/Music-Studio-Intel-Test-*.zip
@@ -280,7 +282,7 @@ jobs:
         with:
           name: music-studio-intel-test-app-${{ github.event.pull_request.head.sha || github.sha }}
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
           compression-level: 0
           overwrite: true
           path: |

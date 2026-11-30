@@ -221,7 +221,8 @@
     "tools/music-local-generation/serve.py": [
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
       "2d864eddbfb7f203067065559cd831dbb6f24d69",
-      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266"
+      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
+      "9daa476e00917b056f112b5ace5e0aeadf603a6a"
     ],
     "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
     "tools/music-local-generation/compose.py": [
@@ -229,6 +230,9 @@
     ],
     "scripts/music-production-guide-browser.cjs": [
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
+    ],
+    "tools/music-local-generation/benchmark_planner.py": [
+      "9daa476e00917b056f112b5ace5e0aeadf603a6a"
     ]
   },
   "requirements": [
@@ -3846,8 +3850,15 @@
       "feature": 27,
       "category": "A",
       "requirement": "旧モデル保持と切替",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-planner-switch-browser.cjs",
+          "acceptance": "Restore a previously selected pinned local planner and retain the saved project after browser and host restart.",
+          "declaration": "assert.deepEqual(candidate,{active:'qwen2.5',previous:'qwen3'});",
+          "run": "verification/music-planner-profile-restore-20261201.json"
+        }
+      ],
       "dependsOn": [
         "MS27-C01"
       ],
