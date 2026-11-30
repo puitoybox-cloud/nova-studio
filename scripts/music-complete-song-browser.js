@@ -419,10 +419,20 @@ async function run() {
     }, {id,bars,bpm,voice,stems});
     await guideStep(id, '完成WAVを書き出す', 'mixing-export');
     console.error('Final audio rendered. Verifying delivery, restart and recovery.');
-    const downloadPromise = page.waitForEvent('download');
-    const delivery = await page.evaluate(id => MusicStudio.finalDownload(id,'Master.wav'),id);
-    assert.equal(delivery.ok,true,delivery.error);
-    const download = await downloadPromise;
+    await page.evaluate(async id => {
+      const app = MusicStudio;
+      if (app.finalExport.candidate) return;
+      const project = app.state.projects.find(p => p.projectId === id);
+      const replay = await app.finalPreview(id,project.finalExportPlan);
+      if (!replay.ok) throw Error(replay.error || replay.message);
+    },id);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate(async id => {
+        const delivery = await MusicStudio.finalDownload(id,'Master.wav');
+        if (!delivery.ok || !delivery.historySaved) throw Error(delivery.error || delivery.historyError);
+      },id)
+    ]);
     const output = await fs.readFile(await download.path());
     assert.equal(require('node:crypto').createHash('sha256').update(output).digest('hex'),report.master.hash);
     if(process.env.NOVA_SONG_OUTPUT) await fs.writeFile(process.env.NOVA_SONG_OUTPUT,output);
