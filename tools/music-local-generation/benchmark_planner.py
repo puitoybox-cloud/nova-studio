@@ -5,6 +5,7 @@ import json
 import math
 import platform
 import resource
+import secrets
 import socket
 import statistics
 import subprocess
@@ -32,15 +33,18 @@ LYRICS = [
 ]
 
 
-def wait_ready(process, port):
+def wait_ready(process, port, alias):
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline and process.poll() is None:
         connection = HTTPConnection('127.0.0.1', port, timeout=1)
         try:
-            connection.request('GET', '/health')
-            if connection.getresponse().status == 200 and process.poll() is None:
-                return
-        except OSError:
+            connection.request('GET', '/v1/models')
+            response = connection.getresponse()
+            if response.status == 200:
+                models = json.loads(response.read(65537)).get('data', [])
+                if any(model.get('id') == alias for model in models) and process.poll() is None:
+                    return
+        except (OSError, ValueError):
             pass
         finally:
             connection.close()
@@ -78,13 +82,14 @@ def run(args):
         raise ValueError('planner-port-out-of-range')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', args.port))
+    alias = 'nova-benchmark-' + secrets.token_hex(12)
     with args.log.open('xb') as log:
         process = subprocess.Popen([
             str(args.server.resolve()), '--model', str(args.weights.resolve()), '--host', '127.0.0.1',
-            '--port', str(args.port), '-c', '4096', '-t', '4', '--reasoning', 'off',
+            '--port', str(args.port), '--alias', alias, '-c', '4096', '-t', '4', '--reasoning', 'off',
         ], stdout=log, stderr=log)
         try:
-            wait_ready(process, args.port)
+            wait_ready(process, args.port, alias)
             rows, lyrics = measure(args.port)
         finally:
             if process.poll() is None:

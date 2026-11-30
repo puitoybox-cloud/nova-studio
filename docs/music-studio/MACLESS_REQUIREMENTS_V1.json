@@ -3888,8 +3888,14 @@
       "feature": 27,
       "category": "A",
       "requirement": "モデルの速度容量報告",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "tools/music-local-generation/benchmark_planner.py",
+          "acceptance": "Measure two pinned GGUF planners through the production inference functions.",
+          "run": "verification/music-planner-benchmark-20261201.json"
+        }
+      ],
       "dependsOn": [
         "MS27-C01"
       ],
