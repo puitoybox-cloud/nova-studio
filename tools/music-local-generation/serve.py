@@ -179,39 +179,45 @@ def draft_japanese_lyrics(port, data):
             or not isinstance(source, str) or len(source) > 2000
             or type(slots) is not int or not 1 <= slots <= 64):
         raise ValueError('invalid-lyrics-draft-input')
-    schema = {'type': 'object', 'additionalProperties': False, 'required': ['text', 'tokens'],
-              'properties': {'text': {'type': 'string'}, 'tokens': {'type': 'array',
-                  'minItems': slots, 'maxItems': slots, 'items': {'type': 'string'}}}}
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
+              'properties': {'text': {'type': 'string', 'minLength': 1, 'maxLength': 12 + slots * 6}}}
     body = {
         'messages': [
-            {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。textに歌詞、tokensに音符ごとのひらがな読みを返します。促音・長音も含めてください。伸ばす音符は~にし、最初の音符は~にしないでください。説明は不要です。'},
+            {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
             {'role': 'user', 'content': json.dumps({'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}, ensure_ascii=False)},
         ],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
-        'temperature': 0.4, 'max_tokens': 768, 'stream': False,
+        'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
     }
-    connection = HTTPConnection('127.0.0.1', port, timeout=45)
-    try:
-        connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type': 'application/json'})
-        response = connection.getresponse()
-        raw = response.read(65537)
-        if response.status != 200 or len(raw) > 65536:
-            raise ValueError('lyrics-model-response')
+    for attempt in range(2):
+        connection = HTTPConnection('127.0.0.1', port, timeout=45)
         try:
-            reply = json.loads(raw)
-            draft = json.loads(reply['choices'][0]['message']['content'])
-            text, tokens = draft['text'], draft['tokens']
-            if (set(draft) != {'text', 'tokens'} or not isinstance(text, str)
-                    or not 1 <= len(text.strip()) <= 2000 or not isinstance(tokens, list)
-                    or len(tokens) != slots or tokens[0] == '~'
-                    or any(not isinstance(token, str) or not re.fullmatch(r'[ぁ-ゖー]{1,8}|~', token) for token in tokens)):
-                raise ValueError('incorrect lyrics or reading')
-        except (KeyError, IndexError, TypeError, ValueError):
-            raise ValueError('lyrics-model-output-invalid') from None
-        return {'draft': {'text': text.strip(), 'tokens': tokens},
-                'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
-    finally:
-        connection.close()
+            connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            raw = response.read(65537)
+            if response.status != 200 or len(raw) > 65536:
+                raise ValueError('lyrics-model-response')
+            try:
+                reply = json.loads(raw)
+                draft = json.loads(reply['choices'][0]['message']['content'])
+                if set(draft) != {'text'} or not isinstance(draft['text'], str) or len(draft['text']) > 2000:
+                    raise ValueError('incorrect lyrics')
+                text = draft['text'].strip()
+                spelling = re.sub(r'[、。！？\s]', '', unicodedata.normalize('NFC', text))
+                if not re.fullmatch(r'[ぁ-ゖー]+', spelling) or spelling[0] in 'ぁぃぅぇぉゃゅょゎー':
+                    raise ValueError('kana required')
+                tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)
+                if any(token[0] in 'ぁぃぅぇぉゃゅょゎ' for token in tokens) or not 1 <= len(tokens) <= slots:
+                    raise ValueError('incorrect mora count')
+                tokens.extend(['~'] * (slots - len(tokens)))
+                return {'draft': {'text': text, 'tokens': tokens},
+                        'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
+            except (KeyError, IndexError, TypeError, ValueError):
+                if attempt:
+                    raise ValueError('lyrics-model-output-invalid') from None
+                body['messages'].append({'role': 'user', 'content': f'{slots}モーラ以下の短い歌詞を、ひらがなだけで返してください。'})
+        finally:
+            connection.close()
 
 
 def sinsy_preroll_seconds(tree):

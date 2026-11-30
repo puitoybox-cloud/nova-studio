@@ -61,15 +61,15 @@ class PlannerTest(unittest.TestCase):
     def test_lyrics_draft_requires_one_kana_token_per_selected_note(self, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 200
-        for tokens in (['きゃ', 'っ', 'と'], ['きゃ', 'と'], ['~', 'きゃ', 'と'], ['きゃ', '漢', 'と']):
-            with self.subTest(tokens=tokens):
-                draft = {'text': 'キャット', 'tokens': tokens}
+        for text in ('きゃっと', 'きゃっとが', '漢字', 'ゃっと'):
+            with self.subTest(text=text):
                 response.read.return_value = json.dumps({
-                    'model': 'local-fixture', 'choices': [{'message': {'content': json.dumps(draft)}}]
+                    'model': 'local-fixture', 'choices': [{'message': {'content': json.dumps({'text': text})}}]
                 }).encode()
                 data = {'instruction': '猫の歌', 'source': '', 'slots': 3}
-                if tokens == ['きゃ', 'っ', 'と']:
-                    self.assertEqual(draft_japanese_lyrics(8791, data)['draft'], draft)
+                if text == 'きゃっと':
+                    self.assertEqual(draft_japanese_lyrics(8791, data)['draft'],
+                                     {'text': text, 'tokens': ['きゃ', 'っ', 'と']})
                 else:
                     with self.assertRaisesRegex(ValueError, 'lyrics-model-output-invalid'):
                         draft_japanese_lyrics(8791, data)
