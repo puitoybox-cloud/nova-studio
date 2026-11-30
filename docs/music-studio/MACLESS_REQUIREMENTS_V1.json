@@ -102,7 +102,8 @@
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
       "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
       "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
-      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
+      "557dfa660e3d1099c0a4c921734507ac5fae4a88"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -750,8 +751,15 @@
       "feature": 5,
       "category": "A",
       "requirement": "複数依頼の計画と機能呼出し",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-production-sequence-browser.cjs",
+          "acceptance": "Six Japanese production sequences preserve project order and scope through approval, restart and Archive recovery",
+          "declaration": "unapprovedWrites:0,changedScopeBlocked:true",
+          "run": "verification/music-production-sequence-20261130.json"
+        }
+      ],
       "dependsOn": [
         "MS05-C01"
       ],
@@ -759,7 +767,7 @@
         "date": "2026-11-18 JST",
         "baselinePR": 550,
         "classification": "仕様判断待ち",
-        "note": "MS05-C01の操作承認方針は確定。会話理解・計画・機能呼出し・日本語工程案内の実装と受入証拠が揃うまでopenを維持。",
+        "note": "日本語の複数工程6件・計25工程を実Chromiumで実行。MIDI編集と歌詞・Mix・Master候補の採用は明示確認で保存。拒否・取消・指示変更・範囲変更で無断書込み0件。完全再起動と別IDへのArchive復元でMIDI・割付・Mix・Masterを照合。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -4539,6 +4547,13 @@
       "totalA": 135,
       "denominatorChanged": false,
       "reason": "MS05-A04の歌唱・器楽WAV制作案内とMS23-A02・MS23-A03の旧依存原本保持・移行を実Chromiumで受入。105/135 verified。"
+    },
+    {
+      "date": "2026-11-30 JST",
+      "baselinePR": 710,
+      "totalA": 135,
+      "denominatorChanged": false,
+      "reason": "MS05-A02を実Chromiumの日本語6件・25工程と承認・復元で確認。106/135 verified。"
     }
   ]
 }

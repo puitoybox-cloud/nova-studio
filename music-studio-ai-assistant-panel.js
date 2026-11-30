@@ -1,7 +1,7 @@
 /* Music Studio compact local-only AI Assistant panel. Optional loopback host; no external provider path. */
 (function(root){
   'use strict';
-  const states=new Map(),tabs=new Map(),executionKey=Symbol('ai-approved-execution');
+  const states=new Map(),tabs=new Map(),productionPlans=new Map(),executionKey=Symbol('ai-approved-execution');
   const FAMILY_COMPONENTS=[['melody','Melody（メロディ）'],['chord','Chord / Bass（コード候補からBass）'],['section','Section（構成）'],['arrangement','Arrangement（編成metadata）'],['lyrics-structure','Lyrics（歌詞metadata）'],['continuation','Continuation（続き）']];
   const clone=value=>JSON.parse(JSON.stringify(value));
   const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -15,7 +15,7 @@
     return request?.context.target||null;
   }
   function activeRequest(state){return state.workspace.requests.find(item=>item.requestId===state.activeRequestId)||[...state.workspace.requests].reverse().find(item=>item.kind==='edit')||null}
-  function assistant(project,session,record){const info=targetInfo(project,session,record),request=activeRequest(record.state),changes=request?.proposal?.result?.changes,history=record.state.workspace.history.slice(-5).reverse(),choices=(changes?.updates||[]).map(note=>`<label><input type="checkbox" name="musicAINote" value="${esc(note.id)}" ${record.noteReviews?.get(request?.requestId)?.get(note.id)===false?'':'checked'} onchange="MusicStudioAIAssistantPanel.captureNoteReview('${esc(project.projectId)}')"> ${esc(note.id)} → ${esc(editNoteResult(note,request))}</label>`).join('');return`<div class="music-ai-context"><span>Track <b>${esc(info.trackName)}</b></span><span>Range <b>${esc(info.range)}</b></span><span>Note <b>${esc(info.notes)}</b></span></div><label class="music-ai-instruction"><span>指示（端末内・日本語の移調、強さ、長さ、音声処理。複数指示は改行で区切る。例：編曲：サビを豪華に／2小節目のコードの固定を設定する／次の工程）</span><textarea id="musicAIInstruction" rows="2" maxlength="2000" placeholder="例：「Piano」の2小節目の音を2半音下げる">${esc(record.state.instruction)}</textarea></label><label>対象音声<input type="file" accept="audio/*,.wav,.flac" onchange="MusicStudioAIAssistantPanel.captureAudioFile('${esc(project.projectId)}',this.files[0])"></label><small>音声指示は規則解析です。「この音声をボーカルと楽器に分けて」「このピアノ音声をMIDIにして」に対応。選択ファイル全体を実モデルへ渡します。</small><div class="music-ai-actions"><button class="music-primary" type="button" onclick="MusicStudioAIAssistantPanel.previewEdit('${esc(project.projectId)}')">Preview（確認）</button><button class="music-primary" type="button" onclick="MusicStudioAIAssistantPanel.requestEditApproval('${esc(project.projectId)}')" ${request?.status==='preview'||record.audioPlan||record.editBatch?'':'disabled'}>Apply（採用）</button><button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.rejectEdit('${esc(project.projectId)}')" ${['requested','preview'].includes(request?.status)?'':'disabled'}>Reject</button><button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.requestUndoApproval('${esc(project.projectId)}')">Undo（元に戻す）</button>${record.audioContext?`<button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.cancelAudioPlan('${esc(project.projectId)}')">音声処理の取り込みを中止</button>`:''}</div><p class="music-ai-status" role="status">${esc(record.message||status(request))}</p>${record.editBatch?'<ol>'+record.editBatch.steps.map(step=>'<li>'+esc(step)+'</li>').join('')+'</ol>':''}${['edit','audio','editBatch','undo'].includes(record.approval?.kind)?approvalHtml(project,record):''}${productionGuide(project,session,record)}${choices?`<fieldset class="music-ai-note-choice" data-request-id="${esc(request?.requestId||'')}"><legend>部分採用するnote</legend><div class="music-ai-note-review"><button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.selectAllNotes('${esc(project.projectId)}',true)">All（全て選択）</button><button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.selectAllNotes('${esc(project.projectId)}',false)">None（選択解除）</button><span>Checked notes only（チェックした音符だけ採用）</span></div>${choices}<label><input type="checkbox" id="aiFamilyMetadataOnly" ${record.familyMetadataOnly?'checked':''} onchange="MusicStudioAIAssistantPanel.selectFamilyComponents('${esc(project.projectId)}')"> Metadata only（採用記録のみ／MIDIを変更しない）</label></fieldset>`:''}<details><summary>変更理由・provenance・履歴</summary><p>${esc(request?.reason||'User instruction / deterministic local preview')}</p><ol>${history.map(row=>`<li>${esc(row.kind)} / ${esc(row.requestId||row.setId||'local')}</li>`).join('')||'<li>履歴はまだありません。</li>'}</ol></details>`}
+  function assistant(project,session,record){const info=targetInfo(project,session,record),request=activeRequest(record.state),changes=request?.proposal?.result?.changes,history=record.state.workspace.history.slice(-5).reverse(),choices=(changes?.updates||[]).map(note=>`<label><input type="checkbox" name="musicAINote" value="${esc(note.id)}" ${record.noteReviews?.get(request?.requestId)?.get(note.id)===false?'':'checked'} onchange="MusicStudioAIAssistantPanel.captureNoteReview('${esc(project.projectId)}')"> ${esc(note.id)} → ${esc(editNoteResult(note,request))}</label>`).join('');return`<div class="music-ai-context"><span>Track <b>${esc(info.trackName)}</b></span><span>Range <b>${esc(info.range)}</b></span><span>Note <b>${esc(info.notes)}</b></span></div><label class="music-ai-instruction"><span>指示（端末内・日本語の移調、強さ、長さ、音声処理。複数指示は改行で区切る。例：編曲：サビを豪華に／2小節目のコードの固定を設定する／次の工程）</span><textarea id="musicAIInstruction" rows="2" maxlength="2000" placeholder="例：「Piano」の2小節目の音を2半音下げる">${esc(record.state.instruction)}</textarea></label><small>工程をまとめる例　この範囲の制作工程：歌詞を割り付ける→Mixを調整する→Masteringで仕上げる</small><label>対象音声<input type="file" accept="audio/*,.wav,.flac" onchange="MusicStudioAIAssistantPanel.captureAudioFile('${esc(project.projectId)}',this.files[0])"></label><small>音声指示は規則解析です。「この音声をボーカルと楽器に分けて」「このピアノ音声をMIDIにして」に対応。選択ファイル全体を実モデルへ渡します。</small><div class="music-ai-actions"><button class="music-primary" type="button" onclick="MusicStudioAIAssistantPanel.previewEdit('${esc(project.projectId)}')">Preview（確認）</button><button class="music-primary" type="button" onclick="MusicStudioAIAssistantPanel.requestEditApproval('${esc(project.projectId)}')" ${request?.status==='preview'||record.audioPlan||record.editBatch?'':'disabled'}>Apply（採用）</button><button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.rejectEdit('${esc(project.projectId)}')" ${['requested','preview'].includes(request?.status)?'':'disabled'}>Reject</button><button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.requestUndoApproval('${esc(project.projectId)}')">Undo（元に戻す）</button>${record.audioContext?`<button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.cancelAudioPlan('${esc(project.projectId)}')">音声処理の取り込みを中止</button>`:''}</div><p class="music-ai-status" role="status">${esc(record.message||status(request))}</p>${record.editBatch?'<ol>'+record.editBatch.steps.map(step=>'<li>'+esc(step)+'</li>').join('')+'</ol>':''}${['edit','audio','editBatch','undo'].includes(record.approval?.kind)?approvalHtml(project,record):''}${productionPlanHtml(project)}${productionGuide(project,session,record)}${choices?`<fieldset class="music-ai-note-choice" data-request-id="${esc(request?.requestId||'')}"><legend>部分採用するnote</legend><div class="music-ai-note-review"><button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.selectAllNotes('${esc(project.projectId)}',true)">All（全て選択）</button><button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.selectAllNotes('${esc(project.projectId)}',false)">None（選択解除）</button><span>Checked notes only（チェックした音符だけ採用）</span></div>${choices}<label><input type="checkbox" id="aiFamilyMetadataOnly" ${record.familyMetadataOnly?'checked':''} onchange="MusicStudioAIAssistantPanel.selectFamilyComponents('${esc(project.projectId)}')"> Metadata only（採用記録のみ／MIDIを変更しない）</label></fieldset>`:''}<details><summary>変更理由・provenance・履歴</summary><p>${esc(request?.reason||'User instruction / deterministic local preview')}</p><ol>${history.map(row=>`<li>${esc(row.kind)} / ${esc(row.requestId||row.setId||'local')}</li>`).join('')||'<li>履歴はまだありません。</li>'}</ol></details>`}
   const instrumentalGuide=/^(?:歌なし|器楽曲|インスト)(?:で|として)[、 ]*(?:次の工程|完成までの工程|完成WAVまでの手順)[。？?]?$/;
   const guideRequest=/^(?:(?:同じ範囲|この範囲|この曲)(?:で|の|は)[、 ]*)?(?:次は何をする|次の工程|制作の流れ|完成までの工程|曲を完成させる手順)[。？?]?$/;
   function guideTarget(project,session,record){
@@ -28,7 +28,7 @@
     if(!track||!range||range.startMeasure<1||range.endMeasure<range.startMeasure||range.endMeasure>session.midiData.editor.measureCount)return null;
     return {track,range};
   }
-  function openGuideStep(id,action){
+  function openGuideStep(id,action,pinnedTarget=null){
     const p=project(id),session=app().state.midiEditor;
     if(!p||session?.projectId!==id)return false;
     const record=stateFor(p);
@@ -53,8 +53,8 @@
       return false;
     }
     if(action==='sing')action='lyrics';
-    if(action==='lyrics'&&record.guideRequested?.scope){
-      const target=guideTarget(p,session,record);
+    if(action==='lyrics'&&(pinnedTarget||record.guideRequested?.scope)){
+      const target=pinnedTarget||guideTarget(p,session,record);
       if(!target){
         record.message='歌詞を割り付けるトラックと小節を確認してください。';
         refresh(id);
@@ -63,6 +63,71 @@
       return app().openLyricsAssignment(id,{trackId:target.track.id,range:target.range});
     }
     return app().productionOpenAction(action,id);
+  }
+  const productionStageNames=new Map([
+    ['MIDIを編集する','midi'],['コードと編曲を考える','candidates'],
+    ['歌詞を割り付ける','lyrics'],['Sinsyで歌唱を生成する','sing'],
+    ['歌唱を録音・編集する','vocal'],['Mixを調整する','mix'],
+    ['Masteringで仕上げる','master'],['完成WAVを書き出す','export']
+  ]);
+  function planProductionStages(id,session,record,instruction){
+    const match=/^(この範囲|同じ範囲)の制作工程[：:]\s*(.+)$/s.exec(instruction);
+    if(!match)return false;
+    productionPlans.delete(id);
+    const labels=match[2].split(/\s*(?:→|\r?\n)\s*/);
+    if(labels.length<2||labels.length>8||labels.some(label=>!productionStageNames.has(label)))
+      throw Error('対応する工程名を2〜8件、→で区切って指定してください。');
+    const target=match[1]==='この範囲'
+      ? {trackId:core().currentTrackId(session),range:session.editRange}
+      : lastAppliedTarget(record,id);
+    if(!target?.trackId||!target.range)throw Error('対象トラックと小節範囲を選んでください。');
+    const track=core().getTrackById(session.midiData.tracks,target.trackId);
+    if(!track)throw Error('対象トラックを確認できません。');
+    productionPlans.set(id,{target:clone({trackId:target.trackId,range:target.range}),labels,index:0});
+    record.message='工程を順番に確認できます。編集・採用・保存は各画面で内容を確認して実行してください。';
+    return true;
+  }
+  async function openNextProductionStage(id){
+    const p=project(id),session=app()?.state.midiEditor;
+    if(!p||session?.projectId!==id)return false;
+    const record=stateFor(p),plan=productionPlans.get(id);
+    if(!plan||plan.opening||plan.index>=plan.labels.length)return false;
+    const track=core().getTrackById(session.midiData.tracks,plan.target.trackId);
+    const range=plan.target.range;
+    if(!track||range.startMeasure<1||range.endMeasure<range.startMeasure||
+      range.endMeasure>session.midiData.editor.measureCount||
+      core().currentTrackId(session)!==plan.target.trackId||
+      JSON.stringify(session.editRange)!==JSON.stringify(range)){
+      productionPlans.delete(id);
+      record.message='トラックまたは小節範囲が変わりました。対象を選び直して工程を再確認してください。';
+      refresh(id);
+      return false;
+    }
+    const action=productionStageNames.get(plan.labels[plan.index]);
+    plan.opening=true;
+    try{
+      if(!await openGuideStep(id,action,{track,range}))return false;
+      plan.index+=1;
+      refresh(id);
+      return true;
+    }finally{plan.opening=false}
+  }
+  function clearProductionPlan(id){
+    productionPlans.delete(id);
+    refresh(id);
+  }
+  function productionPlanHtml(project){
+    const plan=productionPlans.get(project.projectId);
+    if(!plan)return '';
+    const id=esc(JSON.stringify(project.projectId)),range=plan.target.range;
+    const rows=plan.labels.map((label,index)=>{
+      const action=productionStageNames.get(label);
+      const whole=['mix','master','export','vocal'].includes(action);
+      return `<li>${esc(label)}${whole?'（曲全体）':''}${index<plan.index?'（画面を開きました）':''}</li>`;
+    }).join('');
+    return `<section aria-label="複数工程の計画"><p>${esc(project.projectName)} / ${esc(plan.target.trackId)} / ${range.startMeasure}–${range.endMeasure}小節</p><ol>${rows}</ol>
+      <button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.openNextProductionStage(${id})" ${plan.index>=plan.labels.length?'disabled':''}>次の工程を開く</button>
+      <button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.clearProductionPlan(${id})">工程計画を取消</button></section>`;
   }
   function productionGuide(project,session,record){
     const workspace=record.state.workspace,target=guideTarget(project,session,record);
@@ -232,6 +297,7 @@
   function requestSongApproval(id){requestApproval(id,'song')}
   function requestArrangementApproval(id){requestApproval(id,'arrangement')}
   function invalidateApprovals(){
+    productionPlans.clear();
     for(const record of states.values()){
       record.editPreviewToken=null;
       record.audioPlan=null;
@@ -854,7 +920,7 @@
       :'MIDI編集が完了しました。再生して確認し、Saveで保存してください。次はA/B/C候補から伴奏や歌詞構成を検討できます。';
     app().repaintEditor();
   }
-  async function previewEdit(id){const p=project(id),record=stateFor(p),instruction=value('#musicAIInstruction').trim(),lines=instruction.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);if(guideRequest.test(instruction)||instrumentalGuide.test(instruction)){record.guideRequested={instrumental:instrumentalGuide.test(instruction),scope:instruction.startsWith('同じ範囲')?'approved':instruction.startsWith('この範囲')?'current':null};record.message='現在の曲に合わせた工程を表示します。';refresh(id,{preserveInstructionDraft:false});return}record.approval=null;record.editBatch=null;record.audioPlan=null;const token=record.editPreviewToken={};record.guideRequested=false;if(lines.length>1||/^(?:編曲[:：]|\d+小節目?のコードの固定を)/.test(lines[0]||'')){try{await previewEditBatch(id,p,app().state.midiEditor,record,instruction,lines,token)}catch(error){if(record.editPreviewToken!==token)return;record.message=`計画を作成できません: ${error.message}`}refresh(id);return}try{const prior=activeRequest(record.state);if(prior&&['requested','preview'].includes(prior.status))ui().rejectActive(record.state,'Superseded by new instruction');const audio=root.MusicStudioAudioPipeline?.parseAudioInstruction(instruction);if(audio){if(!record.audioFile)throw Error('対象音声を選択してください');record.audioPlan={...audio,file:record.audioFile,baseline:JSON.stringify(p),instruction};record.message=`対象 ${record.audioFile.name} / 全音声 / ${audio.model}。Apply後に実行確認。元作品を保持。`;refresh(id);return}let instrumentIntent=null;try{instrumentIntent=root.NovaLogicInstruments?.parse(instruction)}catch{}if(instrumentIntent&&app().logicInstrumentOpen){const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Instrument selection opens explicit local registry preview');return app().logicInstrumentOpen(id,instruction,core().currentTrackId(app().state.midiEditor))}touch(id);const plan=ai().japaneseEditPlan(instruction,app().state.midiEditor,core(),lastAppliedTarget(record,id));const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Superseded by new instruction');ui().setInstruction(record.state,instruction);ui().previewEdit(record.state,p,app().state.midiEditor,core(),{...plan,reason:'User approved local Japanese transpose preview'});await ui().runPreview(record.state,core(),ai().japaneseEditAdapter(plan));if(record.editPreviewToken!==token)return;record.message=`対象 ${plan.trackId} / ${plan.range.startMeasure}–${plan.range.endMeasure}小節 / ${instruction}。Applyで確認し、実行後は再生してSaveで保存してください。`}catch(error){if(record.editPreviewToken!==token)return;const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Invalid or unsupported instruction');record.message=`Preview拒否: ${error.message}`}refresh(id)}
+  async function previewEdit(id){const p=project(id),record=stateFor(p),instruction=value('#musicAIInstruction').trim(),lines=instruction.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);if(/^(?:この範囲|同じ範囲)の制作工程[：:]/.test(instruction)){try{planProductionStages(id,app().state.midiEditor,record,instruction)}catch(error){record.message=error.message}refresh(id,{preserveInstructionDraft:false});return}if(guideRequest.test(instruction)||instrumentalGuide.test(instruction)){record.guideRequested={instrumental:instrumentalGuide.test(instruction),scope:instruction.startsWith('同じ範囲')?'approved':instruction.startsWith('この範囲')?'current':null};record.message='現在の曲に合わせた工程を表示します。';refresh(id,{preserveInstructionDraft:false});return}record.approval=null;record.editBatch=null;record.audioPlan=null;const token=record.editPreviewToken={};record.guideRequested=false;if(lines.length>1||/^(?:編曲[:：]|\d+小節目?のコードの固定を)/.test(lines[0]||'')){try{await previewEditBatch(id,p,app().state.midiEditor,record,instruction,lines,token)}catch(error){if(record.editPreviewToken!==token)return;record.message=`計画を作成できません: ${error.message}`}refresh(id);return}try{const prior=activeRequest(record.state);if(prior&&['requested','preview'].includes(prior.status))ui().rejectActive(record.state,'Superseded by new instruction');const audio=root.MusicStudioAudioPipeline?.parseAudioInstruction(instruction);if(audio){if(!record.audioFile)throw Error('対象音声を選択してください');record.audioPlan={...audio,file:record.audioFile,baseline:JSON.stringify(p),instruction};record.message=`対象 ${record.audioFile.name} / 全音声 / ${audio.model}。Apply後に実行確認。元作品を保持。`;refresh(id);return}let instrumentIntent=null;try{instrumentIntent=root.NovaLogicInstruments?.parse(instruction)}catch{}if(instrumentIntent&&app().logicInstrumentOpen){const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Instrument selection opens explicit local registry preview');return app().logicInstrumentOpen(id,instruction,core().currentTrackId(app().state.midiEditor))}touch(id);const plan=ai().japaneseEditPlan(instruction,app().state.midiEditor,core(),lastAppliedTarget(record,id));const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Superseded by new instruction');ui().setInstruction(record.state,instruction);ui().previewEdit(record.state,p,app().state.midiEditor,core(),{...plan,reason:'User approved local Japanese transpose preview'});await ui().runPreview(record.state,core(),ai().japaneseEditAdapter(plan));if(record.editPreviewToken!==token)return;record.message=`対象 ${plan.trackId} / ${plan.range.startMeasure}–${plan.range.endMeasure}小節 / ${instruction}。Applyで確認し、実行後は再生してSaveで保存してください。`}catch(error){if(record.editPreviewToken!==token)return;const previous=activeRequest(record.state);if(previous&&['requested','preview'].includes(previous.status))ui().rejectActive(record.state,'Invalid or unsupported instruction');record.message=`Preview拒否: ${error.message}`}refresh(id)}
   function noteReviewInputs(id){
     const panel=[...(root.document?.querySelectorAll?.('.music-ai-panel[data-project-id]')||[])].find(node=>node.dataset.projectId===id);
     return Array.from(panel?.querySelectorAll?.('input[name="musicAINote"]')||[]);
@@ -1497,5 +1563,5 @@
   function workspaceContent(value){if(!value)return null;const result=clone(value);delete result.baseRevision;delete result.updatedAt;return JSON.stringify(result)}
   function markSaved(project,expectedWorkspace){const record=states.get(project.projectId);if(record){const workspace=record.state.workspace,changed=expectedWorkspace&&workspaceContent(workspace)!==workspaceContent(expectedWorkspace);if(changed){workspace.baseRevision=project.revision;record.pending=true}else{const next=ui().createState(project,{workspace:project.aiWorkspace});for(const key of Object.keys(workspace))delete workspace[key];Object.assign(workspace,next.workspace);next.workspace=workspace;record.state=next;record.pending=false}record.revision=project.revision;record.savedWorkspace=workspaceContent(project.aiWorkspace??null);record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null}}
   function historyChanged(id){const record=states.get(id);if(record?.state){record.approval=null;record.editBatch=null;record.state.activeRequestId=null;record.harmonyAnalysis=clone(record.state.workspace.harmonyReview?.analysis||null);record.modelChords=record.state.workspace.harmonyReview?.chords;record.pending=true;record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null;record.message='MIDIとFamily採用metadataをEditor履歴から復元しました。'}}
-  root.MusicStudioAIAssistantPanel={openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,closeOnEscape,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
+  root.MusicStudioAIAssistantPanel={openNextProductionStage,clearProductionPlan,openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,closeOnEscape,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
 })(typeof window!=='undefined'?window:globalThis);

@@ -35,6 +35,7 @@ on:
       - 'scripts/music-provider-consent-browser.cjs'
       - 'scripts/music-wav-tempo-browser.cjs'
       - 'scripts/music-production-guide-browser.cjs'
+      - 'scripts/music-production-sequence-browser.cjs'
       - 'scripts/music-local-lyrics-browser.cjs'
       - 'scripts/music-wav-key-browser.cjs'
       - 'scripts/music-production-management-browser.js'
@@ -80,6 +81,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-provider-consent-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-wav-tempo-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-production-guide-browser.cjs
+          NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-production-sequence-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-local-lyrics-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-wav-key-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-midi-candidate-import-browser.js
