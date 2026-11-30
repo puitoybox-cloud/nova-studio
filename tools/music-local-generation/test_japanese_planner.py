@@ -105,8 +105,9 @@ class PlannerTest(unittest.TestCase):
             self.assertEqual(result['draft']['text'], good)
             self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
 
+    @patch('serve.plan_lyric_scene', return_value={'scene':'駅の喫茶店', 'action':'切符を持つ'})
     @patch('serve.HTTPConnection')
-    def test_multiple_required_readings_must_all_be_present(self, connection):
+    def test_multiple_required_readings_must_all_be_present(self, connection, scene):
         response = connection.return_value.getresponse.return_value
         response.status = 200
         request = {'instruction': '喫茶店と旅の歌', 'source': '', 'slots': 12,
@@ -118,8 +119,9 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(result['draft']['text'], 'こーひーときっぷをもつ')
         self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
 
+    @patch('serve.plan_lyric_scene', return_value={'scene':'駅の喫茶店', 'action':'切符を持つ'})
     @patch('serve.HTTPConnection')
-    def test_anchored_lyrics_rejects_listing_and_checks_budget(self, connection):
+    def test_anchored_lyrics_rejects_listing_and_checks_budget(self, connection, scene):
         response = connection.return_value.getresponse.return_value
         response.status = 200
         response.read.return_value = json.dumps({

@@ -200,8 +200,38 @@ def anchored_lyric_pattern(required, slots):
     if ending < 2:
         raise ValueError('required-lyric-readings-leave-no-phrase-budget')
     _, subsequent = lyric_mora_atoms()
-    anchors = '[とがをにへでやのもは]'.join(re.escape(term) for term in required)
+    anchors = '[とがをにへでやのもは]?'.join(re.escape(term) for term in required)
     return f'^{anchors}{subsequent}{{2,{ending}}}$'
+
+
+def plan_lyric_scene(port, instruction, source):
+    """Choose a concrete scene and action before fitting the reading to notes."""
+    fields = {'scene': {'type':'string'}, 'action': {'type':'string'}}
+    body = {
+        'messages': [
+            {'role':'system', 'content':'日本語の作詞の構想を作る。歌詞そのものではなく、誰が何を見たりする場面かをsceneに書く。次に、場面を動かす一つの動作をactionに短く書く。指定がAメロなら状況、Bメロなら変化、サビなら中心感情を優先する。'},
+            {'role':'user', 'content':json.dumps({'作詞指示':instruction,'参考歌詞':source}, ensure_ascii=False)},
+        ],
+        'response_format':{'type':'json_schema','json_schema':{'name':'lyric_scene','schema':{
+            'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}}},
+        'temperature':0, 'max_tokens':128, 'stream':False,
+    }
+    connection = HTTPConnection('127.0.0.1', port, timeout=45)
+    try:
+        connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type':'application/json'})
+        response = connection.getresponse()
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536:
+            raise ValueError('lyric-scene-response')
+        scene = json.loads(json.loads(raw)['choices'][0]['message']['content'])
+        if not isinstance(scene, dict) or set(scene) != fields.keys() or any(
+                not isinstance(value, str) or not 1 <= len(value.strip()) <= 160 for value in scene.values()):
+            raise ValueError('lyric-scene-invalid')
+        return scene
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError('lyric-scene-invalid') from error
+    finally:
+        connection.close()
 
 
 def draft_japanese_lyrics(port, data):
@@ -222,7 +252,8 @@ def draft_japanese_lyrics(port, data):
     if required:
         prompt['必ずそのまま含める読み'] = required
     if anchored:
-        prompt['構造'] = '指定順で読みを助詞で結び、最後に情景に合う動作や変化を歌う短い表現を加える。'
+        prompt['場面の構想'] = plan_lyric_scene(port, instruction, source)
+        prompt['構造'] = '指定順の読みを使い、必要な箇所を助詞で結ぶ。最後に構想の動作を短く歌う。'
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
               'properties': {'text': {'type': 'string', 'pattern': anchored or lyric_mora_pattern(slots)}}}
     body = {
@@ -276,7 +307,7 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
-                    'required-readings-need-connected-phrase': '指定順で読みを助詞でつなぎ、指示に合う短い述語で結んでください。',
+                    'required-readings-need-connected-phrase': '指定順の読みを使い、構想に合う短い述語で結んでください。',
                     'incomplete-lyric-phrase': '途中で切れない言葉で歌詞を結んでください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
@@ -356,9 +387,10 @@ def qualify_planner_port(port):
     settings, lyrics = measure(port)
     if not all(row['match'] for row in settings):
         raise ValueError('planner-settings-fixture-failed')
-    endings = (('もつ', 'にぎる', 'みつめる'), ('みおくる', 'みつめる', 'はなれる'))
-    if not all(row['match'] and row['draft']['text'].endswith(choices)
-               for row, choices in zip(lyrics, endings, strict=True)):
+    connected = (r'こーひーときっぷを(?:もつ|にぎる|みつめる)',
+                 r'きっとぼーと(?:みおくる|みつめる|はなれる)')
+    if not all(row['match'] and re.fullmatch(pattern, row['draft']['text'])
+               for row, pattern in zip(lyrics, connected, strict=True)):
         raise ValueError('planner-lyric-fixture-failed')
 
 
@@ -460,9 +492,11 @@ def handler(options, port, token):
                 if self.path == '/__nova_generation/planner-switch':
                     if remote or not selection:
                         return self.reply(403, {'error': 'planner-switch-unavailable'})
-                    if set(data) != {'target', 'expected'}:
+                    restore = set(data) == {'restore','expected'} and data['restore'] is True
+                    if not restore and set(data) != {'target', 'expected'}:
                         raise ValueError('invalid-planner-selection-request')
-                    return self.reply(200, selection.switch(data['target'], data['expected'], qualify_planner_port))
+                    return self.reply(200, selection.switch(data.get('target'), data['expected'],
+                                                           qualify_planner_port, restore=restore))
                 if self.path == '/__nova_generation/material-search':
                     if not semantic_ranker or remote:
                         return self.reply(503, {'error': 'local-semantic-model-unavailable'})

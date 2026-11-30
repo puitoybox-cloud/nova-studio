@@ -70,19 +70,24 @@ class PlannerSelection:
             connection.close()
         return port
 
-    def switch(self, target, expected, qualify):
-        if not isinstance(target, str) or not isinstance(expected, str):
+    def switch(self, target, expected, qualify, *, restore=False):
+        if (not restore and not isinstance(target, str)) or not isinstance(expected, str):
             raise ValueError('invalid-planner-selection-request')
         if not self.lock.acquire(blocking=False):
             raise ValueError('planner-selection-busy')
         try:
             if expected != self.active():
                 raise ValueError('planner-selection-stale')
+            if restore:
+                target = self.state['previous']
+                if target is None:
+                    raise ValueError('planner-previous-profile-unavailable')
             if target == expected:
                 return {**self.state}
             port = self.verify(target)
-            qualify(port)
-            self.verify(target)
+            if not restore:
+                qualify(port)
+                self.verify(target)
             next_state = {'active':target, 'previous':expected}
             with tempfile.NamedTemporaryFile('w', dir=self.state_path.parent, delete=False) as stream:
                 temporary = Path(stream.name)

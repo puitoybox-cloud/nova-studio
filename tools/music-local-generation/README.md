@@ -259,5 +259,7 @@ Music Studioホストを `--planner-manifest` と `--planner-state` 付きで起
 Music Studioのローカル画面から検証する場合は、
 `MusicStudio.localGenerationRequest('planner-switch', {target: 'qwen3', expected: 'qwen2.5'})`
 を実行します。候補の重みハッシュとロード済みファイルのパス、既存の日本語設定・歌詞fixtureを検査します。
-検査が成功した場合に選択を確定します。以前のモデルへ戻るときも同じ検査を通ります。
+検査が成功した場合に選択を確定します。
+直前に稼働していた版へ戻す操作は `{restore: true, expected: "qwen3"}` を指定します。
+復元時は状態に保存した版の固定ハッシュと、ロード済みファイルのパスを照合します。
 同じパスにある重みを上書きせず、版ごとに固定したファイルをお使いください。

@@ -54,6 +54,7 @@ jobs:
       - run: python tools/music-local-generation/test_synthesis_process.py
       - run: python tools/music-local-generation/test_transport.py
       - run: python tools/music-local-generation/test_japanese_planner.py
+      - run: python tools/music-local-generation/test_planner_selection.py
       - run: python tools/music-local-generation/test_verify_model_load.py
       - run: python tools/music-local-generation/test_launch_lifecycle.py
       - run: python tools/music-local-generation/test_startup_process.py
@@ -205,6 +206,7 @@ jobs:
       - run: python tools/music-local-generation/test_synthesis_process.py
       - run: python tools/music-local-generation/test_transport.py
       - run: python tools/music-local-generation/test_japanese_planner.py
+      - run: python tools/music-local-generation/test_planner_selection.py
       - run: python tools/music-local-generation/test_verify_model_load.py
       - run: python tools/music-local-generation/test_launch_lifecycle.py
       - run: python tools/music-local-generation/test_startup_process.py
