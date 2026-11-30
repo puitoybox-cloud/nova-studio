@@ -131,16 +131,20 @@ async function main(){
     },archive);
     for(const row of rows){
       const p=restored.find(p=>p.productionHistory.at(-1)?.sourceProjectId===row.id);
-      assert.deepEqual(captured(p),row.expected);
-      const restoredHash=await page.evaluate(async ({id,assetId})=>{
-        const blob=await MusicStudio.pcmLoadLongWav(id,assetId);
-        const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
-        return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
-      },{id:p.projectId,assetId:row.accepted.assetId});
-      assert.equal(restoredHash,row.accepted.sha256);
+      // Archive restoration intentionally gives the audio blobs fresh IDs.
+      const comparable=value=>({...value,audio:value.audio.map(({id,...asset})=>asset)});
+      assert.deepEqual(comparable(captured(p)),comparable(row.expected));
+      const restoredHashes=await page.evaluate(async ({id,assetIds})=>{
+        return Promise.all(assetIds.map(async assetId=>{
+          const blob=await MusicStudio.pcmLoadLongWav(id,assetId);
+          const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+          return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+        }));
+      },{id:p.projectId,assetIds:p.longWavAssets.map(asset=>asset.id)});
+      assert.deepEqual(restoredHashes,[row.clips[0].sha256,row.accepted.sha256]);
     }
     console.log(JSON.stringify({model:'SkyTNT TV2O Medium',singer:'Sinsy 0.92',rows:rows.map(({expected,...row})=>row),
-      cancellation:true,undoRedo:true,restart:true,archive:true}));
+      cancellation:true,lostNotificationRecovered:true,undoRedo:true,restart:true,archive:true,restoredWavHashes:true}));
   }finally{
     await context?.close();
     await rm(dir,{recursive:true,force:true});

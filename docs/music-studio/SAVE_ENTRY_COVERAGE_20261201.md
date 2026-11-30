@@ -15,5 +15,10 @@
 | 完全Archive・JSON出力／復元、自動バックアップ、削除、設定・管理情報復元 | [素材復元](../../scripts/music-material-capture-browser.cjs)、[削除中の強制終了](../../scripts/music-delete-crash-browser.cjs) | ファイルの書き込み完了境界、復元commit直後の終了、同じファイルを再選択した場合の識別、NativeとiCloud／SSD経路 |
 | 独立保存の設定、楽器プリセット・サンプル管理、モデル・同意・使用量の管理 | 専用ワークスペース／管理画面の保存機構あり。全入口に対応する強制終了証拠は確認できない | データ種別の永続化、通知喪失と再試行、履歴が適用されるイベントとの対応を確定 |
 
+固定歌詞の旋律採用では、実ChromiumでIndexedDBのcommit直後に完了通知を失う条件を注入した。
+採用の保存結果、Checkpoint操作、採用receiptが一対一で一致し、同じ候補の再適用を拒否した。
+再起動とArchive復元で保持されたMIDI・割付およびSinsy音声のハッシュは
+[実モデル比較試験](../../verification/music-fixed-lyric-melody-20261201.json)に記録した。
+
 MS22-A04とMS30-A02はいずれもopen。既存の保存receipt試験で確認した入口の結果は、
 未試験の入口の証拠として代用しない。
