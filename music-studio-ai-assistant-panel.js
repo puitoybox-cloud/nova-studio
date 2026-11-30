@@ -46,6 +46,15 @@
       refresh(id);
       return false;
     }
+    if(action==='lyrics'&&record.guideRequested?.scope){
+      const target=guideTarget(p,session,record);
+      if(!target){
+        record.message='歌詞を割り付けるトラックと小節を確認してください。';
+        refresh(id);
+        return false;
+      }
+      return app().openLyricsAssignment(id,{trackId:target.track.id,range:target.range});
+    }
     return app().productionOpenAction(action,id);
   }
   function productionGuide(project,session,record){
