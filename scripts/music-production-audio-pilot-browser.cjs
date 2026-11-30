@@ -72,8 +72,17 @@ async function open(){
   let singing=null;
   if(vocal){
     const repo=a.indexedDbRepository();
-    const preview=a.lyricsAssignmentPreview(p,{trackId:'melody',fromNote:1,toNote:8,text:'窓に光る星',reading:'ま ど に ひ か る ほ し'});
-    const assigned=a.adoptLyricsAssignment(p,preview);
+    const melody=p.midiData.tracks.find(t=>t.id==='melody');
+    const starts=[...new Set(melody.notes.map(note=>note.startTick))].sort((a,b)=>a-b).slice(0,8);
+    const notes=starts.map((start,i)=>{
+      const note=melody.notes.find(n=>n.startTick===start);
+      return {...note,id:'vocal-'+i,durationTicks:Math.min(note.durationTicks,(starts[i+1]??Infinity)-start)};
+    });
+    if(notes.length!==8)throw Error('insufficient vocal melody notes');
+    const withVocal=structuredClone(p);
+    withVocal.midiData.tracks.push({id:'singing-guide',name:'歌唱旋律',channel:5,notes});
+    const preview=a.lyricsAssignmentPreview(withVocal,{trackId:'singing-guide',fromNote:1,toNote:8,text:'窓に光る星',reading:'ま ど に ひ か る ほ し'});
+    const assigned=a.adoptLyricsAssignment(withVocal,preview);
     await repo.compareAndPut(assigned,JSON.stringify(p),()=>{});
     a.state.projects=a.state.projects.map(item=>item.projectId===id?assigned:item);
     singing=await a.generateLocalScoreVocal(id,assigned.syllableAssignments.at(-1).id);
@@ -89,7 +98,7 @@ async function open(){
   const restore=await a.restoreLongWavArchive(archive,{settings:false});
   if(!restore.ok)throw Error(restore.error);
   const copy=restore.projects.find(p=>p.projectId!==id&&p.songTitle===title);
-  if(JSON.stringify(copy?.midiData)!==JSON.stringify(p.midiData))throw Error('archive MIDI differs');
+  if(JSON.stringify(copy?.midiData)!==JSON.stringify(a.state.projects.find(item=>item.projectId===id)?.midiData))throw Error('archive MIDI differs');
   const restored=await a.finalPreview(copy.projectId,copy.finalExportPlan);
   if(!restored.ok)throw Error(restored.error);
   const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');

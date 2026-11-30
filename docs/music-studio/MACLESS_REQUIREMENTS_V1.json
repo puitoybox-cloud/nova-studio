@@ -203,7 +203,8 @@
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f"
     ],
     "tests/music-studio-lyrics-note-assignment.test.js": [
-      "891637a2483af76f55b9c0680e7f1ef4be3e7e7f"
+      "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ],
     "tests/music-studio-performance-quality.test.js": "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
     "music-studio-editor.js": [
