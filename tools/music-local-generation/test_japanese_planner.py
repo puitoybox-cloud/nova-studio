@@ -14,17 +14,20 @@ class PlannerTest(unittest.TestCase):
             ('キーはE♭、自然短音階を使う', {'tonic': 'Eb', 'scale': 'natural_minor'}),
             ('BPM 130以上', {}),
             ('自然短音階で', {'scale': 'natural_minor'}),
+            ('変ロ長調、テンポは112。', {'bpm': 112, 'tonic': 'Bb', 'scale': 'major'}),
+            ('ハ長調ではなく、嬰ヘ短調。', {'tonic': 'F#', 'scale': 'natural_minor'}),
+            ('イ短調とAm', {'tonic': 'A', 'scale': 'natural_minor'}),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(explicit_song_settings(text)[0], expected)
 
     def test_rejects_incompatible_constraints(self):
-        for text in ('BPM 84、BPM 115', 'BPM 301', 'A長調、自然短音階', 'Dドリアン'):
+        for text in ('BPM 84、BPM 115', 'BPM 301', 'A長調、自然短音階', 'Dドリアン', 'ニ短調とG長調'):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'planner-'):
                 explicit_song_settings(text)
 
     def test_negative_only_is_recorded(self):
-        settings, excluded = explicit_song_settings('BPM 120は避け、Dマイナーも使わない。')
+        settings, excluded = explicit_song_settings('BPM 120は避け、ニ短調も使わない。')
         self.assertEqual(settings, {})
         self.assertEqual(excluded, {'bpm': [120], 'key': ['Dm']})
         self.assertEqual(explicit_song_settings('BPM 400ではなく、テンポは126。')[0], {'bpm': 126})
@@ -39,7 +42,7 @@ class PlannerTest(unittest.TestCase):
         good.read.return_value = json.dumps({
             'model': 'fixture', 'choices': [{'message': {'content': json.dumps(model)}}]
         }).encode()
-        result = plan_japanese_song(8791, {'brief': 'BPM 84、Dマイナー', 'lyrics': ''})
+        result = plan_japanese_song(8791, {'brief': 'BPM 84、ニ短調', 'lyrics': 'まだ知らない明日へ'})
         self.assertEqual(result['plan'], {**model, 'bpm': 84, 'key': 'Dm'})
         self.assertEqual(result['modelPlan'], model)
         self.assertEqual(result['scale'], 'natural_minor')

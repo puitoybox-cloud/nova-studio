@@ -28,6 +28,8 @@ LOCK = threading.Lock()
 
 
 PLANNER_TONICS = ('C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B')
+JAPANESE_TONICS = dict(zip('ハニホヘトイロ', 'CDEFGAB'))
+JAPANESE_KEY_PATTERN = re.compile(r'(嬰|変)?([ハニホヘトイロ])\s*(長調|短調)')
 TONIC_PATTERN = r'([A-G](?:#|b)?)'
 MODE_PATTERN = r'(ナチュラルマイナー|自然短音階|マイナー|メジャー|短調|長調|min(?:or)?|maj(?:or)?|m)'
 NEGATED_SETTING = re.compile(r'^\s*(?:は|を|も|には|に)?\s*(?:避け|外し|使わ|しない|しません|ではなく|でなく|じゃなく|以外|不可|禁止|ではない|でない|じゃない)')
@@ -64,19 +66,27 @@ def explicit_song_settings(brief):
     key_match = re.compile(
         key_prefix + TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'?(?![a-z#])|(?<![a-z])' +
         TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'(?![a-z#])', re.I)
-    for match in key_match.finditer(text):
-        tonic, mode = match.group(1, 2) if match[1] else match.group(3, 4)
-        tonic = tonic[0].upper() + tonic[1:].lower()
+    def record_key(tonic, mode, match):
         if tonic not in PLANNER_TONICS:
-            raise ValueError('planner-explicit-key-unsupported')
+            if affirmative(match):
+                raise ValueError('planner-explicit-key-unsupported')
+            return
         scale = 'natural_minor' if mode and (mode.lower() in ('m', 'min', 'minor')
                  or mode in ('ナチュラルマイナー', '自然短音階', 'マイナー', '短調')) else 'major'
         if not affirmative(match):
             excluded.setdefault('key', []).append(tonic + ('m' if scale == 'natural_minor' else ''))
-            continue
+            return
         keep('tonic', tonic)
         if mode:
             keep('scale', scale)
+
+    for match in key_match.finditer(text):
+        tonic, mode = match.group(1, 2) if match[1] else match.group(3, 4)
+        record_key(tonic[0].upper() + tonic[1:].lower(), mode, match)
+    for match in JAPANESE_KEY_PATTERN.finditer(text):
+        accidental, note, mode = match.groups()
+        suffix = {'嬰': '#', '変': 'b', None: ''}[accidental]
+        record_key(JAPANESE_TONICS[note] + suffix, mode, match)
 
     scales = {'メジャースケール': 'major', '長音階': 'major', '自然短音階': 'natural_minor',
               'ナチュラルマイナー': 'natural_minor', 'natural minor': 'natural_minor'}
