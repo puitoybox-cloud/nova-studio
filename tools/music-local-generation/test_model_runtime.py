@@ -66,6 +66,19 @@ class RuntimeTests(unittest.TestCase):
         self.assertIs(cached, original)
         self.assertEqual(self.rt.InferenceSession.call_count, 2)
 
+    def test_separate_candidate_runtime_failure_preserves_active_pair(self):
+        original, _ = self.load()
+        candidate = self.root / 'candidate'
+        candidate.mkdir()
+        for name, data in self.files.items():
+            (candidate / name).write_bytes(data)
+        self.rt.InferenceSession.side_effect = [object(), RuntimeError('token graph load failed')]
+        with self.assertRaisesRegex(RuntimeError, 'token graph load failed'):
+            runtime.load_runtime(candidate, self.manifest, self.digest, self.rt)
+        cached, reused = self.load()
+        self.assertTrue(reused)
+        self.assertIs(cached, original)
+
     def test_edit_with_restored_mtime_rejected(self):
         self.load(); p = self.root / 'model_base.onnx'; before = p.stat()
         p.write_bytes(b'evil'); os.utime(p, ns=(before.st_atime_ns, before.st_mtime_ns))

@@ -1,4 +1,4 @@
-"""One verified CPU model pair per host process; no request or KV state cached."""
+"""Cache a verified CPU model pair; stage replacements before publication."""
 import json
 import threading
 from pathlib import Path
@@ -45,8 +45,10 @@ def load_runtime(weights, manifest, digest, rt, cancel=None):
                 raise ValueError('tokenizer configuration mismatch')
             if signature[1] != fingerprint(paths):
                 raise ValueError('model files changed during verification')
-            # Release the previous pair before ONNX opens the replacement to bound RAM.
-            _cached = None
+            # Same-path changes invalidate the old identity. A separately staged
+            # candidate leaves the active pair available until all checks pass.
+            if replacing_active_files:
+                _cached = None
             rt.disable_telemetry_events()
             options = rt.SessionOptions()
             options.intra_op_num_threads = 2
