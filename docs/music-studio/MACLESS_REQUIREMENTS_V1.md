@@ -1,10 +1,10 @@
 # Macなし開発・受入台帳 v1
 
-確認日：2026-11-29 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
+確認日：2026-11-30 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **101**、残数 **34**、受入確認率 **74.81%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **102**、残数 **33**、受入確認率 **75.56%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -18,7 +18,7 @@ A：総数 **135**、証拠付き完了 **101**、残数 **34**、受入確認�
 | 2 | 3 | 3 | 0 | 1 | 0 |
 | 3 | 5 | 3 | 2 | 1 | 1 |
 | 4 | 5 | 3 | 2 | 1 | 1 |
-| 5 | 4 | 1 | 3 | 1 | 1 |
+| 5 | 4 | 2 | 2 | 1 | 1 |
 | 6 | 4 | 4 | 0 | 1 | 0 |
 | 7 | 6 | 6 | 0 | 1 | 1 |
 | 8 | 5 | 5 | 0 | 1 | 1 |
@@ -73,7 +73,7 @@ A：総数 **135**、証拠付き完了 **101**、残数 **34**、受入確認�
 | MS04-C01 | C | 文章理解・作曲モデルとライセンス・品質基準 | open | 未確認 |
 | MS05-A01 | A | workspace is optional serializable state and does not mutate the project | verified | [tests/music-studio-ai-workflow.test.js](../../tests/music-studio-ai-workflow.test.js) — `workspace is optional serializable state and does not mutate the project` |
 | MS05-A02 | A | 複数依頼の計画と機能呼出し | open | MS05-C01 |
-| MS05-A03 | A | 会話文脈を維持した次工程案内 | open | MS05-C01 |
+| MS05-A03 | A | 会話文脈を維持した次工程案内 | verified | [scripts/music-production-guide-browser.cjs](../../scripts/music-production-guide-browser.cjs) — `Japanese follow-up guidance retains only the approved project, track and measure scope across complete browser restart` |
 | MS05-A04 | A | 完成経路までの日本語オーケストレーション | open | MS05-C01 |
 | MS05-B01 | B | 実制作会話フローの利用受入 | open | 未確認 |
 | MS05-C01 | C | 会話理解モデルと実行権限契約 | open | 未確認 |
@@ -237,7 +237,7 @@ A：総数 **135**、証拠付き完了 **101**、残数 **34**、受入確認�
 |---|---:|---:|
 | 実装が必要 | 34 | 6 |
 | 実装済み・検証不足 | 23 | 2 |
-| 仕様判断待ち | 41 | 26 |
+| 仕様判断待ち | 41 | 25 |
 
 仕様判断待ちはC依存の全受入を指す。共通の非破壊保存・中断処理は改善可能。関連実装の存在を要件全体の受入成功とは扱わない。
 
@@ -258,7 +258,7 @@ A：総数 **135**、証拠付き完了 **101**、残数 **34**、受入確認�
 | MS04-A04 | 実装が必要 | verified |
 | MS04-A05 | 実装が必要 | verified |
 | MS05-A02 | 仕様判断待ち | open |
-| MS05-A03 | 仕様判断待ち | open |
+| MS05-A03 | 仕様判断待ち | verified |
 | MS05-A04 | 仕様判断待ち | open |
 | MS06-A02 | 実装済み・検証不足 | verified |
 | MS06-A03 | 実装済み・検証不足 | verified |
