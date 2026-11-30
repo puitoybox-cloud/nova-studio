@@ -173,6 +173,20 @@ def plan_japanese_song(port, data):
             connection.close()
 
 
+# Keep these rules shared by constrained decoding and the independent validator.
+SMALL_LYRIC_KANA = 'ぁぃぅぇぉゃゅょゎ'
+COMBINING_LYRIC_KANA = 'きぎしじちぢにひびぴみりふうてでとどゔくぐすずつ'
+
+
+def lyric_mora_pattern(slots):
+    full = ''.join(chr(code) for code in range(ord('ぁ'), ord('ゖ') + 1)
+                   if chr(code) not in SMALL_LYRIC_KANA)
+    compound = f'[{COMBINING_LYRIC_KANA}][{SMALL_LYRIC_KANA}]'
+    first = f'({compound}|[{full}])'
+    remaining = f'({compound}|[{full}ー]){{0,{slots - 1}}}' if slots > 1 else ''
+    return f'^{first}{remaining}$'
+
+
 def draft_japanese_lyrics(port, data):
     instruction, source, slots = (data.get(key) for key in ('instruction', 'source', 'slots'))
     if (not isinstance(instruction, str) or not 1 <= len(instruction.strip()) <= 1000
@@ -180,7 +194,7 @@ def draft_japanese_lyrics(port, data):
             or type(slots) is not int or not 1 <= slots <= 64):
         raise ValueError('invalid-lyrics-draft-input')
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
-              'properties': {'text': {'type': 'string', 'minLength': 1, 'maxLength': 12 + slots * 6}}}
+              'properties': {'text': {'type': 'string', 'pattern': lyric_mora_pattern(slots)}}}
     body = {
         'messages': [
             {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
@@ -210,8 +224,8 @@ def draft_japanese_lyrics(port, data):
                 if not re.fullmatch(r'[ぁ-ゖー]+', spelling):
                     raise ValueError('non-kana')
                 tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)
-                if (spelling[0] == 'ー' or any(token[0] in 'ぁぃぅぇぉゃゅょゎ' for token in tokens)
-                        or any(len(token) > 1 and token[0] not in 'きぎしじちぢにひびぴみりふうてでとどゔくぐすずつ'
+                if (spelling[0] == 'ー' or any(token[0] in SMALL_LYRIC_KANA for token in tokens)
+                        or any(len(token) > 1 and token[0] not in COMBINING_LYRIC_KANA
                                for token in tokens)):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:

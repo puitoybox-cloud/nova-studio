@@ -7,7 +7,8 @@ const {chromium} = require('playwright');
 
 const base = new URL(process.env.NOVA_SONG_ORIGIN || 'http://127.0.0.1:8878');
 assert.equal(base.hostname, '127.0.0.1');
-const title = '光の向こうへ';
+const isInstrumental = process.env.NOVA_SONG_INSTRUMENTAL === '1';
+const title = isInstrumental ? '光の向こうへ（器楽曲）' : '光の向こうへ';
 const bars = 40, bpm = 128;
 const verses = [
   [
@@ -95,7 +96,28 @@ const launchOptions = {
 
 async function run() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'nova-song-'));
-  let context;
+  let context, page;
+  const steps = [];
+  async function guideStep(projectId, label, route) {
+    const assistantUrl = '#music-studio/ai-editor/' + projectId;
+    if (!page.url().endsWith(assistantUrl)) {
+      assert.equal(await page.evaluate(id => MusicStudio.productionOpenAction('assistant', id), projectId), true);
+      await page.waitForURL('**' + assistantUrl);
+    }
+    const panel = page.locator('.music-ai-panel');
+    await panel.getByRole('button', {name:'Assistant',exact:true}).click();
+    const before = await page.evaluate(async id => JSON.stringify(await MusicStudio.indexedDbRepository().get(id)), projectId);
+    await panel.locator('#musicAIInstruction').fill(isInstrumental ? '器楽曲で完成WAVまでの手順' : '曲を完成させる手順');
+    await panel.getByRole('button', {name: 'Preview（確認）', exact: true}).click();
+    const guide = panel.locator('.music-ai-production-guide[open]');
+    await guide.locator('[data-ai-guide-project]').waitFor();
+    if (isInstrumental) assert.equal(await guide.getByRole('button', {name: /歌詞を割り付け|Sinsyで歌唱/}).count(), 0);
+    await guide.getByRole('button', {name: label, exact: true}).click();
+    if (route) await page.waitForURL('**#music-studio/' + route + '/' + projectId);
+    assert.equal(await page.evaluate(async id => JSON.stringify(await MusicStudio.indexedDbRepository().get(id)), projectId), before, 'Guide must not write production data');
+    steps.push(label);
+    console.error('Guide opened: ' + label);
+  }
   const external = [], pageErrors = [];
   async function open(hash = '') {
     context = await chromium.launchPersistentContext(profile, launchOptions);
@@ -115,19 +137,14 @@ async function run() {
     return page;
   }
   try {
-    let page = await open('#music-studio/new-project');
+    page = await open('#music-studio/new-project');
     await page.locator('#msProjectName').fill('制作工程テストの作業場');
     await page.getByRole('button', {name: '作成して保存', exact: true}).click();
     await page.waitForFunction(() => MusicStudio.state.projects.some(p => p.projectName === '制作工程テストの作業場'));
     const seed = await page.evaluate(() =>
       MusicStudio.state.projects.find(p => p.projectName === '制作工程テストの作業場').projectId);
     await page.goto(new URL('/music-studio.html#music-studio/ai-editor/'+seed,base).href);
-    const newSong = page.locator('.music-ai-panel').getByRole('button', {name:'New Song（新しい曲）'});
-    await newSong.click({timeout:5000}).catch(async error => {
-      console.error(await page.evaluate(()=>({hash:location.hash,body:document.body.innerText.slice(0,2600),panel:!!window.MusicStudioAIAssistantPanel,
-        editor:MusicStudio.state.midiEditor?.projectId,projects:MusicStudio.state.projects.map(p=>p.projectId)})));
-      throw error;
-    });
+    await guideStep(seed, '曲を作る');
     const panel = page.locator('.music-ai-panel');
     await panel.locator('#aiSongTitle').fill(title);
     await panel.locator('#aiSongBpm').fill(String(bpm));
@@ -149,7 +166,13 @@ async function run() {
     await page.waitForFunction(name => MusicStudio.state.projects.some(p => p.projectName === name &&
       MusicStudio.state.midiEditor?.projectId === p.projectId), title);
 
-    const id = await page.evaluate(async ({title, readings}) => {
+    const id = await page.evaluate(title => MusicStudio.state.projects.find(p => p.projectName === title).projectId, title);
+    await guideStep(id, 'メロディーを作る', 'midi-editor');
+    await guideStep(id, 'コードと編曲を考える');
+    await panel.locator('#aiCandidateKind').selectOption('arrangement');
+    await panel.getByRole('button', {name: 'A/B/Cを生成', exact: true}).click();
+    await panel.locator('.music-ai-candidates article').first().waitFor();
+    await page.evaluate(async ({title, readings}) => {
       const app = MusicStudio, editor = MusicStudioEditor, session = app.state.midiEditor;
       const p = app.state.projects.find(p => p.projectName === title);
       const score = {melody:[],piano:[],bass:[],drums:[],strings:[],harmony:[]};
@@ -260,12 +283,6 @@ async function run() {
       if (!r.ok) throw Error(r.error || r.message);
       return p.projectId;
     }, {title,readings});
-    await page.evaluate(async id => {await MusicStudio.productionOpenAction('assistant',id)},id);
-    await page.locator('#musicAIInstruction').fill('曲を完成させる手順');
-    await panel.getByRole('button', {name: 'Preview（確認）', exact: true}).click();
-    const guide = page.locator('.music-ai-production-guide');
-    await guide.getByRole('status').filter({hasText:/歌詞の読み/}).waitFor();
-    await guide.getByRole('button', {name: '日本語歌詞を割り付ける'}).click();
     async function assignLyrics(trackId, lines){
       const form = page.locator('#musicLyricsForm');
       const reading = lines.map(([,value]) => value).join(' ');
@@ -279,11 +296,13 @@ async function run() {
       await page.waitForFunction(({id,trackId}) => MusicStudio.state.projects.find(p => p.projectId === id)
         .syllableAssignments.some(record => record.trackId === trackId), {id,trackId});
     }
-    await assignLyrics('melody',verses);
-    await assignLyrics('harmony',harmonyVerses);
+    if (!isInstrumental) {
+      await guideStep(id, '日本語歌詞を割り付ける', 'lyrics-notes');
+      await assignLyrics('melody',verses);
+      await assignLyrics('harmony',harmonyVerses);
+    }
 
-    await page.evaluate(id => MusicStudio.openMidiEditor(id),id);
-    await page.waitForFunction(id => MusicStudio.state.midiEditor?.projectId === id,id);
+    await guideStep(id, 'メロディーを作る', 'midi-editor');
     const playbackTracks = await page.evaluate(async () => {
       const playback = await MusicStudio.editorPlayMelody();
       if (!playback.ok || !playback.scheduledNotes.length) throw Error('MIDI playback unavailable');
@@ -293,7 +312,8 @@ async function run() {
     });
     assert.deepEqual(playbackTracks,['bass','drums','harmony','melody','piano','strings']);
     console.error('MIDI and lyric playback verified. Rendering vocals and final audio.');
-    const report = await page.evaluate(async ({id,bars,bpm}) => {
+    if (!isInstrumental) await guideStep(id, 'Sinsyで歌唱を生成する', 'lyrics-notes');
+    const voice = isInstrumental ? null : await page.evaluate(async ({id,bars,bpm}) => {
       const app = MusicStudio, project = () => app.state.projects.find(p => p.projectId === id);
       const ok = r => {if (!r?.ok) throw Error(r?.error || r?.message || JSON.stringify(r));return r};
       const stats = async blob => {
@@ -331,21 +351,48 @@ async function run() {
       const harmony = ok(await app.generateLocalScoreVocal(id,harmonyRecord.id,{startMeasure:21,endMeasure:36}));
       console.log('Song production: harmony vocal generated');
       const effects = [{kind:'score-harmony',id:harmony.assetId,...await stats((await app.vocalRender(id,harmony.assetId)).blob)}];
-      const stems = ok(await app.midiRenderStems(id,['drums','bass','piano','strings'])).completed;
+      return {assetId, harmonyId:harmony.assetId, vocal, effects};
+    }, {id,bars,bpm});
+    if (!isInstrumental) await guideStep(id, '歌唱を録音・編集する', 'vocal');
+    await guideStep(id, '音量と音のバランスを整える', 'mixing-workspace');
+    const stems = await page.evaluate(async ({id,isInstrumental}) => {
+      const tracks = isInstrumental ? ['melody','drums','bass','piano','strings'] : ['drums','bass','piano','strings'];
+      const result = await MusicStudio.midiRenderStems(id,tracks);
+      if (!result.ok) throw Error(result.error || result.message);
+      return result.completed;
+    }, {id,isInstrumental});
+    await guideStep(id, '曲全体を仕上げる', 'mixing-master');
+    const report = await page.evaluate(async ({id,bars,bpm,voice,stems}) => {
+      const app = MusicStudio, project = () => app.state.projects.find(p => p.projectId === id);
+      const ok = r => {if (!r?.ok) throw Error(r?.error || r?.message || JSON.stringify(r));return r};
+      const stats = async blob => {
+        let frames=0,rate=0,peak=0;
+        for await(const pcm of app.pcmDecodeWavStream(blob)){
+          rate=pcm.sampleRate;
+          frames+=pcm.channels[0].length;
+          for(const channel of pcm.channels)for(const sample of channel)peak=Math.max(peak,Math.abs(sample));
+        }
+        if (peak <= .001) throw Error('silent audio');
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),
+          n => n.toString(16).padStart(2,'0')).join('');
+        return {hash,peak,bytes:blob.size,frames,rate};
+      };
       const instruments = [];
       console.log('Song production: four instrument stems rendered');
       for (const stem of stems) instruments.push({...stem,...await stats(await app.pcmLoadLongWav(id,stem.assetId))});
       const route = (id,role,gainDb,balance=0) => ({key:'wav:'+id,role,gainDb,balance,startSeconds:0,muted:false});
-      const settings = {drums:[-7.5,0],bass:[-6,0],piano:[-9,-.27],strings:[-13,.32]};
+      const settings = {melody:[0,0],drums:[-7.5,0],bass:[-6,0],piano:[-9,-.27],strings:[-13,.32]};
       const plan = {format:'nova-final-export-plan-v1',includeMidi:true,targetLufs:-15,ceilingDb:-1,routes:[
-        route(harmony.assetId,'vocal',-15,.28),route(assetId,'vocal',0),
+        ...(voice ? [route(voice.harmonyId,'vocal',-15,.28),route(voice.assetId,'vocal',0)] : []),
         ...stems.map(s => route(s.assetId,'instrument',...settings[s.trackId]))
       ]};
       const candidate = ok(await app.finalPreview(id,plan)).candidate;
       console.log('Song production: Mix, Master and stems packaged');
       const file = name => candidate.files.find(f => f.name === name).blob;
       const master = await stats(file('Master.wav')), mix = await stats(file('Mix.wav'));
-      const vocalStem = await stats(file('Vocal-Stem.wav')), instrumental = await stats(file('Instrumental.wav'));
+      const instrumental = await stats(file('Instrumental.wav'));
+      const vocalStem = voice ? await stats(file('Vocal-Stem.wav')) : null;
+      if(voice){
       const readers=['Mix.wav','Vocal-Stem.wav','Instrumental.wav'].map(name=>app.pcmDecodeWavStream(file(name)));
       for(;;){
         const [mixChunk,voiceChunk,instrumentChunk]=await Promise.all(readers.map(reader=>reader.next()));
@@ -356,6 +403,7 @@ async function run() {
             throw Error('vocal and instruments do not sum to mix');
         });
       }
+      }
       ok(await app.finalListen(id,'Master.wav'));
       await new Promise(resolve => setTimeout(resolve,180));
       if (!app.finalExport.audio || app.finalExport.audio.currentTime<=0) throw Error('master transport did not advance');
@@ -365,24 +413,35 @@ async function run() {
       const parsed = MusicStudioMidiParser.parseMidiFile(midi.buffer);
       if (!parsed.validation.ok) throw Error('invalid MIDI output');
       ok(await app.finalSave(id));
-      return {vocal,effects,instruments,master,mix,vocalStem,instrumental,
+      return {vocal:voice?.vocal,effects:voice?.effects,instruments,master,mix,vocalStem,instrumental,
         midiBytes:midi.length,midiTracks:project().midiData.tracks.map(t=>({id:t.id,notes:t.notes.length})),
         metrics:candidate.manifest.after,revision:project().revision};
-    }, {id,bars,bpm});
+    }, {id,bars,bpm,voice,stems});
+    await guideStep(id, '完成WAVを書き出す', 'mixing-export');
     console.error('Final audio rendered. Verifying delivery, restart and recovery.');
-    const downloadPromise = page.waitForEvent('download');
-    const delivery = await page.evaluate(id => MusicStudio.finalDownload(id,'Master.wav'),id);
-    assert.equal(delivery.ok,true,delivery.error);
-    const download = await downloadPromise;
+    await page.evaluate(async id => {
+      const app = MusicStudio;
+      if (app.finalExport.candidate) return;
+      const project = app.state.projects.find(p => p.projectId === id);
+      const replay = await app.finalPreview(id,project.finalExportPlan);
+      if (!replay.ok) throw Error(replay.error || replay.message);
+    },id);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate(async id => {
+        const delivery = await MusicStudio.finalDownload(id,'Master.wav');
+        if (!delivery.ok || !delivery.historySaved) throw Error(delivery.error || delivery.historyError);
+      },id)
+    ]);
     const output = await fs.readFile(await download.path());
     assert.equal(require('node:crypto').createHash('sha256').update(output).digest('hex'),report.master.hash);
     if(process.env.NOVA_SONG_OUTPUT) await fs.writeFile(process.env.NOVA_SONG_OUTPUT,output);
     await context.close();
     page = await open('#music-studio/mixing-export/'+id);
-    const recovery = await page.evaluate(async ({id,report,lyricNotes}) => {
+    const recovery = await page.evaluate(async ({id,report,lyricNotes,isInstrumental}) => {
       const app = MusicStudio, p = app.state.projects.find(p => p.projectId === id);
-      if (!p || p.revision<report.revision || p.syllableAssignments.find(record=>record.trackId==='melody')?.assignments.length!==lyricNotes ||
-          !p.finalExportDeliveries?.length || p.longWavAssets.length!==6) throw Error('restart lost song state');
+      if (!p || p.revision<report.revision || (!isInstrumental && p.syllableAssignments.find(record=>record.trackId==='melody')?.assignments.length!==lyricNotes) ||
+          !p.finalExportDeliveries?.length || p.longWavAssets.length!==(isInstrumental?5:6)) throw Error('restart lost song state');
       const archive = await app.createLongWavArchive();
       const restored = await app.restoreLongWavArchive(archive,{settings:false});
       if (!restored.ok) throw Error(restored.error);
@@ -395,10 +454,10 @@ async function run() {
         n=>n.toString(16).padStart(2,'0')).join('');
       if (hash!==report.master.hash) throw Error('restored master differs');
       return {archiveBytes:archive.size,hash,assets:copy.longWavAssets.length};
-    },{id,report,lyricNotes});
+    },{id,report,lyricNotes,isInstrumental});
     assert.deepEqual(pageErrors,[]);
     assert.deepEqual(external,[]);
-    console.log(JSON.stringify({title, bpm, key:'D', bars, sections, playbackTracks, report, recovery},null,2));
+    console.log(JSON.stringify({title, bpm, key:'D', bars, sections, steps, playbackTracks, report, recovery},null,2));
   } finally {
     await context?.close();
     await fs.rm(profile,{recursive:true,force:true});
