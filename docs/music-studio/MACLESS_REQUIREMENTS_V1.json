@@ -797,8 +797,15 @@
       "feature": 5,
       "category": "A",
       "requirement": "完成経路までの日本語オーケストレーション",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-complete-song-browser.js",
+          "acceptance": "Japanese assistant guides new vocal and instrumental projects through approved production, Master WAV delivery, browser restart and Archive restore",
+          "declaration": "Final audio rendered. Verifying delivery, restart and recovery.",
+          "run": "verification/music-guided-production-20261130.json"
+        }
+      ],
       "dependsOn": [
         "MS05-C01"
       ],
@@ -806,7 +813,7 @@
         "date": "2026-11-18 JST",
         "baselinePR": 550,
         "classification": "仕様判断待ち",
-        "note": "MS05-C01の操作承認方針は確定。会話理解・計画・機能呼出し・日本語工程案内の実装と受入証拠が揃うまでopenを維持。",
+        "note": "器楽・Sinsy歌唱の両経路でアシスタントから新規曲、MIDI、編曲、Mix、Master、WAV出力に遷移。案内自体の保存操作0件、新規作成の拒否・取消で曲数が増えないこと、完全再起動とArchive復元後のMaster SHA-256一致を確認。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -3276,8 +3283,14 @@
       "feature": 23,
       "category": "A",
       "requirement": "旧依存識別不能時の原本保持",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-legacy-migration-browser.cjs",
+          "acceptance": "Opaque legacy dependency is blocked until its original bytes are retained, then survives an offline archive migration",
+          "run": "verification/music-legacy-migration-20261130.json"
+        }
+      ],
       "dependsOn": [
         "MS23-C01"
       ],
@@ -3285,7 +3298,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "仕様判断待ち",
-        "note": "C依存の全受入は未決定。モデル非依存の共通保存・中断経路は改善可能。",
+        "note": "識別不能な依存を持つ旧作品は完全Archiveを拒否し、元の記録を保持する。手動指定で原本を保持後、オフラインで別プロフィールに復元し、原本バイトと不透明なデコーダ設定を照合した。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -3297,8 +3310,14 @@
       "feature": 23,
       "category": "A",
       "requirement": "更新前復元と移行のソフトウェア受入",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-legacy-migration-browser.cjs",
+          "acceptance": "Pre-update legacy archive restores settings, MIDI, WAV and history after a real IndexedDB transaction rollback and retry",
+          "run": "verification/music-legacy-migration-20261130.json"
+        }
+      ],
       "dependsOn": [
         "MS23-C01"
       ],
@@ -3306,7 +3325,7 @@
         "date": "2026-10-31 JST",
         "baselinePR": 550,
         "classification": "仕様判断待ち",
-        "note": "C依存の全受入は未決定。モデル非依存の共通保存・中断経路は改善可能。",
+        "note": "旧manifestのArchiveを別Chromiumプロフィールで復元。IndexedDBの書き込み途中にabortし、曲・設定・バイナリがロールバックすることを確認。再試行と完全再起動でBPM・Key・MIDI・WAV・履歴を確認。iCloudとSSD実機検証はMS23-A04に残る。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
@@ -4512,6 +4531,13 @@
     {
       "date": "2026-11-29 JST",
       "reason": "101/135 verified。MS03-A03はPCM WAVの単旋律と混合音、制作調が既知の完成曲から長調・自然短調候補を表示。単音のみの判定保留、完成曲の曖昧表示、IndexedDB原本の保持を実Chromiumで確認。MS03-C01の品質全体と拍子・セクションはopen。"
+    },
+    {
+      "date": "2026-11-30 JST",
+      "baselinePR": 709,
+      "totalA": 135,
+      "denominatorChanged": false,
+      "reason": "MS05-A04の歌唱・器楽WAV制作案内とMS23-A02・MS23-A03の旧依存原本保持・移行を実Chromiumで受入。105/135 verified。"
     }
   ]
 }

@@ -10,6 +10,7 @@ on:
       - 'tests/music-indexeddb-browser-persistence.test.cjs'
       - 'scripts/music-indexeddb-browser-persistence.cjs'
       - 'scripts/music-save-receipt-browser.cjs'
+      - 'scripts/music-legacy-migration-browser.cjs'
       - 'scripts/music-delete-crash-browser.cjs'
       - 'scripts/music-midi-import-atomic-browser.cjs'
       - 'tests/music-studio-final-export.test.js'
@@ -49,6 +50,10 @@ jobs:
         env:
           NODE_PATH: /tmp/nova-browser-test/node_modules
         run: node --test scripts/music-delete-crash-browser.cjs
+      - name: Verify opaque originals and legacy archive migration
+        env:
+          NODE_PATH: /tmp/nova-browser-test/node_modules
+        run: node scripts/music-legacy-migration-browser.cjs
       - name: Verify export-only production history and recovery contracts
         run: |
           node --test --test-name-pattern='export-only delivery' tests/music-studio-final-export.test.js
