@@ -41,12 +41,18 @@
       root.MusicStudioAIAssistantPanel.setTab(id,action);
       return true;
     }
-    if(!['midi','lyrics','vocal','mix','master','export'].includes(action))return false;
+    if(!['midi','lyrics','sing','vocal','mix','master','export'].includes(action))return false;
     if(session.dirty||record.pending||core().projectSectionsPending?.(session)){
       record.message='編集内容を保存してから、次の工程を開いてください。';
       refresh(id);
       return false;
     }
+    if(action==='sing'&&!p.syllableAssignments?.length){
+      record.message='先に対象トラックの歌詞を音符に割り付けて保存してください。';
+      refresh(id);
+      return false;
+    }
+    if(action==='sing')action='lyrics';
     if(action==='lyrics'&&record.guideRequested?.scope){
       const target=guideTarget(p,session,record);
       if(!target){
@@ -73,19 +79,20 @@
       ['midi','メロディーを作る',hasNotes?'現在の音符を試聴し、必要な範囲を編集します。':'音符を入力するか、A/B/C候補から旋律を選びます。'],
       ['candidates','コードと編曲を考える',hasArrangement?'構成を使って伴奏候補を試聴します。':'曲をセクションに分け、コードと伴奏を検討します。'],
       ['lyrics','日本語歌詞を割り付ける',hasLyrics?'保存済みの割付を試聴し、読みとタイミングを確認します。':'歌詞の読みを音符に割り付けます。歌のない曲は次の工程に進めます。'],
-      ['vocal','歌唱を録音・編集する',hasVocal?'録音済みテイクを比較し、採用テイクを選びます。':'実歌唱を生成する場合は歌詞割付に戻り、Sinsyを選びます。録音・取り込みもできます。'],
+      ['sing','Sinsyで歌唱を生成する','保存済みの歌詞割付から、トラックと小節範囲を確認して新しい歌声テイクを保存します。'],
+      ['vocal','歌唱を録音・編集する',hasVocal?'保存済みテイクを比較し、採用するテイクと編集内容を確認します。':'対象の曲に歌を録音するか、録音ファイルを取り込みます。'],
       ['mix','音量と音のバランスを整える',hasMixSources?'Mixを再生し、各素材の音量と定位を確認します。':'必要なMIDI・音声素材をMixへ追加します。'],
       ['master','曲全体を仕上げる','Masteringで曲全体の音量とピークを整え、候補を試聴します。'],
       ['export','完成WAVを書き出す',hasExport?'保存済み書き出しがある曲です。必要なら新しい候補を作ります。':'Exportで完成候補を試聴し、書き出し先と形式を確認します。']
     ];
-    const nextIndex=!hasNotes?1:!hasArrangement?2:!instrumental&&!hasLyrics?3:!instrumental&&!hasVocal?4:!hasMixSources?5:hasMaster?7:6;
+    const nextIndex=!hasNotes?1:!hasArrangement?2:!instrumental&&!hasLyrics?3:!instrumental&&!hasVocal?4:!hasMixSources?6:hasMaster?8:7;
     const next=record.guideRequested
       ? '<p role="status">'+esc(record.guideRequested.scope&&!target?'対象範囲を確認できません。編集対象を選び直してください。':hasExport?'書き出し履歴を確認できます。':steps[nextIndex][2])+'</p>'
       : '';
     const scope=target
       ? `<p data-ai-guide-target>${esc(project.songTitle||project.projectName)} / ${esc(target.track.name||target.track.id)}（${esc(target.track.id)}） / ${target.range.startMeasure}–${target.range.endMeasure}小節</p>`
-      : '';
-    const buttons=steps.filter(([action])=>!instrumental||!['lyrics','vocal'].includes(action)).map(([action,label,description])=>{
+      : `<p data-ai-guide-project>対象の曲 ${esc(project.songTitle||project.projectName)}</p>`;
+    const buttons=steps.filter(([action])=>!instrumental||!['lyrics','sing','vocal'].includes(action)).map(([action,label,description])=>{
       const command=`MusicStudioAIAssistantPanel.openGuideStep(${JSON.stringify(project.projectId)},'${action}')`;
       return `<li><button type="button" class="music-secondary" onclick="${esc(command)}">${esc(label)}</button> ${esc(description)}</li>`;
     }).join('');
