@@ -260,12 +260,29 @@ jobs:
           stat -f '%z' "$RUNNER_TEMP/$APP_ZIP" > "$RUNNER_TEMP/package-archive-bytes.txt"
           cp verification/music-intel-test-install-20261029.md "$RUNNER_TEMP/READ-ME-FIRST.md"
       - name: Preserve actual ordinary Intel test app
+        id: upload-intel-app
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: music-studio-intel-test-app-${{ github.event.pull_request.head.sha || github.sha }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          path: |
+            ${{ runner.temp }}/Music-Studio-Intel-Test-*.zip
+            ${{ runner.temp }}/package-archive-sha256.txt
+            ${{ runner.temp }}/package-archive-bytes.txt
+            ${{ runner.temp }}/test-app-candidate.json
+            ${{ runner.temp }}/READ-ME-FIRST.md
+      - name: Retry ordinary Intel test app upload
+        if: steps.upload-intel-app.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-studio-intel-test-app-${{ github.event.pull_request.head.sha || github.sha }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
           path: |
             ${{ runner.temp }}/Music-Studio-Intel-Test-*.zip
             ${{ runner.temp }}/package-archive-sha256.txt

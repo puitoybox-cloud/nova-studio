@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.255';
+  const ASSET_VERSION='1.4.256';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -1379,7 +1379,7 @@
     return`<main class="music-studio-shell music-project-page music-lyrics-focused">${flowNavigation('プロジェクト詳細',`MusicStudio.openProject('${escapeHtml(id)}')`,'共通MIDIエディター',`MusicStudio.openMidiEditor('${escapeHtml(id)}')`)}<section class="music-project-panel"><h1>Lyrics / Notes（歌詞・音符割付）</h1><details class="music-lyrics-help"><summary>Guide（歌詞・読みの入力方法）</summary><p>漢字の歌詞とは別に、実際に歌わせる読みをかなで入力します。読みを空白で区切り、音符1つに1つ割り当てます。きゃ・きょうなど複数文字も1音符に入力できます。長く伸ばす次の音符は ~ を入力します。和音のある範囲は採用できません。</p></details><form id="musicLyricsForm" oninput="MusicStudio.changeLyricsAssignment()" onsubmit="MusicStudio.previewLyricsAssignment(event,'${escapeHtml(id)}')"><div class="music-form-grid"><label>Track（トラック）<select name="trackId" required><option value="">明示選択してください</option>${(project.midiData?.tracks||[]).filter(t=>t.part!=='drums'&&t.roleAssignment!=='drums'&&t.trackType!=='midi-drums'&&t.isDrum!==true).map(t=>`<option value="${escapeHtml(t.id)}"${t.id===input.trackId?' selected':''}>${escapeHtml(t.name||t.id)} / ${t.notes?.length||0}音</option>`).join('')}</select></label><label>First note（開始音符番号）<input name="fromNote" type="number" min="1" step="1" required value="${input.fromNote}"></label><label>Last note（終了音符番号）<input name="toNote" type="number" min="1" step="1" required value="${input.toNote}"></label><label class="music-span-2">Lyrics（歌詞）<textarea name="text" maxlength="10000" required>${escapeHtml(input.text)}</textarea></label><label class="music-span-2">Reading（読み・空白区切り）<textarea name="reading" maxlength="10000" required placeholder="き み と ~">${escapeHtml(input.reading)}</textarea></label></div><button type="button" class="music-secondary" onclick="MusicStudio.splitLyricsReading()">Split kana（かなの読みを分ける）</button>
       <button type="button" class="music-secondary" onclick="MusicStudio.extendLyricsReading()">末尾の読みを残りの音符へ伸ばす</button>
       ${(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<div class="music-lyrics-model"><label>AI歌詞の指示<input name="lyricsInstruction" maxlength="1000" value="${escapeHtml(lyricsEditor.modelInstruction||'')}" oninput="event.stopPropagation()" ${lyricsEditor.modelDraft?'disabled':''}></label><button type="button" class="music-secondary" ${lyricsEditor.busy||lyricsEditor.modelDraft?'disabled':''} onclick="${escapeHtml(`MusicStudio.previewModelLyrics(${JSON.stringify(id)})`)}">端末内AIで歌詞候補を作成</button>${lyricsEditor.modelDraft?`<button type="button" onclick="${escapeHtml(`MusicStudio.cancelModelLyrics(${JSON.stringify(id)})`)}">AI歌詞候補を取消</button>`:''}<p>修正する場合は選択範囲の参考歌詞を入力してください。音符の音程と長さを保持します。</p></div>`:''}
-      <p data-lyrics-fit aria-live="polite">${escapeHtml(lyricsFitSummary(input))}</p><details class="music-lyrics-help"><summary>Notes（割付の確認方法）</summary><p>音符番号は開始位置順です。採用前に音符IDと位置を確認できます。AI候補の読みは採用前に確認してください。</p></details><button class="music-primary" type="submit"${lyricsEditor.busy?' disabled':''}>Preview（割付を確認）</button><button class="music-secondary" type="button" onclick="MusicStudio.cancelLyricsAssignment()"${lyricsEditor.busy?' disabled':''}>Cancel（取消）</button></form><p role="status">${escapeHtml(lyricsEditor.message)}</p>${preview?`<h2>Preview（採用前）</h2>${table(preview.assignments,true)}${preview.conflicts?.length?`<h3>置き換える保存済みの読み</h3><ul>${preview.conflicts.map(row=>`<li>${escapeHtml(row.text)} · ${row.previous.length}音を置き換えます</li>`).join('')}</ul>`:''}<p>${valid?'MIDIの音程・長さは保持し、この割付を保存します。':'曲が変更されています。もう一度Previewしてください。'}</p><button class="music-primary" onclick="MusicStudio.saveLyricsAssignment('${escapeHtml(id)}')"${valid&&!lyricsEditor.busy?'':' disabled'}>Apply / Save（採用・保存）</button>`:''}<h2>Saved assignments（保存済み割付・歌声生成）</h2>${saved.map(r=>`<details data-score-return-key="${escapeHtml(JSON.stringify([id,r.id]))}"><summary>${escapeHtml(r.text)} / ${escapeHtml(r.trackId)}${r.stale?' / 要再確認：音符が変更されています':''}</summary>${table(r.assignments||[])}<button type="button" class="music-secondary" onclick="${escapeHtml(`MusicStudio.editSavedLyrics(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Edit / Regenerate（読み・音符を再編集）</button><button class="music-secondary" ${r.stale?'disabled ':''}onclick="${escapeHtml(`MusicStudio.exportLyricsScore(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Export score（歌声用MusicXML）</button><p>保存済みの割付だけを出力。音高・長さ・休符・拍子・BPMを保持します。調号と音の強さは書出し対象外です。端末内Sinsy生成は専用ホストで利用できます。対応ソフト・音声素材の利用条件をご確認ください。</p>${scoreVocalReturnView(id,r)}${scoreVocalLinkedView(project,r)}</details>`).join('')||'<p>保存済みの割付はありません。</p>'}${lyricsReconciliationView(project)}</section></main>`;
+      <p data-lyrics-fit aria-live="polite">${escapeHtml(lyricsFitSummary(input))}</p><details class="music-lyrics-help"><summary>Notes（割付の確認方法）</summary><p>音符番号は開始位置順です。採用前に音符IDと位置を確認できます。AI候補の読みは採用前に確認してください。</p></details><button class="music-primary" type="submit"${lyricsEditor.busy?' disabled':''}>Preview（割付を確認）</button><button class="music-secondary" type="button" onclick="MusicStudio.cancelLyricsAssignment()"${lyricsEditor.busy?' disabled':''}>Cancel（取消）</button></form><p role="status">${escapeHtml(lyricsEditor.message)}</p>${preview?`<h2>Preview（採用前）</h2>${table(preview.assignments,true)}${preview.conflicts?.length?`<h3>置き換える保存済みの読み</h3><ul>${preview.conflicts.map(row=>`<li>${escapeHtml(row.text)} · ${row.previous.length}音を置き換えます ${table(row.previous)}</li>`).join('')}</ul>`:''}<p>${valid?'MIDIの音程・長さは保持し、この割付を保存します。':'曲が変更されています。もう一度Previewしてください。'}</p><button class="music-primary" onclick="MusicStudio.saveLyricsAssignment('${escapeHtml(id)}')"${valid&&!lyricsEditor.busy?'':' disabled'}>Apply / Save（採用・保存）</button>`:''}<h2>Saved assignments（保存済み割付・歌声生成）</h2>${saved.map(r=>`<details data-score-return-key="${escapeHtml(JSON.stringify([id,r.id]))}"><summary>${escapeHtml(r.text)} / ${escapeHtml(r.trackId)}${r.stale?' / 要再確認：音符が変更されています':''}</summary>${table(r.assignments||[])}<button type="button" class="music-secondary" onclick="${escapeHtml(`MusicStudio.editSavedLyrics(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Edit / Regenerate（読み・音符を再編集）</button><button class="music-secondary" ${r.stale?'disabled ':''}onclick="${escapeHtml(`MusicStudio.exportLyricsScore(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Export score（歌声用MusicXML）</button><p>保存済みの割付だけを出力。音高・長さ・休符・拍子・BPMを保持します。調号と音の強さは書出し対象外です。端末内Sinsy生成は専用ホストで利用できます。対応ソフト・音声素材の利用条件をご確認ください。</p>${scoreVocalReturnView(id,r)}${scoreVocalLinkedView(project,r)}</details>`).join('')||'<p>保存済みの割付はありません。</p>'}${lyricsReconciliationView(project)}</section></main>`;
   }
   function editSavedLyrics(id,recordId){
     try{
@@ -1432,11 +1432,9 @@
     const job=lyricsEditor.modelDraft;
     job.controller.abort();
     lyricsEditor.modelDraft=null;
-    if(job.ready){
-      lyricsEditor.input=job.input;
-      lyricsEditor.preview=null;
-      lyricsEditor.pending=job.pending;
-    }
+    lyricsEditor.input=job.input;
+    lyricsEditor.preview=job.previousPreview;
+    lyricsEditor.pending=job.pending;
     lyricsEditor.message='AI歌詞候補を取り消しました。';
     requestPaint();
   }
@@ -1452,7 +1450,7 @@
       // The existing preview validates the selected track and monophonic range before sending input.
       const range=lyricsAssignmentPreview(project,{...input,text:'あ',reading:Array(slots).fill('あ').join(' ')});
       adoptLyricsAssignment(project,range);
-      const job={controller:new AbortController(),input,pending:lyricsEditor.pending,target:repository,generation:repositoryGeneration};
+      const job={controller:new AbortController(),input,previousPreview:lyricsEditor.preview,pending:lyricsEditor.pending,target:repository,generation:repositoryGeneration};
       lyricsEditor.modelDraft=job;
       lyricsEditor.input=input;
       lyricsEditor.preview=null;
@@ -1468,14 +1466,19 @@
             ||result.draft.tokens.some(token=>typeof token!=='string'||!/^(?:[ぁ-ゖー]{1,8}|~)$/u.test(token)))
           throw Error('AIモデルから有効な歌詞と読みが返りませんでした。');
         const candidate={...input,text:result.draft.text,reading:result.draft.tokens.join(' ')};
-        lyricsEditor.preview=lyricsAssignmentPreview(project,candidate);
+        const preview=lyricsAssignmentPreview(project,candidate);
+        adoptLyricsAssignment(project,preview);
+        lyricsEditor.preview=preview;
         lyricsEditor.input=candidate;
         lyricsEditor.pending=true;
         job.ready=true;
         lyricsEditor.message='AI歌詞候補を作成しました。歌詞と読みを確認し、採用・保存してください。';
         return true;
       }finally{
-        if(lyricsEditor.modelDraft===job&&!job.ready)lyricsEditor.modelDraft=null;
+        if(lyricsEditor.modelDraft===job&&!job.ready){
+          lyricsEditor.modelDraft=null;
+          lyricsEditor.preview=job.previousPreview;
+        }
       }
     }catch(error){
       if(error.name!=='AbortError'&&lyricsEditor.projectId===id&&currentRoute().endsWith('/lyrics-notes/'+encodeURIComponent(id)))lyricsEditor.message='AI歌詞候補を作成できません：'+error.message;

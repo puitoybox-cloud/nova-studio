@@ -59,18 +59,25 @@ async function main(){
     await page.selectOption('[name=trackId]','lead');
     await page.fill('[name=toNote]','2');
     await page.fill('[name=text]','白い');
+    await page.fill('[name=reading]','し ろ');
+    const apply=page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true});
+    await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();
+    await apply.waitFor();
     await page.fill('[name=lyricsInstruction]','旅立ちの情景にする');
     await request(page);
     await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).waitFor();
     assert.deepEqual(await stored(page),before);
     await page.getByRole('button',{name:'AI歌詞候補を取消',exact:true}).click();
     assert.equal(await page.locator('[name=text]').inputValue(),'白い');
+    await apply.waitFor();
+    assert.equal(await page.locator('[name=reading]').inputValue(),'し ろ');
     assert.deepEqual(await stored(page),before);
     await request(page);
     await page.getByRole('status').filter({hasText:'AI歌詞候補を作成できません'}).waitFor();
     assert.deepEqual(await stored(page),before);
+    await apply.waitFor();
     await request(page);
-    await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).click();
+    await apply.click();
     await page.getByRole('status').filter({hasText:'歌詞の音符割付を保存しました'}).waitFor();
     const after=await stored(page);
     assert.deepEqual(after.midiData,before.midiData);
@@ -82,7 +89,7 @@ async function main(){
     await page.locator('#musicLyricsForm').waitFor();
     assert.deepEqual(await stored(page),after);
     assert.equal(calls,3);
-    console.log(JSON.stringify({fixtureModel:true,requests:calls,invalidTokensRejected:true,cancelUnchanged:true,midiUnchanged:true,outsideNotesAndReadingsUnchanged:true,fullRestart:true}));
+    console.log(JSON.stringify({fixtureModel:true,requests:calls,invalidTokensRejected:true,cancelUnchanged:true,previousPreviewRestored:true,midiUnchanged:true,outsideNotesAndReadingsUnchanged:true,fullRestart:true}));
   }finally{
     await browser?.close();
     rmSync(profile,{recursive:true,force:true});
