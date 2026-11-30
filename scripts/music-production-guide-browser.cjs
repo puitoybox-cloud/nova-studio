@@ -119,6 +119,9 @@ async function main(){
     await page.getByRole('button',{name:'日本語歌詞を割り付ける',exact:true}).click();
     await page.locator('#musicLyricsForm').waitFor();
     assert.match(new URL(page.url()).hash,/lyrics-notes\/fern$/);
+    assert.equal(await page.locator('[name=trackId]').inputValue(),'alt');
+    assert.equal(await page.locator('[name=fromNote]').inputValue(),'2');
+    assert.equal(await page.locator('[name=toNote]').inputValue(),'2');
     assert.deepEqual(await page.evaluate(()=>MusicStudio.indexedDbRepository().list()),original.projects);
     const runtime=['music-studio.html','music-studio.js','music-studio-ai-assistant-panel.js','music-studio-ai-workflow.js'];
     const report={date:'2026-11-30 JST',passed:cases.length,failed:0,acceptedCases:[accepted],

@@ -56,7 +56,8 @@
       "62fca4798e09f3141b620f78762e8ca8244c3b09",
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
       "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
-      "0071ed518e5706dd20f2016938bb6726aa5f7a6b"
+      "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -81,7 +82,8 @@
       "ea8913f37a0af3196b83916bffe4f9740b2c7490",
       "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
       "62fca4798e09f3141b620f78762e8ca8244c3b09",
-      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
@@ -99,7 +101,8 @@
       "f85d950d3e719431d116216fc198a09681a6989b",
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
       "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
-      "0071ed518e5706dd20f2016938bb6726aa5f7a6b"
+      "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -200,7 +203,8 @@
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f"
     ],
     "tests/music-studio-lyrics-note-assignment.test.js": [
-      "891637a2483af76f55b9c0680e7f1ef4be3e7e7f"
+      "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ],
     "tests/music-studio-performance-quality.test.js": "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
     "music-studio-editor.js": [
@@ -213,6 +217,9 @@
     "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
     "tools/music-local-generation/compose.py": [
       "4ddab95739ae967a8741bf86594fff91755562db"
+    ],
+    "scripts/music-production-guide-browser.cjs": [
+      "b2623e5d0dee470d3051d6002e47e83e5e6ab53c"
     ]
   },
   "requirements": [

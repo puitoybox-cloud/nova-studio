@@ -162,3 +162,28 @@ instrumentation and harmony, while SkyTNT generates the melody.
 Model weights and the planner runtime are separate installation components.
 Use a dedicated loopback port, and review the proposal before generating or
 saving a project.
+
+### Japanese lyrics draft for a selected note range
+
+The same loopback text server can draft lyrics in **Lyrics / Notes**. Choose
+a pitched monophonic track and a range of 1–64 notes, enter an instruction,
+and optionally enter reference lyrics for that range. The host sends the
+instruction, reference text, and note count to the local planner. It derives
+readings from the returned kana, rejects text that cannot fit the selected
+notes, and uses ties to fill remaining slots. Review the result before
+choosing Apply / Save. The original MIDI and unselected note assignments
+remain available. Saved assignments can be sung through the existing Sinsy
+entry. Automatic lexical accent assessment and musical quality acceptance
+remain open.
+
+The Linux pilot used Qwen's official [Qwen2.5-1.5B-Instruct-GGUF
+Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/a615a81362316d7b9f5a7a9c4313adfdf9b54588)
+(Apache-2.0), SHA-256
+`6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`, with
+llama.cpp b6000. The UTF-8 Japanese configuration and table used for Sinsy
+came from the pinned Sinsy 0.92 source archive in `source-lock.json`.
+Their SHA-256 digests are
+`a5be1b7acc4627da55ac7226e6e36b6b0c0c6407a38af3c43ea63aaf9d943e18` and
+`165840dee502c0b95920584d37da7e4b3f504c80e969b7281e37958464bc8cf2`, respectively.
+Keep the Sinsy package notice and the separate HTS voice attribution with
+redistributed assets. Full native release dependency closure remains open.

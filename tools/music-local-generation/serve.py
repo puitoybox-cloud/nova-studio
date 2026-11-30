@@ -173,6 +173,53 @@ def plan_japanese_song(port, data):
             connection.close()
 
 
+def draft_japanese_lyrics(port, data):
+    instruction, source, slots = (data.get(key) for key in ('instruction', 'source', 'slots'))
+    if (not isinstance(instruction, str) or not 1 <= len(instruction.strip()) <= 1000
+            or not isinstance(source, str) or len(source) > 2000
+            or type(slots) is not int or not 1 <= slots <= 64):
+        raise ValueError('invalid-lyrics-draft-input')
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
+              'properties': {'text': {'type': 'string', 'minLength': 1, 'maxLength': 12 + slots * 6}}}
+    body = {
+        'messages': [
+            {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
+            {'role': 'user', 'content': json.dumps({'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}, ensure_ascii=False)},
+        ],
+        'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
+        'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
+    }
+    for attempt in range(2):
+        connection = HTTPConnection('127.0.0.1', port, timeout=45)
+        try:
+            connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            raw = response.read(65537)
+            if response.status != 200 or len(raw) > 65536:
+                raise ValueError('lyrics-model-response')
+            try:
+                reply = json.loads(raw)
+                draft = json.loads(reply['choices'][0]['message']['content'])
+                if set(draft) != {'text'} or not isinstance(draft['text'], str) or len(draft['text']) > 2000:
+                    raise ValueError('incorrect lyrics')
+                text = draft['text'].strip()
+                spelling = re.sub(r'[、。！？\s]', '', unicodedata.normalize('NFC', text))
+                if not re.fullmatch(r'[ぁ-ゖー]+', spelling) or spelling[0] in 'ぁぃぅぇぉゃゅょゎー':
+                    raise ValueError('kana required')
+                tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)
+                if any(token[0] in 'ぁぃぅぇぉゃゅょゎ' for token in tokens) or not 1 <= len(tokens) <= slots:
+                    raise ValueError('incorrect mora count')
+                tokens.extend(['~'] * (slots - len(tokens)))
+                return {'draft': {'text': text, 'tokens': tokens},
+                        'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
+            except (KeyError, IndexError, TypeError, ValueError):
+                if attempt:
+                    raise ValueError('lyrics-model-output-invalid') from None
+                body['messages'].append({'role': 'user', 'content': f'{slots}モーラ以下の短い歌詞を、ひらがなだけで返してください。'})
+        finally:
+            connection.close()
+
+
 def sinsy_preroll_seconds(tree):
     """Sinsy 0.92 adds one measure before a first note that is not a rest."""
     tempo, numerator, denominator = 100., 4, 4
@@ -322,18 +369,19 @@ def handler(options, port, token):
             if self.allowed() and remote and self.path == '/__nova_generation/pair': return self.pair()
             if not self.authenticated() or not self.allowed() or self.headers.get('Origin') != origin or not secrets.compare_digest(self.headers.get('X-Nova-Generation', ''), token):
                 return self.send_error(403)
-            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
+            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
             try:
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1100000: return self.send_error(413)
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict): raise ValueError('generation-object-required')
-                if self.path == '/__nova_generation/plan':
+                if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
                     planner = getattr(options, 'planner_port', None)
                     if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
-                        return self.reply(200, plan_japanese_song(planner, data))
+                        operation = draft_japanese_lyrics if self.path.endswith('/lyrics') else plan_japanese_song
+                        return self.reply(200, operation(planner, data))
                     finally:
                         LOCK.release()
                 singing = self.path.endswith(('/sing', '/cancel-sing'))

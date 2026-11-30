@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from serve import explicit_song_settings, plan_japanese_song
+from serve import draft_japanese_lyrics, explicit_song_settings, plan_japanese_song
 
 
 class PlannerTest(unittest.TestCase):
@@ -56,6 +56,25 @@ class PlannerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'planner-invalid-music-settings'):
             plan_japanese_song(8791, {'brief': '静かに', 'lyrics': ''})
         self.assertEqual(connection.call_count, 2)
+
+    @patch('serve.HTTPConnection')
+    def test_lyrics_draft_requires_one_kana_token_per_selected_note(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        for text in ('きゃっと', 'きゃっとが', '漢字', 'ゃっと'):
+            with self.subTest(text=text):
+                response.read.return_value = json.dumps({
+                    'model': 'local-fixture', 'choices': [{'message': {'content': json.dumps({'text': text})}}]
+                }).encode()
+                data = {'instruction': '猫の歌', 'source': '', 'slots': 3}
+                if text == 'きゃっと':
+                    self.assertEqual(draft_japanese_lyrics(8791, data)['draft'],
+                                     {'text': text, 'tokens': ['きゃ', 'っ', 'と']})
+                else:
+                    with self.assertRaisesRegex(ValueError, 'lyrics-model-output-invalid'):
+                        draft_japanese_lyrics(8791, data)
+                connection.return_value.close.assert_called()
+
 
 
 if __name__ == '__main__':
