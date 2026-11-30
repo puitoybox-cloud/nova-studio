@@ -212,7 +212,8 @@
       "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc"
     ],
     "tools/music-local-generation/serve.py": [
-      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
+      "2d864eddbfb7f203067065559cd831dbb6f24d69"
     ],
     "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
     "tools/music-local-generation/compose.py": [

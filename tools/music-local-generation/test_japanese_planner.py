@@ -1,8 +1,9 @@
 import json
+import re
 import unittest
 from unittest.mock import patch
 
-from serve import draft_japanese_lyrics, explicit_song_settings, plan_japanese_song
+from serve import draft_japanese_lyrics, explicit_song_settings, lyric_mora_pattern, plan_japanese_song
 
 
 class PlannerTest(unittest.TestCase):
@@ -56,6 +57,16 @@ class PlannerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'planner-invalid-music-settings'):
             plan_japanese_song(8791, {'brief': '静かに', 'lyrics': ''})
         self.assertEqual(connection.call_count, 2)
+
+    def test_grammar_enforces_selected_mora_count(self):
+        for slots, text, expected in [
+            (1, 'きゃ', True), (1, 'きゃっ', False), (3, 'きゃっと', True),
+            (3, 'きゃっとが', False), (3, 'こーひ', True), (2, 'ーこ', False),
+            (2, '漢字', False), (2, 'かゃ', False), (64, 'あ' * 64, True),
+            (64, 'あ' * 65, False),
+        ]:
+            with self.subTest(slots=slots, text=text):
+                self.assertEqual(bool(re.fullmatch(lyric_mora_pattern(slots), text)), expected)
 
     @patch('serve.HTTPConnection')
     def test_lyrics_draft_requires_one_kana_token_per_selected_note(self, connection):
