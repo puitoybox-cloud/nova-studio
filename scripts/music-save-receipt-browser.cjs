@@ -12,6 +12,13 @@ const {waitForDevToolsPort}=require('./music-chromium-devtools-port.cjs');
 async function saveEditorEntry(entry, project) {
  const app=MusicStudio;
  const id=project.projectId;
+ if(entry==='lyricsSave'){
+  const track=project.midiData.tracks.find(track=>track.part==='melody'&&track.notes.length);
+  if(!track)throw Error('Missing lead notes for lyrics save');
+  app.lyricsEditor.projectId=id;
+  app.lyricsEditor.preview=app.lyricsAssignmentPreview(project,{trackId:track.id,fromNote:1,toNote:1,text:'空',reading:'そら'});
+  return app.saveLyricsAssignment(id);
+ }
  if(entry==='midiEditorSave'){
   const editor=MusicStudioEditor;
   const session=editor.createSession(project);
@@ -47,7 +54,7 @@ async function saveEditorEntry(entry, project) {
  }
 }
 
-const editorEntries=['manualSave','timerAutosave','midiEditorSave','periodicAutosave'];
+const editorEntries=['manualSave','timerAutosave','midiEditorSave','periodicAutosave','lyricsSave'];
 
 test('real IndexedDB reconciles lost save notifications and preserves competing writes across SIGKILL',{timeout:240000},async()=>{
  const script=fs.readFileSync('music-studio.js');
@@ -399,9 +406,21 @@ test('real IndexedDB reconciles lost save notifications and preserves competing 
    assert.deepEqual(edits.slice(0,-1),priorEdits);
    assert.equal(edits.at(-1).sessionId,before.songVersions.sessions[0].id);
    assert.equal(edits.filter(event=>event.id===edits.at(-1).id).length,1);
-   assert.equal(edits.at(-1).source,entry==='midiEditorSave'?'midi-editor':'project-editor');
+   const source={midiEditorSave:'midi-editor',lyricsSave:'lyrics-editor'}[entry]||'project-editor';
+   assert.equal(edits.at(-1).source,source);
    if(entry==='midiEditorSave')assert.ok(saved.midiData.tracks.some(track=>track.notes.some(note=>note.pitch===72)));
-   else assert.equal(saved.productionNotes,'Retried '+entry);
+   else if(entry==='lyricsSave'){
+    assert.deepEqual(saved.midiData,before.midiData);
+    assert.equal(saved.syllableAssignments.length,before.syllableAssignments.length+1);
+    assert.equal(saved.syllableAssignments.at(-1).text,'空');
+    await stop('SIGKILL');
+    browser=await launch();
+    editorPage=await browser.newPage();
+    await editorPage.goto(origin);
+    await editorPage.addScriptTag({url:origin+'/music-studio.js'});
+    await editorPage.waitForFunction(()=>MusicStudio.state.loaded===true);
+    assert.deepEqual(await editorPage.evaluate(()=>MusicStudio.indexedDbRepository().list()),after);
+   }else assert.equal(saved.productionNotes,'Retried '+entry);
   }
   const journalId='recovery-receipt-pcm';
   const recording=await editorPage.evaluate(async({id,journalId})=>{
