@@ -14,7 +14,7 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.files = {'model_base.onnx': b'base', 'model_token.onnx': b'token', 'config.json': b'{}'}
+        self.files = {'model_base.onnx': b'base', 'model_token.onnx': b'token', 'config.json': json.dumps({'tokenizer': runtime.production_tokenizer().to_dict()}).encode()}
         for name, data in self.files.items(): (self.root / name).write_bytes(data)
         self.manifest = {'files': {name: {'sha256': hashlib.sha256(data).hexdigest()} for name, data in self.files.items()}}
         self.digest = Mock(side_effect=lambda p: hashlib.sha256(p.read_bytes()).hexdigest())
@@ -40,6 +40,22 @@ class RuntimeTests(unittest.TestCase):
         (candidate / 'model_token.onnx').write_bytes(b'wrong')
         with self.assertRaisesRegex(ValueError, 'identity mismatch'):
             runtime.load_runtime(candidate, self.manifest, self.digest, self.rt)
+        cached, reused = self.load()
+        self.assertTrue(reused)
+        self.assertIs(cached, original)
+        self.assertEqual(self.rt.InferenceSession.call_count, 2)
+
+    def test_verified_but_incompatible_tokenizer_preserves_active_pair(self):
+        original, _ = self.load()
+        candidate = self.root / 'candidate'
+        candidate.mkdir()
+        files = {**self.files, 'config.json': b'{"tokenizer": {}}'}
+        for name, data in files.items():
+            (candidate / name).write_bytes(data)
+        manifest = {'files': {name: {'sha256': hashlib.sha256(data).hexdigest()}
+                              for name, data in files.items()}}
+        with self.assertRaisesRegex(ValueError, 'tokenizer configuration mismatch'):
+            runtime.load_runtime(candidate, manifest, self.digest, self.rt)
         cached, reused = self.load()
         self.assertTrue(reused)
         self.assertIs(cached, original)
