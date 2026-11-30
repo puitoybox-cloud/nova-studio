@@ -73,10 +73,16 @@ async function main(){
     await page.evaluate(async()=>{
       const app=MusicStudio,repo=app.indexedDbRepository(),p=await repo.get('search-fixture');
       p.materialLibrary=p.materialLibrary.filter(item=>item.name!=='素材01');
+      p.materialLibrary.find(item=>item.name==='素材02').description='変更後の説明。雨音を聴く夜。';
       await repo.put(p);await app.refresh();
+      const added=await app.materialCapture(p.projectId,{name:'素材09',description:'追加した雨の場面'});
+      if(!added.ok)throw Error(added.error);
     });
     await mount(page,'search-fixture');
-    assert.equal((await search(page,fixtures.cases[0][0])).some(row=>row.startsWith('素材01 ')),false);
+    const updated=await search(page,fixtures.cases[0][0]);
+    assert.equal(updated.some(row=>row.startsWith('素材01 ')),false);
+    assert.ok(updated.some(row=>row.includes('変更後の説明')));
+    assert.ok(updated.some(row=>row.includes('追加した雨の場面')));
     await context.close();context=null;
     page=await open('restored');
     const copy=await page.evaluate(async bytes=>{
@@ -87,7 +93,7 @@ async function main(){
     await mount(page,copy);
     assert.match((await search(page,fixtures.cases[0][0]))[0],/^素材01 /);
     console.log(JSON.stringify({ranks,top1:ranks.filter(rank=>rank===1).length,
-      top3:ranks.filter(rank=>rank>0&&rank<=3).length,restarted:true,deleted:true,archiveRestored:true}));
+      top3:ranks.filter(rank=>rank>0&&rank<=3).length,restarted:true,added:true,updated:true,deleted:true,archiveRestored:true}));
   }finally{
     await context?.close();
     await rm(dir,{recursive:true,force:true});

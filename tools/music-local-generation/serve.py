@@ -194,12 +194,19 @@ def draft_japanese_lyrics(port, data):
             or not isinstance(source, str) or len(source) > 2000
             or type(slots) is not int or not 1 <= slots <= 64):
         raise ValueError('invalid-lyrics-draft-input')
+    required = data.get('requiredReading', '')
+    if (not isinstance(required, str) or len(required) > 64
+            or required and not re.fullmatch(lyric_mora_pattern(slots), required)):
+        raise ValueError('invalid-required-lyric-reading')
+    prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
+    if required:
+        prompt['必ずそのまま含める読み'] = required
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
               'properties': {'text': {'type': 'string', 'pattern': lyric_mora_pattern(slots)}}}
     body = {
         'messages': [
             {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
-            {'role': 'user', 'content': json.dumps({'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}, ensure_ascii=False)},
+            {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)},
         ],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
         'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
@@ -231,6 +238,8 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
+                if required and required not in spelling:
+                    raise ValueError('required-reading-missing')
                 tokens.extend(['~'] * (slots - len(tokens)))
                 return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
                         'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
@@ -240,6 +249,7 @@ def draft_japanese_lyrics(port, data):
                 if attempt:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
+                    'required-reading-missing': f'指定された読み「{required}」を一字も変えずにtextへ入れてください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
                     'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',

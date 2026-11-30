@@ -49,7 +49,7 @@ async function main(){
       }
       if(url!==origin+'/__nova_generation/lyrics')return route.continue();
       assert.equal(route.request().headers()['x-nova-generation'],'fixture-token');
-      assert.deepEqual(route.request().postDataJSON(),{instruction:'旅立ちの情景にする',source:'白い',slots:2});
+      assert.deepEqual(route.request().postDataJSON(),{instruction:'旅立ちの情景にする',source:'白い',slots:2,requiredReading:'そら'});
       calls++;
       const invalid=calls===2;
       return route.fulfill({json:{draft:{text:'空',tokens:invalid?['そ']:['そ','ら']},model:'test-fixture',provider:'loopback'}});
@@ -82,7 +82,9 @@ async function main(){
     await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();
     await apply.waitFor();
     await page.fill('[name=lyricsInstruction]','旅立ちの情景にする');
+    await page.fill('[name=requiredReading]','そら');
     await request(page);
+    await page.getByRole('status').filter({hasText:/AI歌詞候補を(?:作成しました|作成できません)/}).waitFor();
     await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).waitFor();
     assert.deepEqual(await stored(page),before);
     if(singerPort){
@@ -95,6 +97,10 @@ async function main(){
       assert.notDeepEqual(sung[0].wav,sung[1].wav);
       assert.deepEqual(await stored(page),before);
     }
+    await page.evaluate(id=>MusicStudio.editLyricsNoteToken(id,0,'か'),projectId);
+    await apply.click();
+    await page.getByRole('status').filter({hasText:'指定した必須の読みが変更されています'}).waitFor();
+    assert.deepEqual(await stored(page),before);
     await page.getByRole('button',{name:'AI歌詞候補を取消',exact:true}).click();
     assert.equal(await page.locator('audio[aria-label="変更後の歌声"]').count(),0);
     assert.equal(await page.locator('[name=text]').inputValue(),'白い');
@@ -102,10 +108,12 @@ async function main(){
     assert.equal(await page.locator('[name=reading]').inputValue(),'し ろ');
     assert.deepEqual(await stored(page),before);
     await request(page);
+    await page.getByRole('status').filter({hasText:/AI歌詞候補を(?:作成しました|作成できません)/}).waitFor();
     await page.getByRole('status').filter({hasText:'AI歌詞候補を作成できません'}).waitFor();
     assert.deepEqual(await stored(page),before);
     await apply.waitFor();
     await request(page);
+    await page.getByRole('status').filter({hasText:/AI歌詞候補を(?:作成しました|作成できません)/}).waitFor();
     await apply.click();
     await page.getByRole('status').filter({hasText:'歌詞の音符割付を保存しました'}).waitFor();
     const after=await stored(page);

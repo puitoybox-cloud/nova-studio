@@ -208,7 +208,7 @@ MIDIトラック名を埋め込みで比較します。候補128件までを検�
 E5のモデルカードはMIT、比較した
 [MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/onnx)
 のモデルカードはApache-2.0です。推論依存物のライセンスは
-[ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)、
+ONNX Runtime 1.23.2のwheelに同梱された `onnxruntime/LICENSE` と `ThirdPartyNotices.txt`、
 [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE)、
 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)を参照してください。
 機能評価はLinuxのCPUで実施しました。Intel向けの追加依存物の同梱と配布物のライセンス確認は未完了です。
