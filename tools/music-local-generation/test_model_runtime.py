@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import model_runtime as runtime
 
 
@@ -14,7 +14,12 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.files = {'model_base.onnx': b'base', 'model_token.onnx': b'token', 'config.json': json.dumps({'tokenizer': runtime.production_tokenizer().to_dict()}).encode()}
+        tokenizer_config = {'version': 'v2'}
+        stub = patch.object(runtime, 'production_tokenizer', return_value=SimpleNamespace(to_dict=lambda: tokenizer_config))
+        self.addCleanup(stub.stop)
+        stub.start()
+        self.files = {'model_base.onnx': b'base', 'model_token.onnx': b'token',
+                      'config.json': json.dumps({'tokenizer': tokenizer_config}).encode()}
         for name, data in self.files.items(): (self.root / name).write_bytes(data)
         self.manifest = {'files': {name: {'sha256': hashlib.sha256(data).hexdigest()} for name, data in self.files.items()}}
         self.digest = Mock(side_effect=lambda p: hashlib.sha256(p.read_bytes()).hexdigest())
