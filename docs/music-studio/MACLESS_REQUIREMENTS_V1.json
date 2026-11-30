@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "date": "2026-11-29 JST",
+  "date": "2026-11-30 JST",
   "source": "docs/music-studio/COMPLETION_MASTER_PLAN_V1.md",
   "baselinePR": 607,
   "baselineHead": "376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9",
@@ -210,7 +210,10 @@
     "tools/music-local-generation/serve.py": [
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
     ],
-    "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c"
+    "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
+    "tools/music-local-generation/compose.py": [
+      "4ddab95739ae967a8741bf86594fff91755562db"
+    ]
   },
   "requirements": [
     {
@@ -760,8 +763,14 @@
       "feature": 5,
       "category": "A",
       "requirement": "会話文脈を維持した次工程案内",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-production-guide-browser.cjs",
+          "acceptance": "Japanese follow-up guidance retains only the approved project, track and measure scope across complete browser restart",
+          "run": "verification/music-production-guide-20261130.json"
+        }
+      ],
       "dependsOn": [
         "MS05-C01"
       ],
@@ -769,7 +778,7 @@
         "date": "2026-11-18 JST",
         "baselinePR": 550,
         "classification": "仕様判断待ち",
-        "note": "MS05-C01の操作承認方針は確定。会話理解・計画・機能呼出し・日本語工程案内の実装と受入証拠が揃うまでopenを維持。",
+        "note": "独立した日本語指示2件を実Chromiumで承認・保存。拒否・取消は非変更。完全再起動後に曲・Track ID・小節を照合し、案内から公開歌詞画面に無変更で遷移。",
         "reviewedSource": [
           "music-studio-editor.js",
           "music-studio.js"
