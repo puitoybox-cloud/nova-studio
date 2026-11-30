@@ -52,7 +52,7 @@ async function main(){
       assert.deepEqual(route.request().postDataJSON(),{instruction:'旅立ちの情景にする',source:'白い',slots:2,requiredReading:'そら'});
       calls++;
       const invalid=calls===2;
-      return route.fulfill({json:{draft:{text:'空',tokens:invalid?['そ']:['そ','ら']},model:'test-fixture',provider:'loopback'}});
+      return route.fulfill({json:{draft:{text:'そら',tokens:invalid?['そ']:['そ','ら']},model:'test-fixture',provider:'loopback'}});
     });
     const page=browser.pages()[0];
     await page.goto(origin+'/music-studio.html'+idPath);
@@ -97,9 +97,10 @@ async function main(){
       assert.notDeepEqual(sung[0].wav,sung[1].wav);
       assert.deepEqual(await stored(page),before);
     }
-    await page.evaluate(id=>MusicStudio.editLyricsNoteToken(id,0,'か'),projectId);
-    await apply.click();
-    await page.getByRole('status').filter({hasText:'指定した必須の読みが変更されています'}).waitFor();
+    const edited=await page.evaluate(id=>MusicStudio.editLyricsNoteToken(id,0,'か'),projectId);
+    assert.equal(edited.ok,true,edited.error);
+    const refused=await page.evaluate(id=>MusicStudio.saveLyricsAssignment(id),projectId);
+    assert.match(refused.error,/指定した必須の読みが変更されています/);
     assert.deepEqual(await stored(page),before);
     await page.getByRole('button',{name:'AI歌詞候補を取消',exact:true}).click();
     assert.equal(await page.locator('audio[aria-label="変更後の歌声"]').count(),0);
