@@ -4,7 +4,7 @@
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **106**、残数 **29**、受入確認率 **78.52%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **107**、残数 **28**、受入確認率 **79.26%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -42,7 +42,7 @@ A：総数 **135**、証拠付き完了 **106**、残数 **29**、受入確認�
 | 26 | 5 | 1 | 4 | 1 | 1 |
 | 27 | 5 | 1 | 4 | 1 | 1 |
 | 28 | 4 | 4 | 0 | 1 | 0 |
-| 29 | 4 | 2 | 2 | 1 | 1 |
+| 29 | 4 | 3 | 1 | 1 | 1 |
 | 30 | 4 | 3 | 1 | 1 | 0 |
 
 | ID | 分類 | 受入要件 | 状態 | 根拠/依存 |
@@ -213,7 +213,7 @@ A：総数 **135**、証拠付き完了 **106**、残数 **29**、受入確認�
 | MS28-A04 | A | キーボード操作とa11y自動検証 | verified | [scripts/music-conditional-keyboard-browser.js](../../scripts/music-conditional-keyboard-browser.js) — `14 routes x 4 viewport widths: populated disclosure keyboard and axe matrix`; [scripts/music-accessibility-matrix-browser.js](../../scripts/music-accessibility-matrix-browser.js) — `14 baseline routes: focus restoration, Tab traversal and collapsed/expanded axe checks`; [tests/music-studio-workspace.test.js](../../tests/music-studio-workspace.test.js) — `Escape closes only the innermost conditional disclosure and returns its own summary focus`; [tests/music-studio-workspace.test.js](../../tests/music-studio-workspace.test.js) — `repaint preserves open and closed disclosures separately across nested and repeated summary labels`; [tests/music-studio-workspace.test.js](../../tests/music-studio-workspace.test.js) — `renamed saved preset keeps its open disclosure through stable preset identity` |
 | MS28-B01 | B | 日本語glyph・touch・Pencil・a11y | open | 未確認 |
 | MS29-A01 | A | MIDI material range survives backup migration, adjusts tempo/pitch in separate project and preserves source and drums | verified | [tests/music-production-tools.test.js](../../tests/music-production-tools.test.js) — `MIDI material range survives backup migration, adjusts tempo/pitch in separate project and preserves source and drums` |
-| MS29-A02 | A | 曲と部分素材の全形式保存 | open | MS29-C01 |
+| MS29-A02 | A | 曲と部分素材の全形式保存 | verified | [scripts/music-material-capture-browser.cjs](../../scripts/music-material-capture-browser.cjs) — `Whole and selected MIDI and WAV materials and supported audio originals survive restart and isolated archive restore` |
 | MS29-A03 | A | 素材KeyとBPM追従 | verified | [tests/music-material-key-follow.test.js](../../tests/music-material-key-follow.test.js) — `matching a saved minor-key MIDI material creates a tempo/key-adjusted copy and preserves drum pitches`; [tests/music-material-key-follow.test.js](../../tests/music-material-key-follow.test.js) — `enharmonic respelling writes the new MIDI signature while retaining exact pitches`; [tests/music-material-key-follow.test.js](../../tests/music-material-key-follow.test.js) — `a ranged MIDI material carries active tempo and meter, then preserves later changes`; [scripts/music-production-management-browser.js](../../scripts/music-production-management-browser.js) — `material Key/BPM and modulation survive restart and MIDI export` |
 | MS29-A04 | A | 意味を用いた文章検索 | open | MS29-C01 |
 | MS29-B01 | B | 実素材を用いた作曲受入 | open | 未確認 |
@@ -237,7 +237,7 @@ A：総数 **135**、証拠付き完了 **106**、残数 **29**、受入確認�
 |---|---:|---:|
 | 実装が必要 | 34 | 6 |
 | 実装済み・検証不足 | 23 | 2 |
-| 仕様判断待ち | 41 | 21 |
+| 仕様判断待ち | 41 | 20 |
 
 仕様判断待ちはC依存の全受入を指す。共通の非破壊保存・中断処理は改善可能。関連実装の存在を要件全体の受入成功とは扱わない。
 
@@ -335,7 +335,7 @@ A：総数 **135**、証拠付き完了 **106**、残数 **29**、受入確認�
 | MS28-A02 | 実装済み・検証不足 | verified |
 | MS28-A03 | 実装が必要 | verified |
 | MS28-A04 | 実装済み・検証不足 | verified |
-| MS29-A02 | 仕様判断待ち | open |
+| MS29-A02 | 仕様判断待ち | verified |
 | MS29-A03 | 仕様判断待ち | verified |
 | MS29-A04 | 仕様判断待ち | open |
 | MS30-A02 | 実装済み・検証不足 | open |

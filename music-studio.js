@@ -2199,6 +2199,8 @@
       const projects=manifest.projects.map(source=>{const p=clone(source);p.projectId=projectMapping.get(source.projectId);p.projectName+='（復元）';p.updatedAt=now();
         versionRebind(p,'（復元）');const restored=p;for(const p of [restored,...versionSnapshots(restored)]){p.projectId=restored.projectId;
         p.longWavAssets=(p.longWavAssets||[]).map(a=>({...a,id:mapping.get(a.id)}));
+        if(p.productionHistory)p.productionHistory=p.productionHistory.map(event=>
+          event.type==='audio-material-capture'&&mapping.has(event.assetId)?{...event,assetId:mapping.get(event.assetId)}:event);
         if(p.audioSeparationHistory)p.audioSeparationHistory=p.audioSeparationHistory.map(row=>({...row,assetIds:row.assetIds.map(id=>mapping.get(id))}));
         const remapPlan=plan=>plan?{...plan,routes:plan.routes.map(r=>({...r,key:r.key.startsWith('wav:')?'wav:'+(mapping.get(r.key.slice(4))||r.key.slice(4)):r.key}))}:plan;
         p.finalExportPlan=remapPlan(p.finalExportPlan);
@@ -6752,6 +6754,100 @@
       state.projects=state.projects.map(x=>x.projectId===id?next:x);return{ok:true,material:item};
     }catch(e){return{ok:false,error:e.message}}finally{materialSaving=false;requestPaint()}
   }
+  async function materialCaptureAudio(id,input={}){
+    if(materialSaving||workspaceBusy())return{ok:false,error:'material-busy'};
+    const target=repository,p=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(p);
+    const route=currentRoute(),signal=input.signal;
+    materialSaving=true;
+    try{
+      const guard=()=>{
+        if(signal?.aborted)throw Error('material-cancelled');
+        if(repository!==target||currentRoute()!==route||workspaceBusy()||
+          JSON.stringify(state.projects.find(item=>item.projectId===id))!==baseline)throw Error('material-stale');
+      };
+      guard();
+      if(!p||target.kind!=='indexeddb'||!target.putLongWav)throw Error('material-durable-storage-required');
+      const long=p.longWavAssets?.find(asset=>asset.id===input.assetId);
+      const pcm=p.pcmMix?.assets?.find(asset=>asset.id===input.assetId)?.original;
+      if(!long&&!pcm)throw Error('material-audio-source-required');
+      const name=String(input.name??'').trim();
+      if(!name||name.length>120)throw Error('material-name-invalid');
+      const sampleRate=long?.sampleRate??pcm.sampleRate;
+      const channels=long?.channels??pcm.channels.length;
+      const sourceFrames=long?.frames??pcm.channels[0].length;
+      const start=Number(input.startFrame??0),end=Number(input.endFrame??sourceFrames);
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>sourceFrames)
+        throw Error('material-audio-range-invalid');
+      const original=long?await pcmLoadLongWav(id,long.id,guard):null;
+      let blob;
+      if(original&&start===0&&end===sourceFrames)blob=original;
+      else if(pcm){
+        blob=new Blob([pcmEncodeWav({sampleRate,channels:pcm.channels.map(c=>c.slice(start,end))})],{type:'audio/wav'});
+      }else{
+        const parts=[],byteLength=(end-start)*channels*2;
+        if(byteLength>0xffffffff-36)throw Error('material-audio-size');
+        let offset=0,frames=0;
+        for await(const chunk of pcmDecodeWavStream(original)){
+          guard();
+          const length=chunk.channels[0].length,first=Math.max(0,start-offset),last=Math.min(length,end-offset);
+          if(first<last){
+            parts.push(pcmEncodeWav({sampleRate,channels:chunk.channels.map(c=>c.slice(first,last))}).slice(44));
+            frames+=last-first;
+          }
+          offset+=length;
+          if(offset>=end)break;
+        }
+        if(frames!==end-start)throw Error('material-audio-range-incomplete');
+        const header=pcmEncodeWav({sampleRate,channels:Array.from({length:channels},()=>[0])}).slice(0,44);
+        const view=new DataView(header);
+        view.setUint32(4,36+byteLength,true);
+        view.setUint32(40,byteLength,true);
+        blob=new Blob([header,...parts],{type:'audio/wav'});
+      }
+      const hashes=await longWavDigest(blob,guard);
+      guard();
+      const next=versionTouch(clone(p)),assetId=uuid();
+      next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:safeFileName(name.replace(/\.wav$/i,''))+'.wav',
+        size:blob.size,frames:end-start,sampleRate,channels,hashes}];
+      automaticEditRecord(p,next,'audio-editor');
+      next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
+        sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,
+        startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key});
+      if(!validateProject(next).valid)throw Error('material-project-invalid');
+      const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard);
+      if(repository!==target||saved!==next||JSON.stringify(state.projects.find(item=>item.projectId===id))!==baseline)
+        return{ok:true,assetId,committed:true,refreshPending:true};
+      state.projects=state.projects.map(item=>item.projectId===id?next:item);
+      return{ok:true,assetId,committed:true};
+    }catch(error){return{ok:false,error:error.message}}
+    finally{materialSaving=false;requestPaint()}
+  }
+  let materialAudioJob=null;
+  function cancelMaterialAudio(id){if(materialAudioJob?.id===id)materialAudioJob.controller.abort()}
+  function materialAudioForm(p){
+    const sources=[...(p.longWavAssets||[]),...(p.pcmMix?.assets||[])];
+    if(!sources.length)return '';
+    const options=sources.map(asset=>`<option value="${escapeHtml(asset.id)}">${escapeHtml(asset.name)}</option>`).join('');
+    const command=escapeHtml(`MusicStudio.materialCaptureAudioSubmit(event,${JSON.stringify(p.projectId)})`);
+    return `<form onsubmit="${command}"><label>原音声<select name="assetId">${options}</select></label>
+      <label>音声素材名<input name="name" maxlength="120" required></label>
+      <label>開始フレーム<input name="startFrame" type="number" min="0" value="0"></label>
+      <label>終了フレーム（空欄は末尾）<input name="endFrame" type="number" min="1"></label>
+      <button>原音声からWAV素材を保存</button>
+      <button type="button" onclick="${escapeHtml(`MusicStudio.cancelMaterialAudio(${JSON.stringify(p.projectId)})`)}">音声素材の保存を取消</button></form>`;
+  }
+  async function materialCaptureAudioSubmit(event,id){
+    event.preventDefault();
+    if(materialAudioJob)return{ok:false,error:'material-busy'};
+    const fields=event.target.elements,controller=new AbortController();
+    materialAudioJob={id,controller};
+    try{
+      const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,
+        startFrame:fields.startFrame.value,endFrame:fields.endFrame.value||undefined,signal:controller.signal});
+      notice(result.ok?'別のWAV素材に保存しました。':result.error,result.ok?'success':'error');
+      return result;
+    }finally{materialAudioJob=null}
+  }
   function materialExport(owner){const p=state.projects.find(p=>p.projectId===owner);materialValidate(p?.materialLibrary);return downloadJson('nova-midi-materials.json',{format:'nova-midi-library-v1',materials:clone(p.materialLibrary)});}
   async function materialImport(owner,file){
     if(materialSaving||workspaceBusy())return{ok:false,error:'material-busy'};const target=repository,p=state.projects.find(p=>p.projectId===owner),baseline=JSON.stringify(p);materialSaving=true;
@@ -6847,7 +6943,7 @@
   }
   function openDiagnosticRepair(){const panel=root.document?.querySelector?.('.music-song-versions');if(!panel)return false;panel.open=true;const input=panel.querySelector('[name=recoveryFile]');if(input){const details=input.closest('details');if(details)details.open=true;input.scrollIntoView?.({block:'center'});}else panel.scrollIntoView?.({block:'start'});return true;}
   function projectCostSummary(p){try{return root.MusicStudioAIWorkflow?.localCostSummary?.(p.aiWorkspace)||{status:'unavailable'}}catch(e){return{status:'unverified',error:e.message}}}
-  function productionToolsView(p){const h=escapeHtml,id=JSON.stringify(p.projectId),d=projectDiagnostics.get(p.projectId);return `<details><summary>診断・素材・AI料金</summary>${performanceView(p)}<button type="button" onclick="${h(`MusicStudio.productionDiagnose(${id})`)}">診断する（原本保持）</button>${d?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(d.baseline===JSON.stringify(p)?JSON.stringify(d.report,null,2):'曲が変更されています。再診断してください。')}</pre>`:''}<button type="button" onclick="MusicStudio.openDiagnosticRepair()">元ファイルの復旧画面を開く</button><p>録音の修復・退避はボーカル画面の未完了録音から選択します。欠落した依存ファイルはCheckpoints内の照合復旧を使用します。破損本体は置換しません。</p><p>AI料金：現在のアプリ内ローカル処理のAPI料金は0。有料処理・未確認料金は実行を拒否します。外部サービスでの利用額は確認できません。テスト用の月額上限・見積もり・精算は設定の有料AI管理で確認できます。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(JSON.stringify(projectCostSummary(p),null,2))}</pre><form onsubmit="event.preventDefault();MusicStudio.materialCaptureSubmit(event,${h(id)})"><label>素材名<input name="name" maxlength="120" required></label><label>検索用の説明<input name="description" maxlength="1000"></label><label>開始tick<input name="startTick" type="number" min="0" value="0"></label><label>終了tick（空欄は曲末）<input name="endTick" type="number" min="1"></label><button>現在のMIDIを素材保存</button></form><p>MIDIだけを保存します。音声・歌詞・外部音源設定は含みません。境界をまたぐ音符や途中からの可変テンポ素材は拒否します。</p><form onsubmit="event.preventDefault();MusicStudio.materialSearchSubmit(event)"><label>素材名・説明<input name="query" maxlength="240"></label><label>Key<input name="key" maxlength="8" placeholder="Am"></label><label>最低BPM<input name="minBpm" type="number" min="20" max="400" step="any"></label><label>最高BPM<input name="maxBpm" type="number" min="20" max="400" step="any"></label><button>検索</button></form><button type="button" onclick="${h(`MusicStudio.materialExport(${id})`)}">MIDI素材JSONを書き出す</button><form onsubmit="event.preventDefault();MusicStudio.materialImportSubmit(event,${h(id)})"><label>MIDI素材JSON<input type="file" name="materialFile" accept=".json,application/json" required></label><button>このプロジェクトへ素材を読み込む</button></form><div id="music-material-results">${materialResults('')}</div></details>`;}
+  function productionToolsView(p){const h=escapeHtml,id=JSON.stringify(p.projectId),d=projectDiagnostics.get(p.projectId);return `<details><summary>診断・素材・AI料金</summary>${performanceView(p)}<button type="button" onclick="${h(`MusicStudio.productionDiagnose(${id})`)}">診断する（原本保持）</button>${d?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(d.baseline===JSON.stringify(p)?JSON.stringify(d.report,null,2):'曲が変更されています。再診断してください。')}</pre>`:''}<button type="button" onclick="MusicStudio.openDiagnosticRepair()">元ファイルの復旧画面を開く</button><p>録音の修復・退避はボーカル画面の未完了録音から選択します。欠落した依存ファイルはCheckpoints内の照合復旧を使用します。破損本体は置換しません。</p><p>AI料金：現在のアプリ内ローカル処理のAPI料金は0。有料処理・未確認料金は実行を拒否します。外部サービスでの利用額は確認できません。テスト用の月額上限・見積もり・精算は設定の有料AI管理で確認できます。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(JSON.stringify(projectCostSummary(p),null,2))}</pre><form onsubmit="event.preventDefault();MusicStudio.materialCaptureSubmit(event,${h(id)})"><label>素材名<input name="name" maxlength="120" required></label><label>検索用の説明<input name="description" maxlength="1000"></label><label>開始tick<input name="startTick" type="number" min="0" value="0"></label><label>終了tick（空欄は曲末）<input name="endTick" type="number" min="1"></label><button>現在のMIDIを素材保存</button></form><p>MIDIだけを保存します。音声・歌詞・外部音源設定は含みません。境界をまたぐ音符は拒否します。</p>${materialAudioForm(p)}<form onsubmit="event.preventDefault();MusicStudio.materialSearchSubmit(event)"><label>素材名・説明<input name="query" maxlength="240"></label><label>Key<input name="key" maxlength="8" placeholder="Am"></label><label>最低BPM<input name="minBpm" type="number" min="20" max="400" step="any"></label><label>最高BPM<input name="maxBpm" type="number" min="20" max="400" step="any"></label><button>検索</button></form><button type="button" onclick="${h(`MusicStudio.materialExport(${id})`)}">MIDI素材JSONを書き出す</button><form onsubmit="event.preventDefault();MusicStudio.materialImportSubmit(event,${h(id)})"><label>MIDI素材JSON<input type="file" name="materialFile" accept=".json,application/json" required></label><button>このプロジェクトへ素材を読み込む</button></form><div id="music-material-results">${materialResults('')}</div></details>`;}
   function materialResults(query,filters){const h=escapeHtml,keys=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B','Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];return materialSearch(query,filters).map(m=>`<form onsubmit="event.preventDefault();MusicStudio.materialCreateSubmit(event,${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><label>BPM（新しい曲のテンポ）<input name="bpm" type="number" min="20" max="400" step="any" value="${h(m.bpm)}"></label><label>合わせるKey（同じ長調・短調のみ）<select name="targetKey" onchange="if(this.value)this.form.elements.semitones.value='0'"><option value="">手動の移調を使う</option>${keys.map(key=>`<option value="${h(key)}">${h(key)}</option>`).join('')}</select></label><label>手動の移調（半音）<input name="semitones" type="number" min="-24" max="24" value="0"></label><p>Keyを選ぶと、素材を移調し、MIDIの調号も更新します。元素材・元プロジェクトは変更しません。長調から短調への変更は自動変換しません。</p><button>別プロジェクトを作成</button></form>`).join('')||'<p>一致する素材はありません。</p>';}
   async function materialCaptureSubmit(event,id){const f=event.target.elements,input={name:f.name.value,description:f.description.value,startTick:Number(f.startTick.value)};if(f.endTick.value)input.endTick=Number(f.endTick.value);const r=await materialCapture(id,input);notice(r.ok?'MIDI素材を保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
   async function materialCreateSubmit(event,owner,id){const f=event.target.elements,r=await materialCreate(owner,id,{bpm:Number(f.bpm.value),semitones:Number(f.semitones.value),...(f.targetKey?.value?{targetKey:f.targetKey.value}:{})});notice(r.ok?'別プロジェクトに保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
@@ -6857,7 +6953,7 @@
     try{el.innerHTML=materialResults(fields.query.value,{key:fields.key?.value,minBpm:fields.minBpm?.value,maxBpm:fields.maxBpm?.value});}
     catch(error){el.textContent=error.message;}
   }
-  Object.assign(api,{performanceDiagnose,performanceReduce,performanceView,previewProductionRequest,materialExport,materialImport,materialImportSubmit,openDiagnosticRepair,materialValidate,materialCapture,materialCreate,materialKeyShift,materialSearch,materialCaptureSubmit,materialCreateSubmit,materialSearchSubmit,productionDiagnose,productionToolsView});
+  Object.assign(api,{performanceDiagnose,performanceReduce,performanceView,previewProductionRequest,materialExport,materialImport,materialImportSubmit,openDiagnosticRepair,materialValidate,materialCapture,materialCaptureAudio,materialCaptureAudioSubmit,cancelMaterialAudio,materialCreate,materialKeyShift,materialSearch,materialCaptureSubmit,materialCreateSubmit,materialSearchSubmit,productionDiagnose,productionToolsView});
   const managementScopes={train:'学習',generate:'生成',publish:'公開',redistribute:'再配布'};
   const managedFeatures={composition:'作曲',arrangement:'編曲',lyrics:'歌詞',audio:'音声',mix:'Mix'};
   const testProvider='test-provider';
