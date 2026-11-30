@@ -214,3 +214,24 @@ ONNX Runtime 1.23.2のwheelに同梱された `onnxruntime/LICENSE` と `ThirdPa
 [Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE)、
 [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)を参照してください。
 機能評価はLinuxのCPUで実施しました。Intel向けの追加依存物の同梱と配布物のライセンス確認は未完了です。
+
+### ローカル日本語プランナーの計測
+
+作曲プレビューに端末内ホストが計測した応答時間を表示します。
+モデル別の比較は、同じ入力で2回分のJSONを取得してください。
+事前にホスト用依存物と llama-server、および固定版のGGUFを用意します。
+
+```sh
+python tools/music-local-generation/benchmark_planner.py \
+  --model qwen2.5 --weights /path/to/qwen.gguf \
+  --server /path/to/llama-server --log /path/to/new-planner.log
+```
+
+`--model qwen3` は対応するQwen3-1.7B Q8_0を指定します。
+SHA-256と空いているループバックポートを検査してから、計測専用のプロセスを起動します。
+既存のホストは稼働したまま比較できます。出力にはBPM・調、必須読みの結果、
+応答時間の中央値・95パーセンタイル、重み容量、起動から終了までのピークRSSを含みます。
+歌詞の表現・語アクセントは試聴評価の対象です。
+[Qwen2.5 GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)、
+[Qwen3 GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF)、
+[llama.cppのライセンス](https://github.com/ggml-org/llama.cpp/blob/b12843/LICENSE)。

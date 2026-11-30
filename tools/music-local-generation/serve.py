@@ -435,7 +435,10 @@ def handler(options, port, token):
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
                         operation = draft_japanese_lyrics if self.path.endswith('/lyrics') else plan_japanese_song
-                        return self.reply(200, operation(planner, data))
+                        started = time.monotonic()
+                        result = operation(planner, data)
+                        result['elapsedMs'] = round((time.monotonic() - started) * 1000)
+                        return self.reply(200, result)
                     finally:
                         LOCK.release()
                 singing = self.path.endswith(('/sing', '/cancel-sing'))
