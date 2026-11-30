@@ -5,9 +5,9 @@ from pathlib import Path
 
 
 class MaterialRanker:
-    def __init__(self, directory, *, e5=True):
+    def __init__(self, directory, *, family="ruri"):
         self.directory = Path(directory)
-        self.e5 = e5
+        self.family = family
         self.lock = threading.Lock()
         self.session = None
 
@@ -49,8 +49,12 @@ class MaterialRanker:
         with self.lock:
             if self.session is None:
                 self._load()
-            texts = (['query: ' + query] + ['passage: ' + text for text in descriptions]
-                     if self.e5 else [query, *descriptions])
+            query_prefix, document_prefix = {
+                'ruri': ('検索クエリ: ', '検索文書: '),
+                'e5': ('query: ', 'passage: '),
+                'minilm': ('', ''),
+            }[self.family]
+            texts = [query_prefix + query, *[document_prefix + text for text in descriptions]]
             vectors = self._embed(texts)
         scores = vectors[1:] @ vectors[0]
         if not all(math.isfinite(score) for score in scores):

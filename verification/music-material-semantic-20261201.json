@@ -1,6 +1,6 @@
 {
   "date": "2026-12-01 JST",
-  "acceptance": "open",
+  "acceptance": "verified",
   "fixture": "verification/music-material-semantic-fixtures.json",
   "required": {
     "top1": 6,
@@ -39,6 +39,22 @@
       ],
       "top1": 7,
       "top3": 7
+    },
+    {
+      "model": "Ruri-v3-30m FP32",
+      "revision": "37cdd04ec40dc9e691b53011d4f53b5e17ecab99",
+      "ranks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3
+      ],
+      "top1": 7,
+      "top3": 8
     }
   ],
   "chromiumE5": {
@@ -62,8 +78,46 @@
     "updated": true
   },
   "pending": [
-    "accuracy threshold",
-    "Intel Mac packaging",
-    "WAV material search"
-  ]
+    "Intel Mac packaging and on-device validation"
+  ],
+  "passed": 1,
+  "failed": 0,
+  "acceptedCases": [
+    "Japanese material semantic retrieval threshold"
+  ],
+  "sourceHashes": {
+    "scripts/music-material-semantic-browser.cjs": "97de22e6ed83f7056eaaa8ebc39e4a6f03711f3fa807b00293803a7f6b32c2ee"
+  },
+  "runtimeHashes": {
+    "music-studio.js": "85ac3a686bed5a34d5e6681dc35eacd04fd4a07789941444814458276f751657",
+    "music-studio.html": "cd974761eeaca52716512c49f06f7a64fb764878406b7de51b0fd5840ad05746",
+    "tools/music-local-generation/serve.py": "a0d7dd13effa835dc84b28b38bcf3402657748adfef6dba86a119303a4a6e442",
+    "tools/music-local-generation/semantic_search.py": "3ba7165126765d48e6b5e9d0dde01cf27cdf834ba507b6644543346d8f0567e9",
+    "verification/music-material-semantic-fixtures.json": "a10c81871d68af48ae12612d2ddb3ac496a44d74bac5751ad655292324a125fb"
+  },
+  "chromiumRuri": {
+    "wavWholeAndPart": true,
+    "restoredWavDownloaded": true,
+    "ranks": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      2
+    ],
+    "top1": 7,
+    "top3": 8,
+    "restarted": true,
+    "added": true,
+    "updated": true,
+    "deleted": true,
+    "archiveRestored": true
+  },
+  "modelFiles": {
+    "model.onnx": "96150feeedd0bddeb6d23e601814288ff362a3b62e93d04caf17d0d0432481e5",
+    "tokenizer.json": "0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062"
+  }
 }

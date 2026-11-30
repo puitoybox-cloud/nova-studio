@@ -328,7 +328,7 @@ def handler(options, port, token):
     authority = origin.split('://', 1)[1]
     sessions = {}
     semantic_directory = getattr(options, 'semantic_model', None)
-    semantic_ranker = MaterialRanker(semantic_directory) if semantic_directory else None
+    semantic_ranker = MaterialRanker(semantic_directory, family=getattr(options, 'semantic_model_family', 'ruri')) if semantic_directory else None
     composer_jobs = ComposerJobs()
     singer_jobs = ComposerJobs(kind="sing", timeout=125)
     pairing = getattr(options, 'pairing', None)
@@ -470,7 +470,8 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port', type=int, default=8766); p.add_argument('--weights', type=Path)
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
-    p.add_argument('--semantic-model', type=Path, help='Local multilingual E5 ONNX model and tokenizer directory')
+    p.add_argument('--semantic-model', type=Path, help='Local Ruri ONNX model and tokenizer directory')
+    p.add_argument('--semantic-model-family', choices=['ruri', 'e5', 'minilm'], default='ruri')
     p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
     p.add_argument('--lan-ip', help='Explicit private IPv4 address; HTTPS certificate required')
     p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)

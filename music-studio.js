@@ -6850,6 +6850,8 @@
     const route=currentRoute(),signal=input.signal;
     materialSaving=true;
     try{
+      const description=String(input.description??'').trim();
+      if(description.length>1000)throw Error('material-description-too-long');
       const guard=()=>{
         if(signal?.aborted)throw Error('material-cancelled');
         if(repository!==target||currentRoute()!==route||workspaceBusy()||
@@ -6901,7 +6903,7 @@
         size:blob.size,frames:end-start,sampleRate,channels,hashes}];
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
-        sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,
+        sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,description,
         startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key});
       if(!validateProject(next).valid)throw Error('material-project-invalid');
       const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard);
@@ -6921,6 +6923,7 @@
     const command=escapeHtml(`MusicStudio.materialCaptureAudioSubmit(event,${JSON.stringify(p.projectId)})`);
     return `<form onsubmit="${command}"><label>原音声<select name="assetId">${options}</select></label>
       <label>音声素材名<input name="name" maxlength="120" required></label>
+      <label>検索用の説明<input name="description" maxlength="1000"></label>
       <label>開始フレーム<input name="startFrame" type="number" min="0" value="0"></label>
       <label>終了フレーム（空欄は末尾）<input name="endFrame" type="number" min="1"></label>
       <button>原音声からWAV素材を保存</button>
@@ -6932,7 +6935,7 @@
     const fields=event.target.elements,controller=new AbortController();
     materialAudioJob={id,controller};
     try{
-      const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,
+      const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,description:fields.description?.value,
         startFrame:fields.startFrame.value,endFrame:fields.endFrame.value||undefined,signal:controller.signal});
       notice(result.ok?'別のWAV素材に保存しました。':result.error,result.ok?'success':'error');
       return result;
@@ -7034,9 +7037,28 @@
   function openDiagnosticRepair(){const panel=root.document?.querySelector?.('.music-song-versions');if(!panel)return false;panel.open=true;const input=panel.querySelector('[name=recoveryFile]');if(input){const details=input.closest('details');if(details)details.open=true;input.scrollIntoView?.({block:'center'});}else panel.scrollIntoView?.({block:'start'});return true;}
   function projectCostSummary(p){try{return root.MusicStudioAIWorkflow?.localCostSummary?.(p.aiWorkspace)||{status:'unavailable'}}catch(e){return{status:'unverified',error:e.message}}}
   function productionToolsView(p){const h=escapeHtml,id=JSON.stringify(p.projectId),d=projectDiagnostics.get(p.projectId);return `<details><summary>診断・素材・AI料金</summary>${performanceView(p)}<button type="button" onclick="${h(`MusicStudio.productionDiagnose(${id})`)}">診断する（原本保持）</button>${d?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(d.baseline===JSON.stringify(p)?JSON.stringify(d.report,null,2):'曲が変更されています。再診断してください。')}</pre>`:''}<button type="button" onclick="MusicStudio.openDiagnosticRepair()">元ファイルの復旧画面を開く</button><p>録音の修復・退避はボーカル画面の未完了録音から選択します。欠落した依存ファイルはCheckpoints内の照合復旧を使用します。破損本体は置換しません。</p><p>AI料金：現在のアプリ内ローカル処理のAPI料金は0。有料処理・未確認料金は実行を拒否します。外部サービスでの利用額は確認できません。テスト用の月額上限・見積もり・精算は設定の有料AI管理で確認できます。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(JSON.stringify(projectCostSummary(p),null,2))}</pre><form onsubmit="event.preventDefault();MusicStudio.materialCaptureSubmit(event,${h(id)})"><label>素材名<input name="name" maxlength="120" required></label><label>検索用の説明<input name="description" maxlength="1000"></label><label>開始tick<input name="startTick" type="number" min="0" value="0"></label><label>終了tick（空欄は曲末）<input name="endTick" type="number" min="1"></label><button>現在のMIDIを素材保存</button></form><p>MIDIだけを保存します。音声・歌詞・外部音源設定は含みません。境界をまたぐ音符は拒否します。</p>${materialAudioForm(p)}<form onsubmit="event.preventDefault();MusicStudio.materialSearchSubmit(event)"><label>素材名・説明<input name="query" maxlength="240"></label><label>Key<input name="key" maxlength="8" placeholder="Am"></label><label>最低BPM<input name="minBpm" type="number" min="20" max="400" step="any"></label><label>最高BPM<input name="maxBpm" type="number" min="20" max="400" step="any"></label><button>検索</button>${root.location?.hostname==='127.0.0.1'?'<button name="semantic" value="yes">端末内AIで意味検索</button>':''}</form><button type="button" onclick="${h(`MusicStudio.materialExport(${id})`)}">MIDI素材JSONを書き出す</button><form onsubmit="event.preventDefault();MusicStudio.materialImportSubmit(event,${h(id)})"><label>MIDI素材JSON<input type="file" name="materialFile" accept=".json,application/json" required></label><button>このプロジェクトへ素材を読み込む</button></form><div id="music-material-results">${materialResults('')}</div></details>`;}
-  function materialResults(query,filters,rows=materialSearch(query,filters)){const h=escapeHtml,keys=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B','Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];return rows.map(m=>`<form onsubmit="event.preventDefault();MusicStudio.materialCreateSubmit(event,${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><label>BPM（新しい曲のテンポ）<input name="bpm" type="number" min="20" max="400" step="any" value="${h(m.bpm)}"></label><label>合わせるKey（同じ長調・短調のみ）<select name="targetKey" onchange="if(this.value)this.form.elements.semitones.value='0'"><option value="">手動の移調を使う</option>${keys.map(key=>`<option value="${h(key)}">${h(key)}</option>`).join('')}</select></label><label>手動の移調（半音）<input name="semitones" type="number" min="-24" max="24" value="0"></label><p>Keyを選ぶと、素材を移調し、MIDIの調号も更新します。元素材・元プロジェクトは変更しません。長調から短調への変更は自動変換しません。</p><button>別プロジェクトを作成</button></form>`).join('')||'<p>一致する素材はありません。</p>';}
+  function materialResults(query,filters,rows=materialSearch(query,filters)){const h=escapeHtml,keys=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B','Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];return rows.map(m=>m.wav?`<form onsubmit="event.preventDefault();MusicStudio.pcmDownloadLongOriginal(${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><button>WAVをダウンロード</button></form>`:`<form onsubmit="event.preventDefault();MusicStudio.materialCreateSubmit(event,${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><label>BPM（新しい曲のテンポ）<input name="bpm" type="number" min="20" max="400" step="any" value="${h(m.bpm)}"></label><label>合わせるKey（同じ長調・短調のみ）<select name="targetKey" onchange="if(this.value)this.form.elements.semitones.value='0'"><option value="">手動の移調を使う</option>${keys.map(key=>`<option value="${h(key)}">${h(key)}</option>`).join('')}</select></label><label>手動の移調（半音）<input name="semitones" type="number" min="-24" max="24" value="0"></label><p>Keyを選ぶと、素材を移調し、MIDIの調号も更新します。元素材・元プロジェクトは変更しません。長調から短調への変更は自動変換しません。</p><button>別プロジェクトを作成</button></form>`).join('')||'<p>一致する素材はありません。</p>';}
   async function materialCaptureSubmit(event,id){const f=event.target.elements,input={name:f.name.value,description:f.description.value,startTick:Number(f.startTick.value)};if(f.endTick.value)input.endTick=Number(f.endTick.value);const r=await materialCapture(id,input);notice(r.ok?'MIDI素材を保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
   async function materialCreateSubmit(event,owner,id){const f=event.target.elements,r=await materialCreate(owner,id,{bpm:Number(f.bpm.value),semitones:Number(f.semitones.value),...(f.targetKey?.value?{targetKey:f.targetKey.value}:{})});notice(r.ok?'別プロジェクトに保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
+  function semanticMaterialRows(filters){
+    const midi=materialSearch('',filters);
+    const wav=state.projects.flatMap(project=>{
+      const history=new Map((project.productionHistory||[])
+        .filter(event=>event.type==='audio-material-capture').map(event=>[event.assetId,event]));
+      return (project.longWavAssets||[]).flatMap(asset=>{
+        const capture=history.get(asset.id);
+        if(!capture)return [];
+        const bpm=capture.bpm,key=capture.key;
+        if(bpm<Number(filters.minBpm||20)||bpm>Number(filters.maxBpm||400))return [];
+        if(filters.key){
+          const actual=parseTonalKey(key),wanted=parseTonalKey(filters.key);
+          if(key!==filters.key&&(!actual||!wanted||actual.pitch!==wanted.pitch||actual.minor!==wanted.minor))return [];
+        }
+        return [{id:asset.id,owner:project.projectId,name:asset.name,description:capture.description||'',bpm,key,wav:true}];
+      });
+    });
+    return [...midi,...wav];
+  }
   let materialSearchRequest=0;
   async function materialSearchSubmit(event){
     const el=root.document?.getElementById('music-material-results'),fields=event.target.elements;
@@ -7049,7 +7071,7 @@
         return;
       }
       if(!query)throw Error('曲調や場面を入力してください。');
-      const rows=materialSearch('',filters);
+      const rows=semanticMaterialRows(filters);
       if(!rows.length){el.innerHTML=materialResults('',filters,[]);return;}
       if(rows.length>128)throw Error('BPMまたはKeyで候補を128件以下に絞ってください。');
       const describe=m=>{
@@ -7063,7 +7085,7 @@
       if(request!==materialSearchRequest||!el.isConnected)return;
       if(!Array.isArray(scores)||scores.length!==rows.length||scores.some(score=>!Number.isFinite(score)))
         throw Error('意味検索の応答を確認できません。');
-      const current=materialSearch('',filters);
+      const current=semanticMaterialRows(filters);
       if(JSON.stringify(current)!==JSON.stringify(rows)||JSON.stringify(current.map(describe))!==JSON.stringify(descriptions))
         throw Error('素材が更新されました。再検索してください。');
       const ranked=rows.map((material,index)=>({material,score:scores[index]}))

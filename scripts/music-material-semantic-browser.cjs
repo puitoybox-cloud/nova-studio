@@ -65,6 +65,20 @@ async function main(){
       assert.equal(results.length,fixtures.materials.length);
       ranks.push(results.findIndex(row=>row.startsWith('素材0'+(expected+1)+' ·'))+1);
     }
+    await page.evaluate(async()=>{
+      const app=MusicStudio,repo=app.indexedDbRepository(),id='search-fixture';
+      const source=app.pcmImport(await repo.get(id),{sampleRate:8000,channels:[Array.from({length:200},(_,i)=>.1*Math.sin(i))]},'original.wav');
+      await repo.put(source);await app.refresh();
+      for(const [name,range] of [['wav-whole',{}],['wav-part',{startFrame:40,endFrame:100}]]){
+        const result=await app.materialCaptureAudio(id,{assetId:source.pcmMix.assets[0].id,name,
+          description:'宇宙船の無線が途切れる場面。電子音による通信障害。',...range});
+        if(!result.ok)throw Error(result.error);
+      }
+    });
+    await mount(page,'search-fixture');
+    const audio=(await search(page,'宇宙探査機が通信を失う場面')).filter(row=>row.startsWith('wav-'));
+    assert.equal(audio.length,2);
+    assert.equal(await page.getByRole('button',{name:'WAVをダウンロード'}).count(),2);
     const archive=await page.evaluate(async()=>Array.from(new Uint8Array(await (await MusicStudio.createLongWavArchive()).arrayBuffer())));
     await context.close();context=null;
     page=await open('source');
@@ -92,8 +106,16 @@ async function main(){
     },archive);
     await mount(page,copy);
     assert.match((await search(page,fixtures.cases[0][0]))[0],/^素材01 /);
-    console.log(JSON.stringify({ranks,top1:ranks.filter(rank=>rank===1).length,
-      top3:ranks.filter(rank=>rank>0&&rank<=3).length,restarted:true,added:true,updated:true,deleted:true,archiveRestored:true}));
+    assert.equal((await search(page,'宇宙探査機が通信を失う場面')).filter(row=>row.startsWith('wav-')).length,2);
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:'WAVをダウンロード'}).first().click();
+    const downloaded=await download;
+    assert.match(downloaded.suggestedFilename(),/^wav-(?:whole|part)\.wav$/);
+    assert.equal(await downloaded.failure(),null);
+    const top1=ranks.filter(rank=>rank===1).length,top3=ranks.filter(rank=>rank>0&&rank<=3).length;
+    assert.ok(top1>=fixtures.top1Minimum&&top3>=fixtures.top3Minimum,'Japanese material semantic retrieval threshold');
+    console.log(JSON.stringify({wavWholeAndPart:true,restoredWavDownloaded:true,ranks,top1,top3,
+      restarted:true,added:true,updated:true,deleted:true,archiveRestored:true}));
   }finally{
     await context?.close();
     await rm(dir,{recursive:true,force:true});

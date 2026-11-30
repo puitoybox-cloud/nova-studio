@@ -190,22 +190,24 @@ redistributed assets. Full native release dependency closure remains open.
 
 ### 日本語の素材意味検索
 
-端末内ホストで `--semantic-model /絶対パス/semantic-e5` を指定します。
+端末内ホストで `--semantic-model /絶対パス/semantic-ruri` を指定します。
 ONNX Runtime と NumPy は既存の推論環境を使用し、追加で
 `python -m pip install tokenizers==0.21.4` を実行します。
 指定するフォルダは配信するアプリの静的ファイル領域の外に置いてください。
 
 | 配置名 | 固定モデルのファイル | SHA-256 |
 |---|---|---|
-| model.onnx | [E5 INT8 ONNX](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx) | `dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88` |
-| tokenizer.json | [E5 tokenizer](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json) | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+| model.onnx | [Ruri FP32 ONNX](https://huggingface.co/kens24481/ruri-v3-30m-onnx/blob/37cdd04ec40dc9e691b53011d4f53b5e17ecab99/onnx/model.onnx) | `96150feeedd0bddeb6d23e601814288ff362a3b62e93d04caf17d0d0432481e5` |
+| tokenizer.json | [Ruri tokenizer](https://huggingface.co/kens24481/ruri-v3-30m-onnx/blob/37cdd04ec40dc9e691b53011d4f53b5e17ecab99/tokenizer.json) | `0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062` |
 
 モデルとトークナイザーを配置してハッシュを照合し、素材パネルの「端末内AIで意味検索」を押します。
-検索対象は素材ライブラリに保存したMIDIです。曲全体と部分素材を区別せず、素材名・説明・曲の用途・
+検索対象は保存したMIDI素材とWAV素材です。曲全体と部分素材を区別せず、素材名・説明・曲の用途・
 MIDIトラック名を埋め込みで比較します。候補128件までを検索し、上位20件を表示します。
 検索時にモデルをダウンロードせず、検索文と素材情報はループバック接続のホストで処理します。
 
-E5のモデルカードはMIT、比較した
+Ruriの原モデルとONNX変換物はApache-2.0、基礎モデルのModernBERT-jaはMITです。
+[配布元のLICENSE・NOTICE・LICENSES](https://huggingface.co/kens24481/ruri-v3-30m-onnx/tree/37cdd04ec40dc9e691b53011d4f53b5e17ecab99)
+をモデルと一緒に保管してください。比較したE5のモデルカードはMIT、
 [MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/onnx)
 のモデルカードはApache-2.0です。推論依存物のライセンスは
 ONNX Runtime 1.23.2のwheelに同梱された `onnxruntime/LICENSE` と `ThirdPartyNotices.txt`、

@@ -4154,8 +4154,14 @@
       "feature": 29,
       "category": "A",
       "requirement": "意味を用いた文章検索",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-material-semantic-browser.cjs",
+          "acceptance": "Japanese material semantic retrieval threshold",
+          "run": "verification/music-material-semantic-20261201.json"
+        }
+      ],
       "dependsOn": [
         "MS29-C01"
       ],
