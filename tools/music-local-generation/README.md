@@ -187,3 +187,28 @@ Their SHA-256 digests are
 `165840dee502c0b95920584d37da7e4b3f504c80e969b7281e37958464bc8cf2`, respectively.
 Keep the Sinsy package notice and the separate HTS voice attribution with
 redistributed assets. Full native release dependency closure remains open.
+
+### 日本語の素材意味検索
+
+端末内ホストで `--semantic-model /絶対パス/semantic-e5` を指定します。
+ONNX Runtime と NumPy は既存の推論環境を使用し、追加で
+`python -m pip install tokenizers==0.21.4` を実行します。
+指定するフォルダは配信するアプリの静的ファイル領域の外に置いてください。
+
+| 配置名 | 固定モデルのファイル | SHA-256 |
+|---|---|---|
+| model.onnx | [E5 INT8 ONNX](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx) | `dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88` |
+| tokenizer.json | [E5 tokenizer](https://huggingface.co/intfloat/multilingual-e5-small/blob/614241f622f53c4eeff9890bdc4f31cfecc418b3/tokenizer.json) | `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39` |
+
+モデルとトークナイザーを配置してハッシュを照合し、素材パネルの「端末内AIで意味検索」を押します。
+検索対象は素材ライブラリに保存したMIDIです。曲全体と部分素材を区別せず、素材名・説明・曲の用途・
+MIDIトラック名を埋め込みで比較します。候補128件までを検索し、上位20件を表示します。
+検索時にモデルをダウンロードせず、検索文と素材情報はループバック接続のホストで処理します。
+
+E5のモデルカードはMIT、比較した
+[MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/onnx)
+のモデルカードはApache-2.0です。推論依存物のライセンスは
+[ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)、
+[Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE)、
+[NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)を参照してください。
+機能評価はLinuxのCPUで実施しました。Intel向けの追加依存物の同梱と配布物のライセンス確認は未完了です。

@@ -21,6 +21,7 @@ from pathlib import Path
 from compose import compose, digest
 from cancellation import ComposerJobs
 from synthesis_process import run_synthesis
+from semantic_search import MaterialRanker
 
 from package_paths import web_root
 ROOT = web_root(Path(__file__).resolve().parent)
@@ -316,6 +317,8 @@ def handler(options, port, token):
     remote = origin.startswith('https://')
     authority = origin.split('://', 1)[1]
     sessions = {}
+    semantic_directory = getattr(options, 'semantic_model', None)
+    semantic_ranker = MaterialRanker(semantic_directory) if semantic_directory else None
     composer_jobs = ComposerJobs()
     singer_jobs = ComposerJobs(kind="sing", timeout=125)
     pairing = getattr(options, 'pairing', None)
@@ -378,7 +381,7 @@ def handler(options, port, token):
             if not self.allowed(): return self.send_error(403)
             if not self.authenticated(): return self.pairing_page()
             if self.path == '/__nova_generation/status':
-                return self.reply(200, {'token': token, 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
+                return self.reply(200, {'token': token, 'semanticSearch': bool(semantic_ranker and not remote), 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
             # Never expose hidden files or runtime/model directories through static serving.
             from urllib.parse import unquote
             relative = unquote(self.path.split('?', 1)[0])
@@ -397,12 +400,22 @@ def handler(options, port, token):
             if self.allowed() and remote and self.path == '/__nova_generation/pair': return self.pair()
             if not self.authenticated() or not self.allowed() or self.headers.get('Origin') != origin or not secrets.compare_digest(self.headers.get('X-Nova-Generation', ''), token):
                 return self.send_error(403)
-            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
+            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/material-search', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
             try:
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1100000: return self.send_error(413)
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict): raise ValueError('generation-object-required')
+                if self.path == '/__nova_generation/material-search':
+                    if not semantic_ranker or remote:
+                        return self.reply(503, {'error': 'local-semantic-model-unavailable'})
+                    if not LOCK.acquire(blocking=False):
+                        return self.reply(409, {'error': 'generation-busy'})
+                    try:
+                        return self.reply(200, {'scores': semantic_ranker.rank(
+                            data.get('query'), data.get('descriptions'))})
+                    finally:
+                        LOCK.release()
                 if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
                     planner = getattr(options, 'planner_port', None)
                     if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
@@ -447,6 +460,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port', type=int, default=8766); p.add_argument('--weights', type=Path)
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
+    p.add_argument('--semantic-model', type=Path, help='Local multilingual E5 ONNX model and tokenizer directory')
     p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
     p.add_argument('--lan-ip', help='Explicit private IPv4 address; HTTPS certificate required')
     p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)
