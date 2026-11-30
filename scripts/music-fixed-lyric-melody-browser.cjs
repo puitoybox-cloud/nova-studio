@@ -1,11 +1,11 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {mkdtemp,rm}=require('node:fs/promises');
+const {mkdtemp,rm,mkdir,writeFile}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const {chromium}=require('playwright');
 
-const fixtures=[
+const shortFixtures=[
   ['harbor','夜の港','よ る の み な と'],
   ['cat','きゃっと','きゃ っ と'],
   ['rain','雨が止む','あ め が や む'],
@@ -14,10 +14,19 @@ const fixtures=[
   ['water','川の音','か わ の お と ~'],
 ];
 
+const longFixtures=[16,32,64].map(length=>{
+  const phrase='あ さ の ひ か り が ま ど に さ す か ぜ が ふ く'.split(' ');
+  const tokens=Array.from({length},(_,i)=>phrase[i%phrase.length]);
+  return ['long-'+length,tokens.join(''),tokens.join(' ')];
+});
+const fixtures=process.env.NOVA_FIXED_LYRICS_LONG==='1'?longFixtures:shortFixtures;
+
 async function main(){
   const origin=new URL(process.env.NOVA_FIXED_LYRICS_ORIGIN).origin;
   assert.equal(new URL(origin).hostname,'127.0.0.1');
   const dir=await mkdtemp(join(tmpdir(),'nova-fixed-lyrics-'));
+  const output=process.env.NOVA_FIXED_LYRICS_WAV_DIR;
+  if(output)await mkdir(output,{recursive:true});
   let context;
   async function open(profile){
     context=await chromium.launchPersistentContext(join(dir,profile),{
@@ -50,7 +59,7 @@ async function main(){
         const app=MusicStudio,repo=app.indexedDbRepository(),slots=reading.split(' ').length;
         const notes=Array.from({length:slots+2},(_,i)=>({id:'note-'+i,pitch:[62,65,67,69,67,65,64,62][(i+index)%8],startTick:i*240,durationTicks:200,velocity:76}));
         let p=app.makeProject({projectId:id,projectName:text,bpm:96,key:'Dm',
-          midiData:{ppq:480,tempo:96,totalTick:3840,tracks:[{id:'lead',name:'Lead',part:'melody',channel:1,notes},
+          midiData:{ppq:480,tempo:96,totalTick:Math.max(3840,(slots+2)*240),tracks:[{id:'lead',name:'Lead',part:'melody',channel:1,notes},
             {id:'bass',name:'Bass',part:'bass',channel:2,notes:[{id:'b1',pitch:43,startTick:0,durationTicks:480,velocity:70}]}]}});
         p=app.adoptLyricsAssignment(p,app.lyricsAssignmentPreview(p,{trackId:'lead',fromNote:2,toNote:slots+1,text,reading}));
         app.setRepository(repo);
@@ -85,6 +94,11 @@ async function main(){
       })));
       assert.ok(clips.every(clip=>clip.bytes>44&&clip.riff==='RIFF'));
       assert.notEqual(clips[0].sha256,clips[1].sha256);
+      if(output){
+        const wavs=await page.locator('audio[aria-label$="の旋律歌唱"]').evaluateAll(nodes=>nodes.map(node=>node.src.split(',')[1]));
+        for(const [i,side] of ['before','after'].entries())
+          await writeFile(join(output,id+'-'+side+'.wav'),Buffer.from(wavs[i],'base64'));
+      }
       if(index===0)await page.evaluate(()=>{
         const repo=window.fixedLyricsTestRepository,put=repo.compareAndPut;
         repo.compareAndPut=async function(...args){
@@ -116,19 +130,33 @@ async function main(){
         return {assetId:result.assetId,sha256:Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')};
       },{id,key:after.syllableAssignments[0].id});
       assert.equal(accepted.sha256,clips[1].sha256);
-      rows.push({id,notes:reading.split(' ').length,clips,accepted,expected:captured(await stored(page,id))});
+      const melody=project=>project.syllableAssignments[0].assignments.map(({pitch,startTick,durationTicks,token})=>({pitch,startTick,durationTicks,token}));
+      rows.push({id,text,reading,before:melody(before),after:melody(after),notes:reading.split(' ').length,clips,accepted,expected:captured(await stored(page,id))});
     }
-    const archive=await page.evaluate(async()=>Array.from(new Uint8Array(await (await MusicStudio.createLongWavArchive()).arrayBuffer())));
+    const archivePath=join(dir,'fixed-lyrics.nova-wav-archive');
+    const download=page.waitForEvent('download');
+    await page.evaluate(async()=>{
+      const archive=await MusicStudio.createLongWavArchive();
+      const url=URL.createObjectURL(archive),link=document.createElement('a');
+      link.href=url;link.download='fixed-lyrics.nova-wav-archive';link.click();
+    });
+    await (await download).saveAs(archivePath);
     await context.close();context=null;
     page=await open('source');
     for(const row of rows)assert.deepEqual(captured(await stored(page,row.id)),row.expected);
     await context.close();context=null;
     page=await open('restore');
-    const restored=await page.evaluate(async bytes=>{
-      const result=await MusicStudio.restoreLongWavArchive(new Blob([Uint8Array.from(bytes)]),{settings:false});
+    await page.evaluate(()=>{
+      const input=document.createElement('input');
+      input.type='file';input.id='fixed-lyrics-restore';document.body.append(input);
+    });
+    await page.locator('#fixed-lyrics-restore').setInputFiles(archivePath);
+    const restored=await page.evaluate(async()=>{
+      const file=document.getElementById('fixed-lyrics-restore').files[0];
+      const result=await MusicStudio.restoreLongWavArchive(file,{settings:false});
       if(!result.ok)throw Error(result.error);
       return result.projects;
-    },archive);
+    });
     for(const row of rows){
       const p=restored.find(p=>p.productionHistory.at(-1)?.sourceProjectId===row.id);
       // Archive restoration intentionally gives the audio blobs fresh IDs.
