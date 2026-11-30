@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-01 JST",
+  "cases": 6,
+  "validDrafts": 6,
+  "audibleSinsy": 6,
+  "accentReviewed": false,
+  "archiveCompared": 6,
+  "rows": [
+    {
+      "id": "port",
+      "slots": 7,
+      "elapsedMs": 2906,
+      "valid": true,
+      "text": "みなとのどこか",
+      "reading": "み な と の ど こ か",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 480044,
+          "sha256": "7f8bf891a4b10430d55cdc4874a04fd91a812ceed6938b459e8b70c5db243edf"
+        },
+        {
+          "bytes": 480044,
+          "sha256": "f339cf89aeed219c5f11c8117f18f5e184e2702b98433874fac991134aa1f949"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "1506eee1-ea12-4e94-aa06-294d921f6969",
+        "peak": 0.102142333984375,
+        "bytes": 480044,
+        "hash": "f339cf89aeed219c5f11c8117f18f5e184e2702b98433874fac991134aa1f949"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    },
+    {
+      "id": "cat",
+      "slots": 8,
+      "elapsedMs": 1368,
+      "valid": true,
+      "text": "きゃらきゃるきゃるきゃる",
+      "reading": "きゃ ら きゃ る きゃ る きゃ る",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 720044,
+          "sha256": "c9e5acab89e4fc6762e679d427bdcd726205c1c4bbedee9dfeb19520d5c9b86d"
+        },
+        {
+          "bytes": 720044,
+          "sha256": "b671a0d5e21abe4addda4bb6a65b5f384337320579609f8739dbfb47e94d8ac8"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "9d440471-6d59-4fd0-bc6e-55f1661a39c4",
+        "peak": 0.102630615234375,
+        "bytes": 720044,
+        "hash": "b671a0d5e21abe4addda4bb6a65b5f384337320579609f8739dbfb47e94d8ac8"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    },
+    {
+      "id": "rain",
+      "slots": 6,
+      "elapsedMs": 1349,
+      "valid": true,
+      "text": "あめのようす",
+      "reading": "あ め の よ う す",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 480044,
+          "sha256": "bfb10069d822905615720519c46b8937c0d07121edcc7fa76becd412265024bd"
+        },
+        {
+          "bytes": 480044,
+          "sha256": "66672a571f08f801c04c83e9412b8983d7ba1856e2803a59d73a60cbfc41312b"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "3e2103b0-e482-49d7-8557-ddc043da78ae",
+        "peak": 0.273681640625,
+        "bytes": 480044,
+        "hash": "66672a571f08f801c04c83e9412b8983d7ba1856e2803a59d73a60cbfc41312b"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    },
+    {
+      "id": "lamp",
+      "slots": 9,
+      "elapsedMs": 1382,
+      "valid": true,
+      "text": "せりふなのとうきり",
+      "reading": "せ り ふ な の と う き り",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 720044,
+          "sha256": "67f8a17dc39c20c27977dd689ebc4613100ff860caa50e1431921d280f12e601"
+        },
+        {
+          "bytes": 720044,
+          "sha256": "c5e2752126a699596af3be871945205db8b86da9d55965a52a3e9d6b54dd154e"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "06c6664b-67b6-457e-831f-2b11a0be95a2",
+        "peak": 0.12530517578125,
+        "bytes": 720044,
+        "hash": "c5e2752126a699596af3be871945205db8b86da9d55965a52a3e9d6b54dd154e"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    },
+    {
+      "id": "hill",
+      "slots": 5,
+      "elapsedMs": 1406,
+      "valid": true,
+      "text": "またあうひ",
+      "reading": "ま た あ う ひ",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 480044,
+          "sha256": "38883c2714a49e25851056bf4afdf1e20e4b658e7ea95dd67d184cb254fd8b5d"
+        },
+        {
+          "bytes": 480044,
+          "sha256": "41deb0cf1679444907c59107ae8b02abc9afbd062e7aae00587c9262c30d14a6"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "f550d953-374a-4980-8a86-d70de4bd0324",
+        "peak": 0.1148681640625,
+        "bytes": 480044,
+        "hash": "41deb0cf1679444907c59107ae8b02abc9afbd062e7aae00587c9262c30d14a6"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    },
+    {
+      "id": "water",
+      "slots": 10,
+      "elapsedMs": 1362,
+      "valid": true,
+      "text": "はるがゆる",
+      "reading": "は る が ゆ る ~ ~ ~ ~ ~",
+      "midiAndOutsideUnchanged": true,
+      "auditionMessage": "修正前後の歌声を試聴できます。",
+      "comparison": [
+        {
+          "bytes": 720044,
+          "sha256": "c1612dafac51f850258eea648dc4a473025598f72c32e65f6342c53f85a2df16"
+        },
+        {
+          "bytes": 720044,
+          "sha256": "1d110a5eeeb16c3c566717bdfeaf2608b795a881eefbad8e2b65fa420909bc04"
+        }
+      ],
+      "vocal": {
+        "ok": true,
+        "assetId": "fa5f014c-a6d0-4157-8774-19717247cc37",
+        "peak": 0.066314697265625,
+        "bytes": 720044,
+        "hash": "1d110a5eeeb16c3c566717bdfeaf2608b795a881eefbad8e2b65fa420909bc04"
+      },
+      "reopened": true,
+      "archiveRestored": true
+    }
+  ],
+  "runtime": {
+    "model": "Qwen2.5-1.5B-Instruct Q4_K_M",
+    "modelSha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    "planner": "llama.cpp b12843",
+    "singer": "Sinsy 0.92 / NIT SONG070 F001 0.90",
+    "browser": "Chromium headless shell on Linux"
+  },
+  "sourceHashes": {
+    "scripts/music-real-lyrics-browser.cjs": "17dbc90ef68e040256f6f667e6b48bbb8c3b8232c5e3a9f2df17e27ccc0faa38",
+    "music-studio.js": "53c58ea389e048f04e792bd31f2ab5fb7c17d9e128bae4be0e30d894662fa43e",
+    "tools/music-local-generation/serve.py": "7c87c79d82610ada2e424681c6ed926a60ec1158ff17ee8918680f47b87c4f00"
+  },
+  "qualityNotes": [
+    "Structural validity, synthesized output, and archive equality are technical evidence.",
+    "The lamp candidate omitted コーヒー, the rain candidate omitted the required sokuon, and the water candidate did not express the river theme.",
+    "Semantic, musical and lexical-accent acceptance is open."
+  ]
+}

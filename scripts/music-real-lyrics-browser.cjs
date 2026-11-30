@@ -68,6 +68,17 @@ async function main(){
         page=await open();
         continue;
       }
+      await page.getByRole('button',{name:'Sinsyで修正前後を試聴'}).click();
+      const auditionStatus=page.getByRole('status').filter({hasText:/修正前後の歌声を試聴できます|試聴を生成できません/});
+      const auditionMessage=await auditionStatus.textContent();
+      const comparison=await page.locator('audio[aria-label$="の歌声"]').evaluateAll(async nodes=>{
+        return Promise.all(nodes.map(async node=>{
+          const audio=Uint8Array.from(atob(node.src.split(',')[1]),c=>c.charCodeAt(0));
+          const digest=await crypto.subtle.digest('SHA-256',audio);
+          return {bytes:audio.byteLength,sha256:Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')};
+        }));
+      });
+      assert.deepEqual(await read(),before);
       await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).click();
       await page.getByRole('status').filter({hasText:'歌詞の音符割付を保存しました'}).waitFor();
       const after=await read(),record=after.syllableAssignments.at(-1);
@@ -85,7 +96,7 @@ async function main(){
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
         return {ok:peak>.001,assetId:result.assetId,peak,bytes:blob.size,hash};
       },{id:fixture.id,recordId:record.id});
-      rows.push({id:fixture.id,slots:fixture.slots,elapsedMs,valid:true,text:record.text,reading:record.reading,midiAndOutsideUnchanged:true,vocal});
+      rows.push({id:fixture.id,slots:fixture.slots,elapsedMs,valid:true,text:record.text,reading:record.reading,midiAndOutsideUnchanged:true,auditionMessage,comparison,vocal});
     }
     await context.close();context=null;
     page=await open();
@@ -117,7 +128,7 @@ async function main(){
         row.archiveRestored=true;
       }
     }
-    const report={date:'2026-11-30 JST',cases:rows.length,validDrafts:rows.filter(r=>r.valid).length,
+    const report={date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date())+' JST',cases:rows.length,validDrafts:rows.filter(r=>r.valid).length,
       audibleSinsy:rows.filter(r=>r.vocal?.ok).length,accentReviewed:false,archiveCompared:audibles.length,rows};
     if(process.env.NOVA_REAL_LYRICS_EVIDENCE)await writeFile(process.env.NOVA_REAL_LYRICS_EVIDENCE,JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify(report,null,2));
