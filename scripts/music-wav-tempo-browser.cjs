@@ -11,7 +11,7 @@ const runtime=['music-studio.html','music-studio.js','music-studio-ai-compositio
 const caseName='WAV tempo candidates include known musical pulse without changing project tempo';
 const root=resolve(__dirname,'..');
 
-function fixture(bpm,seconds,rate=22050,beatsPerBar=4){
+function fixture(bpm,seconds,rate=22050,beatsPerBar=4,options={}){
   const frames=rate*seconds,period=60/bpm;
   const wav=Buffer.alloc(44+frames*2);
   wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
@@ -21,11 +21,15 @@ function fixture(bpm,seconds,rate=22050,beatsPerBar=4){
   if(!bpm)return wav;
   for(let i=0;i<frames;i++){
     const time=i/rate,beat=Math.floor(time/period),beatTime=time-beat*period;
-    const accent=beat%beatsPerBar===0?1:.35;
+    const afterChange=options.meterAt!=null&&beat>=options.meterAt;
+    const meter=afterChange?3:beatsPerBar;
+    const barBeat=(beat-(afterChange?options.meterAt:0))%meter;
+    const accent=options.halfTime?(beat%2===0?1:.58):barBeat===0?1:.35;
     const kick=.55*accent*Math.sin(2*Math.PI*59*beatTime)*Math.exp(-beatTime*34);
     const note=[261.6,329.6,392,293.7][Math.floor(beat/beatsPerBar)%4];
     const chord=.15*Math.sin(2*Math.PI*note*time)+.08*Math.sin(2*Math.PI*note*1.5*time);
-    wav.writeInt16LE(Math.round(32767*(kick+chord)),44+i*2);
+    const sectionGain=options.sectionAt==null?1:(time<options.sectionAt ? .16 : 1);
+    wav.writeInt16LE(Math.round(32767*(kick+chord)*sectionGain),44+i*2);
   }
   return wav;
 }
@@ -62,14 +66,17 @@ async function main(){
     const files=[...([72,96,132,158].map(bpm=>({name:`pulse-${bpm}.wav`,bpm,buffer:fixture(bpm,16)}))),
       {name:'waltz-96.wav',bpm:96,meter:'3/4',buffer:fixture(96,22,24000,3)},
       {name:'quadruple-120.wav',bpm:120,meter:'4/4',buffer:fixture(120,22,24000,4)},
-      {name:'silent.wav',reason:'no-pulse',buffer:fixture(0,10)},
+      {name:'half-time-144.wav',bpm:144,top:true,buffer:fixture(144,20,24000,4,{halfTime:true})},
+      {name:'meter-switch.wav',bpm:120,meterChange:16,buffer:fixture(120,34,24000,4,{meterAt:32})},
+      {name:'section-switch.wav',bpm:120,section:10,buffer:fixture(120,22,24000,4,{sectionAt:10})},
+      {name:'silent.wav' ,reason:'no-pulse',buffer:fixture(0,10)},
       {name:'short.wav',reason:'short',buffer:fixture(120,4)}];
     if(process.env.NOVA_TEMPO_REFERENCE){
       const path=process.env.NOVA_TEMPO_REFERENCE;
       files.push({name:basename(path),bpm:Number(process.env.NOVA_TEMPO_REFERENCE_BPM),meter:process.env.NOVA_TEMPO_REFERENCE_METER,reference:true,buffer:readFileSync(path)});
     }
     const observed=[];
-    for(const {name,bpm,meter,reason,reference,buffer} of files){
+    for(const {name,bpm,meter,reason,reference,buffer,top,meterChange,section} of files){
       const input=page.getByLabel('BPMを調べるWAV');
       await input.setInputFiles({name,mimeType:'audio/wav',buffer});
       await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('tempo-check')?.tempoWavAnalysis!=null);
@@ -78,6 +85,15 @@ async function main(){
       if(bpm)assert.ok(result.candidates.some(c=>Math.abs(c.bpm-bpm)<=2),JSON.stringify({bpm,result}));
       else assert.deepEqual([result.reason,result.candidates],[reason,[]]);
       if(meter&&!reference)assert.equal(result.meters?.find(item=>Math.abs(item.bpm-bpm)<=2)?.meter,meter,JSON.stringify({name,result}));
+      if(top)assert.ok(Math.abs(result.candidates[0].bpm-bpm)<=2,JSON.stringify(result));
+      if(meterChange){
+        assert.ok(result.meterChanges.some(item=>item.from==='4/4'&&item.to==='3/4'&&Math.abs(item.seconds-meterChange)<=4),JSON.stringify(result));
+        assert.equal(await page.getByText('拍子の変化候補',{exact:true}).count(),1);
+      }
+      if(section){
+        assert.ok(result.sections.some(item=>Math.abs(item.seconds-section)<=1),JSON.stringify(result));
+        assert.equal(await page.getByText('セクション境界候補',{exact:true}).count(),1);
+      }
       const meterRows=await page.locator('li').filter({hasText:/^[34]\/4（/}).allTextContents();
       for(const item of result.meters??[])assert.ok(meterRows.includes(item.meter+'（'+item.bpm+' BPM）'));
       assert.equal(await page.evaluate(()=>MusicStudio.state.midiEditor.midiData.tempo),109);

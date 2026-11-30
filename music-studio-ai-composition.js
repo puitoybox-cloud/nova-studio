@@ -709,9 +709,55 @@
     }
     return candidates.sort((a,b)=>b.score-a.score);
   }
+  function wavMeterChanges(flux,hopsPerSecond,bpm){
+    const window=Math.round(20*60*hopsPerSecond/bpm);
+    const step=Math.round(window/4);
+    let previous=null,stable=null;
+    const changes=[];
+    for(let center=window>>1;center+Math.ceil(window/2)<=flux.length;center+=step){
+      const meters=wavMeterCandidates(flux.slice(center-(window>>1),center+Math.ceil(window/2)),hopsPerSecond,bpm);
+      const meter=meters[0]?.score>(meters[1]?.score??0)+.12?meters[0].meter:null;
+      if(meter&&meter===previous?.meter){
+        if(stable&&stable.meter!==meter){
+          const seconds=(stable.center+previous.center)/(2*hopsPerSecond);
+          changes.push({seconds:Number(seconds.toFixed(1)),from:stable.meter,to:meter,bpm});
+        }
+        stable={meter,center};
+      }
+      previous={meter,center};
+    }
+    return changes;
+  }
+  function wavSectionBoundaries(bands,hopsPerSecond){
+    const block=Math.round(hopsPerSecond),features=[];
+    for(let start=0;start+block<=bands.length;start+=block){
+      const sum=[0,0];
+      for(let i=start;i<start+block;i++){
+        sum[0]+=bands[i][0];
+        sum[1]+=bands[i][1];
+      }
+      features.push(sum.map(value=>value/block));
+    }
+    const contrast=[];
+    const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+    for(let i=3;i+3<=features.length;i++){
+      const before=features.slice(i-3,i),after=features.slice(i,i+3);
+      const mean=group=>[0,1].map(band=>group.reduce((sum,row)=>sum+row[band],0)/group.length);
+      const left=mean(before),right=mean(after);
+      if(Math.max(Math.hypot(...left),Math.hypot(...right))<.25)continue;
+      const difference=distance(left,right);
+      const drift=Math.max(...before.map(row=>distance(row,left)),...after.map(row=>distance(row,right)));
+      if(difference>=.45&&difference>drift*1.45)contrast.push({index:i,score:difference-drift});
+    }
+    const selected=[];
+    for(const point of contrast.sort((a,b)=>b.score-a.score)){
+      if(selected.every(other=>Math.abs(other.index-point.index)>=6))selected.push(point);
+    }
+    return selected.sort((a,b)=>a.index-b.index).map(point=>({seconds:Number((point.index*block/hopsPerSecond).toFixed(1))}));
+  }
   async function analyzeWavTempo(file){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
-    const limitSeconds=120,envelope=[];
+    const limitSeconds=120,envelope=[],bands=[];
     let frame=0,sampleRate=0,hop=0,levels=[],previous=[],low=[],samples=0;
     for await(const chunk of root.MusicStudio.pcmDecodeWavStream(file)){
       if(!sampleRate){
@@ -733,6 +779,7 @@
         if(++samples!==hop)continue;
         const log=levels.map(power=>Math.log1p(100*Math.sqrt(power/(hop*low.length))));
         if(previous.length)envelope.push(log.reduce((sum,value,j)=>sum+Math.max(0,value-previous[j]),0));
+        bands.push(log);
         previous=log;
         samples=0;levels.fill(0);
       }
@@ -741,8 +788,9 @@
     }
     if(!sampleRate||frame<sampleRate*6)return {candidates:[],reason:'short',seconds:sampleRate?frame/sampleRate:0};
     const seconds=frame/sampleRate,hopsPerSecond=sampleRate/hop;
+    const sections=wavSectionBoundaries(bands,hopsPerSecond);
     const strength=envelope.reduce((sum,x)=>sum+x,0)/envelope.length;
-    if(strength<.006)return {candidates:[],reason:'no-pulse',seconds};
+    if(strength<.006)return {candidates:[],reason:'no-pulse',seconds,sections};
     const flux=envelope.map(x=>Math.max(0,x-strength));
     const scoreAt=lag=>{
       let product=0,left=0,right=0;
@@ -771,7 +819,16 @@
       if(peak.score<peaks[0].score*.65||candidates.length===3)break;
       if(candidates.every(item=>Math.abs(item.bpm-peak.bpm)>2))candidates.push(peak);
     }
-    return {candidates,reason:candidates.length?'candidate':'no-pulse',seconds,meters:candidates.flatMap(({bpm})=>wavMeterCandidates(flux,hopsPerSecond,bpm).map(meter=>({...meter,bpm})))};
+    // A lag with a strong half-lag can be a half-time alias of an audible pulse.
+    // Keep both candidates and prefer the faster pulse only when it also fits well.
+    const leading=candidates[0];
+    const doubleIndex=leading?candidates.findIndex(({bpm,score})=>Math.abs(bpm-2*leading.bpm)<=2&&score>=leading.score*.82):-1;
+    if(doubleIndex>0)candidates.unshift(...candidates.splice(doubleIndex,1));
+    return {
+      candidates,reason:candidates.length?'candidate':'no-pulse',seconds,sections,
+      meters:candidates.flatMap(({bpm})=>wavMeterCandidates(flux,hopsPerSecond,bpm).map(meter=>({...meter,bpm}))),
+      meterChanges:candidates.length?wavMeterChanges(flux,hopsPerSecond,candidates[0].bpm):[]
+    };
   }
   async function analyzeWavChords(file,session,core){
     if(!file||file.size>32*1024*1024)throw Error('32 MB以内のPCM WAVを指定してください。');
