@@ -189,6 +189,7 @@ def draft_japanese_lyrics(port, data):
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
         'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
     }
+    failures = []
     for attempt in range(2):
         connection = HTTPConnection('127.0.0.1', port, timeout=45)
         try:
@@ -200,22 +201,35 @@ def draft_japanese_lyrics(port, data):
             try:
                 reply = json.loads(raw)
                 draft = json.loads(reply['choices'][0]['message']['content'])
-                if set(draft) != {'text'} or not isinstance(draft['text'], str) or len(draft['text']) > 2000:
-                    raise ValueError('incorrect lyrics')
-                text = draft['text'].strip()
-                spelling = re.sub(r'[、。！？\s]', '', unicodedata.normalize('NFC', text))
-                if not re.fullmatch(r'[ぁ-ゖー]+', spelling) or spelling[0] in 'ぁぃぅぇぉゃゅょゎー':
-                    raise ValueError('kana required')
+                if not isinstance(draft, dict) or set(draft) != {'text'} or not isinstance(draft['text'], str):
+                    raise ValueError('schema')
+                text = unicodedata.normalize('NFKC', draft['text'].strip())
+                spelling = re.sub(r'[、。!?\s]', '', text)
+                if not spelling or len(text) > 2000:
+                    raise ValueError('empty-or-oversize')
+                if not re.fullmatch(r'[ぁ-ゖー]+', spelling):
+                    raise ValueError('non-kana')
                 tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)
-                if any(token[0] in 'ぁぃぅぇぉゃゅょゎ' for token in tokens) or not 1 <= len(tokens) <= slots:
-                    raise ValueError('incorrect mora count')
+                if (spelling[0] == 'ー' or any(token[0] in 'ぁぃぅぇぉゃゅょゎ' for token in tokens)
+                        or any(len(token) > 1 and token[0] not in 'きぎしじちぢにひびぴみりふうてでとどゔくぐすずつ'
+                               for token in tokens)):
+                    raise ValueError('invalid-kana-reading')
+                if len(tokens) > slots:
+                    raise ValueError('mora-overflow')
                 tokens.extend(['~'] * (slots - len(tokens)))
-                return {'draft': {'text': text, 'tokens': tokens},
+                return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
                         'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
-            except (KeyError, IndexError, TypeError, ValueError):
+            except (KeyError, IndexError, TypeError, ValueError) as error:
+                reason = str(error) if type(error) is ValueError else 'schema'
+                failures.append(reason)
                 if attempt:
-                    raise ValueError('lyrics-model-output-invalid') from None
-                body['messages'].append({'role': 'user', 'content': f'{slots}モーラ以下の短い歌詞を、ひらがなだけで返してください。'})
+                    raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
+                guidance = {
+                    'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
+                    'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
+                    'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',
+                }.get(reason, '空でない歌詞をtextに入れ、指定のJSON形式で返してください。')
+                body['messages'].append({'role': 'user', 'content': guidance + f'{slots}モーラ以下で返してください。'})
         finally:
             connection.close()
 

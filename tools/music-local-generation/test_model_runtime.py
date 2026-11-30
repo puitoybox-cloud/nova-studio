@@ -31,6 +31,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.rt.InferenceSession.call_count, 2)
         self.assertEqual(self.digest.call_count, 3)
 
+    def test_bad_separate_candidate_does_not_evict_active_pair(self):
+        original, _ = self.load()
+        candidate = self.root / 'candidate'
+        candidate.mkdir()
+        for name, data in self.files.items():
+            (candidate / name).write_bytes(data)
+        (candidate / 'model_token.onnx').write_bytes(b'wrong')
+        with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+            runtime.load_runtime(candidate, self.manifest, self.digest, self.rt)
+        cached, reused = self.load()
+        self.assertTrue(reused)
+        self.assertIs(cached, original)
+        self.assertEqual(self.rt.InferenceSession.call_count, 2)
+
     def test_edit_with_restored_mtime_rejected(self):
         self.load(); p = self.root / 'model_base.onnx'; before = p.stat()
         p.write_bytes(b'evil'); os.utime(p, ns=(before.st_atime_ns, before.st_mtime_ns))

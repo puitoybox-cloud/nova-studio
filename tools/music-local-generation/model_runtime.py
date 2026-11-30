@@ -21,17 +21,22 @@ def load_runtime(weights, manifest, digest, rt, cancel=None):
     check = cancel or (lambda: None)
     with _LOCK:
         check()
+        # An invalid candidate in another directory must not evict a healthy active pair.
+        active_paths = tuple(row[0] for row in _cached[0][1]) if _cached else ()
+        replacing_active_files = bool(set(active_paths).intersection(map(str, paths)))
         try:
             signature = (json.dumps(manifest, sort_keys=True), fingerprint(paths))
             if _cached and _cached[0] == signature:
                 return _cached[1], True
-            # Release previous sessions before constructing a replacement pair.
-            _cached = None
             for name, expected in manifest['files'].items():
                 check()
                 if digest(weights / name) != expected['sha256']:
                     raise ValueError('model identity mismatch: ' + name)
             config = json.loads((weights / 'config.json').read_text())
+            if signature[1] != fingerprint(paths):
+                raise ValueError('model files changed during verification')
+            # Release the previous pair before ONNX opens the replacement to bound RAM.
+            _cached = None
             rt.disable_telemetry_events()
             options = rt.SessionOptions()
             options.intra_op_num_threads = 2
@@ -48,5 +53,6 @@ def load_runtime(weights, manifest, digest, rt, cancel=None):
             _cached = (signature, runtime)
             return runtime, False
         except BaseException:
-            _cached = None
+            if replacing_active_files:
+                _cached = None
             raise
