@@ -86,6 +86,24 @@ class PlannerTest(unittest.TestCase):
                         draft_japanese_lyrics(8791, data)
                 connection.return_value.close.assert_called()
 
+    @patch('serve.HTTPConnection')
+    def test_required_reading_rejects_lost_long_vowels_and_sokuon(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        data = {'instruction': '喫茶店の歌', 'source': '', 'slots': 8,
+                'requiredReading': 'こーひー'}
+        for required, wrong, good in [('こーひー', 'こひをのむ', 'こーひーをのむ'),
+                                      ('きっぷ', 'きぷをかう', 'きっぷをかう')]:
+            data['requiredReading'] = required
+            def payload(text):
+                return json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
+            response.read.side_effect = [payload(wrong), payload(wrong)]
+            with self.assertRaisesRegex(ValueError, 'required-reading-missing'):
+                draft_japanese_lyrics(8791, data)
+            response.read.side_effect = [payload(wrong), payload(good)]
+            result = draft_japanese_lyrics(8791, data)
+            self.assertEqual(result['draft']['text'], good)
+            self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
 
 
 if __name__ == '__main__':

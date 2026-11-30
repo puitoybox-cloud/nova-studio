@@ -21,6 +21,7 @@ from pathlib import Path
 from compose import compose, digest
 from cancellation import ComposerJobs
 from synthesis_process import run_synthesis
+from semantic_search import MaterialRanker
 
 from package_paths import web_root
 ROOT = web_root(Path(__file__).resolve().parent)
@@ -193,12 +194,19 @@ def draft_japanese_lyrics(port, data):
             or not isinstance(source, str) or len(source) > 2000
             or type(slots) is not int or not 1 <= slots <= 64):
         raise ValueError('invalid-lyrics-draft-input')
+    required = data.get('requiredReading', '')
+    if (not isinstance(required, str) or len(required) > 64
+            or required and not re.fullmatch(lyric_mora_pattern(slots), required)):
+        raise ValueError('invalid-required-lyric-reading')
+    prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
+    if required:
+        prompt['必ずそのまま含める読み'] = required
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
               'properties': {'text': {'type': 'string', 'pattern': lyric_mora_pattern(slots)}}}
     body = {
         'messages': [
             {'role': 'system', 'content': '日本語の歌詞を選択範囲だけ下書きしてください。参考歌詞があれば指示に沿って修正します。歌うときの表記を、ひらがなと長音だけでtextに返してください。例：ゆきがふる。拗音は「きゃ」のように続けて書きます。モーラ数は音符数以下にし、説明や漢字は書かないでください。'},
-            {'role': 'user', 'content': json.dumps({'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}, ensure_ascii=False)},
+            {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)},
         ],
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
         'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
@@ -230,6 +238,8 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
+                if required and required not in spelling:
+                    raise ValueError('required-reading-missing')
                 tokens.extend(['~'] * (slots - len(tokens)))
                 return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
                         'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
@@ -239,6 +249,7 @@ def draft_japanese_lyrics(port, data):
                 if attempt:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
+                    'required-reading-missing': f'指定された読み「{required}」を一字も変えずにtextへ入れてください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
                     'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',
@@ -316,6 +327,8 @@ def handler(options, port, token):
     remote = origin.startswith('https://')
     authority = origin.split('://', 1)[1]
     sessions = {}
+    semantic_directory = getattr(options, 'semantic_model', None)
+    semantic_ranker = MaterialRanker(semantic_directory, family=getattr(options, 'semantic_model_family', 'ruri')) if semantic_directory else None
     composer_jobs = ComposerJobs()
     singer_jobs = ComposerJobs(kind="sing", timeout=125)
     pairing = getattr(options, 'pairing', None)
@@ -378,7 +391,7 @@ def handler(options, port, token):
             if not self.allowed(): return self.send_error(403)
             if not self.authenticated(): return self.pairing_page()
             if self.path == '/__nova_generation/status':
-                return self.reply(200, {'token': token, 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
+                return self.reply(200, {'token': token, 'semanticSearch': bool(semantic_ranker and not remote), 'composer': bool(options.weights), 'planner': bool(getattr(options, 'planner_port', None)), 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
             # Never expose hidden files or runtime/model directories through static serving.
             from urllib.parse import unquote
             relative = unquote(self.path.split('?', 1)[0])
@@ -397,12 +410,22 @@ def handler(options, port, token):
             if self.allowed() and remote and self.path == '/__nova_generation/pair': return self.pair()
             if not self.authenticated() or not self.allowed() or self.headers.get('Origin') != origin or not secrets.compare_digest(self.headers.get('X-Nova-Generation', ''), token):
                 return self.send_error(403)
-            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
+            if self.path not in ['/__nova_generation/compose', '/__nova_generation/plan', '/__nova_generation/lyrics', '/__nova_generation/material-search', '/__nova_generation/sing', '/__nova_generation/cancel-compose', '/__nova_generation/cancel-sing']: return self.send_error(404)
             try:
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 1100000: return self.send_error(413)
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict): raise ValueError('generation-object-required')
+                if self.path == '/__nova_generation/material-search':
+                    if not semantic_ranker or remote:
+                        return self.reply(503, {'error': 'local-semantic-model-unavailable'})
+                    if not LOCK.acquire(blocking=False):
+                        return self.reply(409, {'error': 'generation-busy'})
+                    try:
+                        return self.reply(200, {'scores': semantic_ranker.rank(
+                            data.get('query'), data.get('descriptions'))})
+                    finally:
+                        LOCK.release()
                 if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
                     planner = getattr(options, 'planner_port', None)
                     if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
@@ -447,6 +470,8 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--port', type=int, default=8766); p.add_argument('--weights', type=Path)
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
+    p.add_argument('--semantic-model', type=Path, help='Local Ruri ONNX model and tokenizer directory')
+    p.add_argument('--semantic-model-family', choices=['ruri', 'e5', 'minilm'], default='ruri')
     p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
     p.add_argument('--lan-ip', help='Explicit private IPv4 address; HTTPS certificate required')
     p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)

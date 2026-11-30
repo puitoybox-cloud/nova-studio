@@ -187,3 +187,30 @@ Their SHA-256 digests are
 `165840dee502c0b95920584d37da7e4b3f504c80e969b7281e37958464bc8cf2`, respectively.
 Keep the Sinsy package notice and the separate HTS voice attribution with
 redistributed assets. Full native release dependency closure remains open.
+
+### 日本語の素材意味検索
+
+端末内ホストで `--semantic-model /絶対パス/semantic-ruri` を指定します。
+ONNX Runtime と NumPy は既存の推論環境を使用し、追加で
+`python -m pip install tokenizers==0.21.4` を実行します。
+指定するフォルダは配信するアプリの静的ファイル領域の外に置いてください。
+
+| 配置名 | 固定モデルのファイル | SHA-256 |
+|---|---|---|
+| model.onnx | [Ruri FP32 ONNX](https://huggingface.co/kens24481/ruri-v3-30m-onnx/blob/37cdd04ec40dc9e691b53011d4f53b5e17ecab99/onnx/model.onnx) | `96150feeedd0bddeb6d23e601814288ff362a3b62e93d04caf17d0d0432481e5` |
+| tokenizer.json | [Ruri tokenizer](https://huggingface.co/kens24481/ruri-v3-30m-onnx/blob/37cdd04ec40dc9e691b53011d4f53b5e17ecab99/tokenizer.json) | `0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062` |
+
+モデルとトークナイザーを配置してハッシュを照合し、素材パネルの「端末内AIで意味検索」を押します。
+検索対象は保存したMIDI素材とWAV素材です。曲全体と部分素材を区別せず、素材名・説明・曲の用途・
+MIDIトラック名を埋め込みで比較します。候補128件までを検索し、上位20件を表示します。
+検索時にモデルをダウンロードせず、検索文と素材情報はループバック接続のホストで処理します。
+
+Ruriの原モデルとONNX変換物はApache-2.0、基礎モデルのModernBERT-jaはMITです。
+[配布元のLICENSE・NOTICE・LICENSES](https://huggingface.co/kens24481/ruri-v3-30m-onnx/tree/37cdd04ec40dc9e691b53011d4f53b5e17ecab99)
+をモデルと一緒に保管してください。比較したE5のモデルカードはMIT、
+[MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/onnx)
+のモデルカードはApache-2.0です。推論依存物のライセンスは
+ONNX Runtime 1.23.2のwheelに同梱された `onnxruntime/LICENSE` と `ThirdPartyNotices.txt`、
+[Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE)、
+[NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt)を参照してください。
+機能評価はLinuxのCPUで実施しました。Intel向けの追加依存物の同梱と配布物のライセンス確認は未完了です。

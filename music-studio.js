@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.257';
+  const ASSET_VERSION='1.4.258';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -1229,9 +1229,9 @@
     return result;
   }
   async function localGenerationRequest(kind,payload,options={}){
-    if(!(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)||!['compose','plan','lyrics','sing','cancel-compose','cancel-sing'].includes(kind))throw Error('local-generation-host-required');
+    if(!(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)||!['compose','plan','lyrics','material-search','sing','cancel-compose','cancel-sing'].includes(kind))throw Error('local-generation-host-required');
     const statusResponse=await root.fetch('/__nova_generation/status',{signal:options.signal});if(!statusResponse.ok)throw Error('local-generation-host-required');
-    const status=await statusResponse.json();if(!(kind==='sing'||kind==='cancel-sing'?status.singer:['plan','lyrics'].includes(kind)?status.planner:status.composer))throw Error('local-generation-assets-not-configured');
+    const status=await statusResponse.json();if(!(kind==='sing'||kind==='cancel-sing'?status.singer:['plan','lyrics'].includes(kind)?status.planner:kind==='material-search'?status.semanticSearch:status.composer))throw Error('local-generation-assets-not-configured');
     const response=await root.fetch(`/__nova_generation/${kind}`,{method:'POST',headers:{'Content-Type':'application/json','X-Nova-Generation':status.token},body:JSON.stringify(payload),signal:options.signal});
     const result=await response.json();if(!response.ok)throw Error(result.error||'local-generation-failed');return result;
   }
@@ -1370,7 +1370,7 @@
     if(lyricsEditor.projectId!==id){
       const handoff=lyricsEditor.handoff;
       lyricsEditor.handoff=null;lyricsEditor.modelDraft?.controller.abort();lyricsEditor.modelDraft=null;
-      lyricsEditor.modelInstruction='';lyricsEditor.projectId=id;lyricsEditor.preview=null;lyricsEditor.pending=false;
+      lyricsEditor.modelInstruction='';lyricsEditor.requiredReading='';lyricsEditor.projectId=id;lyricsEditor.preview=null;lyricsEditor.pending=false;
       lyricsEditor.input=handoff?.project===project?handoff.input:null;
       lyricsEditor.message=lyricsEditor.input?'アシスタントで確認した対象を選びました。歌詞と読みを入力してください。':'';
     }
@@ -1378,7 +1378,7 @@
     const table=(rows,editable=false)=>`<div class="music-track-table-wrap"><table class="music-track-table"><thead><tr><th>Note（音符ID）</th><th>Tick（位置）</th><th>Reading（読み）</th></tr></thead><tbody>${(Array.isArray(rows)?rows:[]).map((a,index)=>`<tr><td>${escapeHtml(a?.noteId)}</td><td>${escapeHtml(a?.startTick)} / ${escapeHtml(a?.durationTicks)}</td><td>${editable?`<input type="text" maxlength="64" aria-label="Reading（音符${index+1}の読み）" value="${escapeHtml(a.token)}" onchange="${escapeHtml(`MusicStudio.editLyricsNoteToken(${JSON.stringify(id)},${index},this.value)`)}">`:escapeHtml(a?.extendsPrevious?'~（前の読みを伸ばす）':a?.token)}</td></tr>`).join('')}</tbody></table></div>`;
     return`<main class="music-studio-shell music-project-page music-lyrics-focused">${flowNavigation('プロジェクト詳細',`MusicStudio.openProject('${escapeHtml(id)}')`,'共通MIDIエディター',`MusicStudio.openMidiEditor('${escapeHtml(id)}')`)}<section class="music-project-panel"><h1>Lyrics / Notes（歌詞・音符割付）</h1><details class="music-lyrics-help"><summary>Guide（歌詞・読みの入力方法）</summary><p>漢字の歌詞とは別に、実際に歌わせる読みをかなで入力します。読みを空白で区切り、音符1つに1つ割り当てます。きゃ・きょうなど複数文字も1音符に入力できます。長く伸ばす次の音符は ~ を入力します。和音のある範囲は採用できません。</p></details><form id="musicLyricsForm" oninput="MusicStudio.changeLyricsAssignment()" onsubmit="MusicStudio.previewLyricsAssignment(event,'${escapeHtml(id)}')"><div class="music-form-grid"><label>Track（トラック）<select name="trackId" required><option value="">明示選択してください</option>${(project.midiData?.tracks||[]).filter(t=>t.part!=='drums'&&t.roleAssignment!=='drums'&&t.trackType!=='midi-drums'&&t.isDrum!==true).map(t=>`<option value="${escapeHtml(t.id)}"${t.id===input.trackId?' selected':''}>${escapeHtml(t.name||t.id)} / ${t.notes?.length||0}音</option>`).join('')}</select></label><label>First note（開始音符番号）<input name="fromNote" type="number" min="1" step="1" required value="${input.fromNote}"></label><label>Last note（終了音符番号）<input name="toNote" type="number" min="1" step="1" required value="${input.toNote}"></label><label class="music-span-2">Lyrics（歌詞）<textarea name="text" maxlength="10000" required>${escapeHtml(input.text)}</textarea></label><label class="music-span-2">Reading（読み・空白区切り）<textarea name="reading" maxlength="10000" required placeholder="き み と ~">${escapeHtml(input.reading)}</textarea></label></div><button type="button" class="music-secondary" onclick="MusicStudio.splitLyricsReading()">Split kana（かなの読みを分ける）</button>
       <button type="button" class="music-secondary" onclick="MusicStudio.extendLyricsReading()">末尾の読みを残りの音符へ伸ばす</button>
-      ${(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<div class="music-lyrics-model"><label>AI歌詞の指示<input name="lyricsInstruction" maxlength="1000" value="${escapeHtml(lyricsEditor.modelInstruction||'')}" oninput="event.stopPropagation()" ${lyricsEditor.modelDraft?'disabled':''}></label><button type="button" class="music-secondary" ${lyricsEditor.busy||lyricsEditor.modelDraft?'disabled':''} onclick="${escapeHtml(`MusicStudio.previewModelLyrics(${JSON.stringify(id)})`)}">端末内AIで歌詞候補を作成</button>${lyricsEditor.modelDraft?`<button type="button" onclick="${escapeHtml(`MusicStudio.cancelModelLyrics(${JSON.stringify(id)})`)}">AI歌詞候補を取消</button>`:''}<p>修正する場合は選択範囲の参考歌詞を入力してください。音符の音程と長さを保持します。</p></div>`:''}
+      ${(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<div class="music-lyrics-model"><label>AI歌詞の指示<input name="lyricsInstruction" maxlength="1000" value="${escapeHtml(lyricsEditor.modelInstruction||'')}" oninput="event.stopPropagation()" ${lyricsEditor.modelDraft?'disabled':''}></label><label>必ず含める読み（任意）<input name="requiredReading" maxlength="64" value="${escapeHtml(lyricsEditor.requiredReading||'')}" oninput="event.stopPropagation()" ${lyricsEditor.modelDraft?'disabled':''}></label><button type="button" class="music-secondary" ${lyricsEditor.busy||lyricsEditor.modelDraft?'disabled':''} onclick="${escapeHtml(`MusicStudio.previewModelLyrics(${JSON.stringify(id)})`)}">端末内AIで歌詞候補を作成</button>${lyricsEditor.modelDraft?`<button type="button" onclick="${escapeHtml(`MusicStudio.cancelModelLyrics(${JSON.stringify(id)})`)}">AI歌詞候補を取消</button>`:''}<p>修正する場合は選択範囲の参考歌詞を入力してください。音符の音程と長さを保持します。</p></div>`:''}
       <p data-lyrics-fit aria-live="polite">${escapeHtml(lyricsFitSummary(input))}</p><details class="music-lyrics-help"><summary>Notes（割付の確認方法）</summary><p>音符番号は開始位置順です。採用前に音符IDと位置を確認できます。AI候補の読みは採用前に確認してください。</p></details><button class="music-primary" type="submit"${lyricsEditor.busy?' disabled':''}>Preview（割付を確認）</button><button class="music-secondary" type="button" onclick="MusicStudio.cancelLyricsAssignment()"${lyricsEditor.busy?' disabled':''}>Cancel（取消）</button></form><p role="status">${escapeHtml(lyricsEditor.message)}</p>${preview?`<h2>Preview（採用前）</h2>${table(preview.assignments,true)}${valid?modelLyricsAuditionView(id,preview):''}${preview.conflicts?.length?`<h3>置き換える保存済みの読み</h3><ul>${preview.conflicts.map(row=>`<li>${escapeHtml(row.text)} · ${row.previous.length}音を置き換えます ${table(row.previous)}</li>`).join('')}</ul>`:''}<p>${valid?'MIDIの音程・長さは保持し、この割付を保存します。':'曲が変更されています。もう一度Previewしてください。'}</p><button class="music-primary" onclick="MusicStudio.saveLyricsAssignment('${escapeHtml(id)}')"${valid&&!lyricsEditor.busy?'':' disabled'}>Apply / Save（採用・保存）</button>`:''}<h2>Saved assignments（保存済み割付・歌声生成）</h2>${saved.map(r=>`<details data-score-return-key="${escapeHtml(JSON.stringify([id,r.id]))}"><summary>${escapeHtml(r.text)} / ${escapeHtml(r.trackId)}${r.stale?' / 要再確認：音符が変更されています':''}</summary>${table(r.assignments||[])}<button type="button" class="music-secondary" onclick="${escapeHtml(`MusicStudio.editSavedLyrics(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Edit / Regenerate（読み・音符を再編集）</button><button class="music-secondary" ${r.stale?'disabled ':''}onclick="${escapeHtml(`MusicStudio.exportLyricsScore(${JSON.stringify(id)},${JSON.stringify(r.id)})`)}">Export score（歌声用MusicXML）</button><p>保存済みの割付だけを出力。音高・長さ・休符・拍子・BPMを保持します。調号と音の強さは書出し対象外です。端末内Sinsy生成は専用ホストで利用できます。対応ソフト・音声素材の利用条件をご確認ください。</p>${scoreVocalReturnView(id,r)}${scoreVocalLinkedView(project,r)}</details>`).join('')||'<p>保存済みの割付はありません。</p>'}${lyricsReconciliationView(project)}</section></main>`;
   }
   function editSavedLyrics(id,recordId){
@@ -1511,27 +1511,35 @@
     try{
       const form=root.document.querySelector('#musicLyricsForm'),input=readLyricsInput();
       const instruction=form.elements.lyricsInstruction.value.trim();
+      const requiredReading=form.elements.requiredReading?.value.trim().normalize('NFKC')
+        .replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60))||'';
       const slots=input.toNote-input.fromNote+1;
       if(!instruction||instruction.length>1000||input.text.length>2000||!Number.isInteger(slots)||slots<1||slots>64)
         throw Error('指示・参考歌詞と1〜64音の範囲を指定してください。');
+      if(requiredReading&&(requiredReading.length>64||!/^[ぁ-ゖー]+$/u.test(requiredReading)||kanaReadingTokens(requiredReading).length>slots))
+        throw Error('音符数に収まる、空白なしのかなで必須の読みを入力してください。');
       // The existing preview validates the selected track and monophonic range before sending input.
       const range=lyricsAssignmentPreview(project,{...input,text:'あ',reading:Array(slots).fill('あ').join(' ')});
       adoptLyricsAssignment(project,range);
-      const job={controller:new AbortController(),input,previousPreview:lyricsEditor.preview,pending:lyricsEditor.pending,target:repository,generation:repositoryGeneration};
+      const job={controller:new AbortController(),input,requiredReading,previousPreview:lyricsEditor.preview,pending:lyricsEditor.pending,target:repository,generation:repositoryGeneration};
       lyricsEditor.modelDraft=job;
       lyricsEditor.input=input;
       lyricsEditor.preview=null;
       lyricsEditor.modelInstruction=instruction;
+      lyricsEditor.requiredReading=requiredReading;
       lyricsEditor.message='端末内のモデルで歌詞候補を作成しています。';
       requestPaint();
       try{
-        const result=await localGenerationRequest('lyrics',{instruction,source:input.text,slots},{signal:job.controller.signal});
+        const result=await localGenerationRequest('lyrics',{instruction,source:input.text,slots,...(requiredReading?{requiredReading}:{})},{signal:job.controller.signal});
         if(lyricsEditor.modelDraft!==job||lyricsEditor.projectId!==id||job.target!==repository||job.generation!==repositoryGeneration
             ||JSON.stringify(state.projects.find(item=>item.projectId===id))!==range.baseline||!currentRoute().endsWith('/lyrics-notes/'+encodeURIComponent(id)))return false;
         if(result.provider!=='loopback'||typeof result.model!=='string'||typeof result.draft?.text!=='string'
             ||!Array.isArray(result.draft.tokens)||result.draft.tokens.length!==slots
             ||result.draft.tokens.some(token=>typeof token!=='string'||!/^(?:[ぁ-ゖー]{1,8}|~)$/u.test(token)))
           throw Error('AIモデルから有効な歌詞と読みが返りませんでした。');
+        if(requiredReading&&(!result.draft.text.includes(requiredReading)||
+          !result.draft.tokens.filter(token=>token!=='~').join('').includes(requiredReading)))
+          throw Error('指定した必須の読みが歌詞候補に含まれていません。');
         const candidate={...input,text:result.draft.text,reading:result.draft.tokens.join(' ')};
         const preview=lyricsAssignmentPreview(project,candidate);
         adoptLyricsAssignment(project,preview);
@@ -1553,7 +1561,16 @@
     }finally{requestPaint();}
   }
   function readLyricsInput(){const f=root.document?.querySelector('#musicLyricsForm');if(!f)throw Error('lyrics-form-required');return{trackId:f.elements.trackId.value,fromNote:Number(f.elements.fromNote.value),toNote:Number(f.elements.toNote.value),text:f.elements.text.value,reading:f.elements.reading.value}}
-  function changeLyricsAssignment(){lyricsEditor.modelDraft?.controller.abort();lyricsEditor.modelDraft=null;lyricsEditor.input=readLyricsInput();const fit=root.document?.querySelector('[data-lyrics-fit]');if(fit)fit.textContent=lyricsFitSummary(lyricsEditor.input);lyricsEditor.pending=true;lyricsEditor.preview=null;lyricsEditor.message='入力が変わりました。Previewを再確認してください。';const button=root.document?.querySelector('[onclick^="MusicStudio.saveLyricsAssignment"]');if(button)button.disabled=true}
+  function changeLyricsAssignment(){
+    const draft=lyricsEditor.modelDraft;
+    if(draft?.ready&&draft.requiredReading){
+      if(localVocalJob?.draft===draft)cancelLocalScoreVocal(lyricsEditor.projectId);
+      draft.comparison=null;
+    }else{
+      draft?.controller.abort();
+      lyricsEditor.modelDraft=null;
+    }
+    lyricsEditor.input=readLyricsInput();const fit=root.document?.querySelector('[data-lyrics-fit]');if(fit)fit.textContent=lyricsFitSummary(lyricsEditor.input);lyricsEditor.pending=true;lyricsEditor.preview=null;lyricsEditor.message='入力が変わりました。Previewを再確認してください。';const button=root.document?.querySelector('[onclick^="MusicStudio.saveLyricsAssignment"]');if(button)button.disabled=true}
   function cancelLyricsAssignment(){if(lyricsEditor.busy)return;if(lyricsEditor.modelDraft)return cancelModelLyrics(lyricsEditor.projectId);lyricsEditor.preview=null;lyricsEditor.message='割付候補を取り消しました。';requestPaint()}
   function previewLyricsAssignment(event,id){event?.preventDefault?.();if(lyricsEditor.busy||lyricsEditor.modelDraft&&!lyricsEditor.modelDraft.ready)return;try{const p=state.projects.find(p=>p.projectId===id);lyricsEditor.input=readLyricsInput();lyricsEditor.preview=lyricsAssignmentPreview(p,lyricsEditor.input);lyricsEditor.pending=true;lyricsEditor.message='割付候補を確認してください。まだ保存していません。'}catch(e){lyricsEditor.preview=null;lyricsEditor.message='割付できません：'+e.message}requestPaint()}
   async function saveLyricsAssignment(id){
@@ -1561,6 +1578,9 @@
     const target=repository,storageGeneration=repositoryGeneration,preview=lyricsEditor.preview;lyricsEditor.busy=true;requestPaint();
     try{
       const guard=()=>{if(JSON.stringify(state.projects.find(p=>p.projectId===id))!==preview?.baseline||repository!==target||repositoryGeneration!==storageGeneration||lyricsEditor.projectId!==id||lyricsEditor.preview!==preview||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('lyrics-unsaved-or-stale-state')};guard();
+      const required=lyricsEditor.modelDraft?.requiredReading;
+      if(required&&(!preview.text.includes(required)||!preview.assignments.filter(row=>row.token!=='~').map(row=>row.token).join('').includes(required)))
+        throw Error('指定した必須の読みが変更されています。');
       const project=await target.get(id);guard();const updated=adoptLyricsAssignment(project,preview);automaticEditRecord(project,updated,'lyrics-editor');
       if(typeof target.compareAndPut!=='function')throw Error('lyrics-atomic-save-unavailable');
       const edit=updated.songVersions?.edits?.at(-1);
@@ -6830,6 +6850,8 @@
     const route=currentRoute(),signal=input.signal;
     materialSaving=true;
     try{
+      const description=String(input.description??'').trim();
+      if(description.length>1000)throw Error('material-description-too-long');
       const guard=()=>{
         if(signal?.aborted)throw Error('material-cancelled');
         if(repository!==target||currentRoute()!==route||workspaceBusy()||
@@ -6881,7 +6903,7 @@
         size:blob.size,frames:end-start,sampleRate,channels,hashes}];
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
-        sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,
+        sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,description,
         startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key});
       if(!validateProject(next).valid)throw Error('material-project-invalid');
       const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard);
@@ -6901,6 +6923,7 @@
     const command=escapeHtml(`MusicStudio.materialCaptureAudioSubmit(event,${JSON.stringify(p.projectId)})`);
     return `<form onsubmit="${command}"><label>原音声<select name="assetId">${options}</select></label>
       <label>音声素材名<input name="name" maxlength="120" required></label>
+      <label>検索用の説明<input name="description" maxlength="1000"></label>
       <label>開始フレーム<input name="startFrame" type="number" min="0" value="0"></label>
       <label>終了フレーム（空欄は末尾）<input name="endFrame" type="number" min="1"></label>
       <button>原音声からWAV素材を保存</button>
@@ -6912,7 +6935,7 @@
     const fields=event.target.elements,controller=new AbortController();
     materialAudioJob={id,controller};
     try{
-      const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,
+      const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,description:fields.description?.value,
         startFrame:fields.startFrame.value,endFrame:fields.endFrame.value||undefined,signal:controller.signal});
       notice(result.ok?'別のWAV素材に保存しました。':result.error,result.ok?'success':'error');
       return result;
@@ -7013,15 +7036,65 @@
   }
   function openDiagnosticRepair(){const panel=root.document?.querySelector?.('.music-song-versions');if(!panel)return false;panel.open=true;const input=panel.querySelector('[name=recoveryFile]');if(input){const details=input.closest('details');if(details)details.open=true;input.scrollIntoView?.({block:'center'});}else panel.scrollIntoView?.({block:'start'});return true;}
   function projectCostSummary(p){try{return root.MusicStudioAIWorkflow?.localCostSummary?.(p.aiWorkspace)||{status:'unavailable'}}catch(e){return{status:'unverified',error:e.message}}}
-  function productionToolsView(p){const h=escapeHtml,id=JSON.stringify(p.projectId),d=projectDiagnostics.get(p.projectId);return `<details><summary>診断・素材・AI料金</summary>${performanceView(p)}<button type="button" onclick="${h(`MusicStudio.productionDiagnose(${id})`)}">診断する（原本保持）</button>${d?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(d.baseline===JSON.stringify(p)?JSON.stringify(d.report,null,2):'曲が変更されています。再診断してください。')}</pre>`:''}<button type="button" onclick="MusicStudio.openDiagnosticRepair()">元ファイルの復旧画面を開く</button><p>録音の修復・退避はボーカル画面の未完了録音から選択します。欠落した依存ファイルはCheckpoints内の照合復旧を使用します。破損本体は置換しません。</p><p>AI料金：現在のアプリ内ローカル処理のAPI料金は0。有料処理・未確認料金は実行を拒否します。外部サービスでの利用額は確認できません。テスト用の月額上限・見積もり・精算は設定の有料AI管理で確認できます。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(JSON.stringify(projectCostSummary(p),null,2))}</pre><form onsubmit="event.preventDefault();MusicStudio.materialCaptureSubmit(event,${h(id)})"><label>素材名<input name="name" maxlength="120" required></label><label>検索用の説明<input name="description" maxlength="1000"></label><label>開始tick<input name="startTick" type="number" min="0" value="0"></label><label>終了tick（空欄は曲末）<input name="endTick" type="number" min="1"></label><button>現在のMIDIを素材保存</button></form><p>MIDIだけを保存します。音声・歌詞・外部音源設定は含みません。境界をまたぐ音符は拒否します。</p>${materialAudioForm(p)}<form onsubmit="event.preventDefault();MusicStudio.materialSearchSubmit(event)"><label>素材名・説明<input name="query" maxlength="240"></label><label>Key<input name="key" maxlength="8" placeholder="Am"></label><label>最低BPM<input name="minBpm" type="number" min="20" max="400" step="any"></label><label>最高BPM<input name="maxBpm" type="number" min="20" max="400" step="any"></label><button>検索</button></form><button type="button" onclick="${h(`MusicStudio.materialExport(${id})`)}">MIDI素材JSONを書き出す</button><form onsubmit="event.preventDefault();MusicStudio.materialImportSubmit(event,${h(id)})"><label>MIDI素材JSON<input type="file" name="materialFile" accept=".json,application/json" required></label><button>このプロジェクトへ素材を読み込む</button></form><div id="music-material-results">${materialResults('')}</div></details>`;}
-  function materialResults(query,filters){const h=escapeHtml,keys=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B','Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];return materialSearch(query,filters).map(m=>`<form onsubmit="event.preventDefault();MusicStudio.materialCreateSubmit(event,${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><label>BPM（新しい曲のテンポ）<input name="bpm" type="number" min="20" max="400" step="any" value="${h(m.bpm)}"></label><label>合わせるKey（同じ長調・短調のみ）<select name="targetKey" onchange="if(this.value)this.form.elements.semitones.value='0'"><option value="">手動の移調を使う</option>${keys.map(key=>`<option value="${h(key)}">${h(key)}</option>`).join('')}</select></label><label>手動の移調（半音）<input name="semitones" type="number" min="-24" max="24" value="0"></label><p>Keyを選ぶと、素材を移調し、MIDIの調号も更新します。元素材・元プロジェクトは変更しません。長調から短調への変更は自動変換しません。</p><button>別プロジェクトを作成</button></form>`).join('')||'<p>一致する素材はありません。</p>';}
+  function productionToolsView(p){const h=escapeHtml,id=JSON.stringify(p.projectId),d=projectDiagnostics.get(p.projectId);return `<details><summary>診断・素材・AI料金</summary>${performanceView(p)}<button type="button" onclick="${h(`MusicStudio.productionDiagnose(${id})`)}">診断する（原本保持）</button>${d?`<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(d.baseline===JSON.stringify(p)?JSON.stringify(d.report,null,2):'曲が変更されています。再診断してください。')}</pre>`:''}<button type="button" onclick="MusicStudio.openDiagnosticRepair()">元ファイルの復旧画面を開く</button><p>録音の修復・退避はボーカル画面の未完了録音から選択します。欠落した依存ファイルはCheckpoints内の照合復旧を使用します。破損本体は置換しません。</p><p>AI料金：現在のアプリ内ローカル処理のAPI料金は0。有料処理・未確認料金は実行を拒否します。外部サービスでの利用額は確認できません。テスト用の月額上限・見積もり・精算は設定の有料AI管理で確認できます。</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${h(JSON.stringify(projectCostSummary(p),null,2))}</pre><form onsubmit="event.preventDefault();MusicStudio.materialCaptureSubmit(event,${h(id)})"><label>素材名<input name="name" maxlength="120" required></label><label>検索用の説明<input name="description" maxlength="1000"></label><label>開始tick<input name="startTick" type="number" min="0" value="0"></label><label>終了tick（空欄は曲末）<input name="endTick" type="number" min="1"></label><button>現在のMIDIを素材保存</button></form><p>MIDIだけを保存します。音声・歌詞・外部音源設定は含みません。境界をまたぐ音符は拒否します。</p>${materialAudioForm(p)}<form onsubmit="event.preventDefault();MusicStudio.materialSearchSubmit(event)"><label>素材名・説明<input name="query" maxlength="240"></label><label>Key<input name="key" maxlength="8" placeholder="Am"></label><label>最低BPM<input name="minBpm" type="number" min="20" max="400" step="any"></label><label>最高BPM<input name="maxBpm" type="number" min="20" max="400" step="any"></label><button>検索</button>${root.location?.hostname==='127.0.0.1'?'<button name="semantic" value="yes">端末内AIで意味検索</button>':''}</form><button type="button" onclick="${h(`MusicStudio.materialExport(${id})`)}">MIDI素材JSONを書き出す</button><form onsubmit="event.preventDefault();MusicStudio.materialImportSubmit(event,${h(id)})"><label>MIDI素材JSON<input type="file" name="materialFile" accept=".json,application/json" required></label><button>このプロジェクトへ素材を読み込む</button></form><div id="music-material-results">${materialResults('')}</div></details>`;}
+  function materialResults(query,filters,rows=materialSearch(query,filters)){const h=escapeHtml,keys=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B','Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];return rows.map(m=>m.wav?`<form onsubmit="event.preventDefault();MusicStudio.pcmDownloadLongOriginal(${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><button>WAVをダウンロード</button></form>`:`<form onsubmit="event.preventDefault();MusicStudio.materialCreateSubmit(event,${h(JSON.stringify(m.owner))},${h(JSON.stringify(m.id))})"><p>${h(m.name)} · ${h(m.description)} · ${h(m.key||'Key未設定')} / ${h(m.bpm)} BPM</p><label>BPM（新しい曲のテンポ）<input name="bpm" type="number" min="20" max="400" step="any" value="${h(m.bpm)}"></label><label>合わせるKey（同じ長調・短調のみ）<select name="targetKey" onchange="if(this.value)this.form.elements.semitones.value='0'"><option value="">手動の移調を使う</option>${keys.map(key=>`<option value="${h(key)}">${h(key)}</option>`).join('')}</select></label><label>手動の移調（半音）<input name="semitones" type="number" min="-24" max="24" value="0"></label><p>Keyを選ぶと、素材を移調し、MIDIの調号も更新します。元素材・元プロジェクトは変更しません。長調から短調への変更は自動変換しません。</p><button>別プロジェクトを作成</button></form>`).join('')||'<p>一致する素材はありません。</p>';}
   async function materialCaptureSubmit(event,id){const f=event.target.elements,input={name:f.name.value,description:f.description.value,startTick:Number(f.startTick.value)};if(f.endTick.value)input.endTick=Number(f.endTick.value);const r=await materialCapture(id,input);notice(r.ok?'MIDI素材を保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
   async function materialCreateSubmit(event,owner,id){const f=event.target.elements,r=await materialCreate(owner,id,{bpm:Number(f.bpm.value),semitones:Number(f.semitones.value),...(f.targetKey?.value?{targetKey:f.targetKey.value}:{})});notice(r.ok?'別プロジェクトに保存しました。':r.error,r.ok?'success':'error');requestPaint();return r;}
-  function materialSearchSubmit(event){
+  function semanticMaterialRows(filters){
+    const midi=materialSearch('',filters);
+    const wav=state.projects.flatMap(project=>{
+      const history=new Map((project.productionHistory||[])
+        .filter(event=>event.type==='audio-material-capture').map(event=>[event.assetId,event]));
+      return (project.longWavAssets||[]).flatMap(asset=>{
+        const capture=history.get(asset.id);
+        if(!capture)return [];
+        const bpm=capture.bpm,key=capture.key;
+        if(bpm<Number(filters.minBpm||20)||bpm>Number(filters.maxBpm||400))return [];
+        if(filters.key){
+          const actual=parseTonalKey(key),wanted=parseTonalKey(filters.key);
+          if(key!==filters.key&&(!actual||!wanted||actual.pitch!==wanted.pitch||actual.minor!==wanted.minor))return [];
+        }
+        return [{id:asset.id,owner:project.projectId,name:asset.name,description:capture.description||'',bpm,key,wav:true}];
+      });
+    });
+    return [...midi,...wav];
+  }
+  let materialSearchRequest=0;
+  async function materialSearchSubmit(event){
     const el=root.document?.getElementById('music-material-results'),fields=event.target.elements;
     if(!el)return;
-    try{el.innerHTML=materialResults(fields.query.value,{key:fields.key?.value,minBpm:fields.minBpm?.value,maxBpm:fields.maxBpm?.value});}
-    catch(error){el.textContent=error.message;}
+    const request=++materialSearchRequest,query=fields.query.value.trim();
+    const filters={key:fields.key?.value,minBpm:fields.minBpm?.value,maxBpm:fields.maxBpm?.value};
+    try{
+      if(event.submitter?.name!=='semantic'){
+        el.innerHTML=materialResults(query,filters);
+        return;
+      }
+      if(!query)throw Error('曲調や場面を入力してください。');
+      const rows=semanticMaterialRows(filters);
+      if(!rows.length){el.innerHTML=materialResults('',filters,[]);return;}
+      if(rows.length>128)throw Error('BPMまたはKeyで候補を128件以下に絞ってください。');
+      const describe=m=>{
+        const owner=state.projects.find(p=>p.projectId===m.owner);
+        const instruments=(m.midiData?.tracks||[]).map(t=>t.name||t.part).filter(Boolean).join('、');
+        return [m.name,m.description,owner?.purpose,instruments].filter(Boolean).join('。').slice(0,1600);
+      };
+      const descriptions=rows.map(describe);
+      el.textContent='端末内AIで意味を比較しています。';
+      const {scores}=await localGenerationRequest('material-search',{query,descriptions});
+      if(request!==materialSearchRequest||!el.isConnected)return;
+      if(!Array.isArray(scores)||scores.length!==rows.length||scores.some(score=>!Number.isFinite(score)))
+        throw Error('意味検索の応答を確認できません。');
+      const current=semanticMaterialRows(filters);
+      if(JSON.stringify(current)!==JSON.stringify(rows)||JSON.stringify(current.map(describe))!==JSON.stringify(descriptions))
+        throw Error('素材が更新されました。再検索してください。');
+      const ranked=rows.map((material,index)=>({material,score:scores[index]}))
+        .sort((a,b)=>b.score-a.score).slice(0,20).map(row=>row.material);
+      el.innerHTML=materialResults('',filters,ranked);
+    }catch(error){
+      if(request===materialSearchRequest&&el.isConnected)el.textContent=error.message==='local-generation-assets-not-configured'
+        ?'端末内意味検索モデルを起動してください。':error.message;
+    }
   }
   Object.assign(api,{performanceDiagnose,performanceReduce,performanceView,previewProductionRequest,materialExport,materialImport,materialImportSubmit,openDiagnosticRepair,materialValidate,materialCapture,materialCaptureAudio,materialCaptureAudioSubmit,cancelMaterialAudio,materialCreate,materialKeyShift,materialSearch,materialCaptureSubmit,materialCreateSubmit,materialSearchSubmit,productionDiagnose,productionToolsView});
   const managementScopes={train:'学習',generate:'生成',publish:'公開',redistribute:'再配布'};
