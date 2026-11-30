@@ -10,6 +10,7 @@ const root=resolve(__dirname,'..');
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
 const projectId='rain-lyrics';
 const idPath='#music-studio/lyrics-notes/'+projectId;
+const singerPort=process.env.NOVA_TEST_SINGER_PORT;
 
 async function main(){
   const server=createServer((req,res)=>{
@@ -23,12 +24,29 @@ async function main(){
   const profile=mkdtempSync(join(tmpdir(),'nova-lyrics-model-'));
   let browser;
   let calls=0;
+  const sung=[];
   async function open(){
     browser=await chromium.launchPersistentContext(profile,{headless:true,executablePath:process.env.CHROME_EXECUTABLE});
     await browser.route('**/*',async route=>{
       const url=route.request().url();
       if(!url.startsWith(origin+'/'))return route.abort();
-      if(url===origin+'/__nova_generation/status')return route.fulfill({json:{planner:true,token:'fixture-token'}});
+      if(url===origin+'/__nova_generation/status')return route.fulfill({json:{planner:true,singer:Boolean(singerPort),token:'fixture-token'}});
+      if(url===origin+'/__nova_generation/sing'&&singerPort){
+        const singer='http://127.0.0.1:'+singerPort;
+        const status=await (await fetch(singer+'/__nova_generation/status')).json();
+        const body=route.request().postDataJSON();
+        const response=await fetch(singer+'/__nova_generation/sing',{method:'POST',headers:{
+          Origin:singer,'Content-Type':'application/json','X-Nova-Generation':status.token
+        },body:JSON.stringify(body)});
+        const result=await response.json();
+        if(response.ok){
+          const wav=Buffer.from(result.wavBase64,'base64');
+          assert.equal(wav.toString('ascii',0,4),'RIFF');
+          assert.ok(wav.length>44);
+          sung.push({wav,score:body.scoreXML});
+        }
+        return route.fulfill({status:response.status,json:result});
+      }
       if(url!==origin+'/__nova_generation/lyrics')return route.continue();
       assert.equal(route.request().headers()['x-nova-generation'],'fixture-token');
       assert.deepEqual(route.request().postDataJSON(),{instruction:'旅立ちの情景にする',source:'白い',slots:2});
@@ -67,7 +85,18 @@ async function main(){
     await request(page);
     await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).waitFor();
     assert.deepEqual(await stored(page),before);
+    if(singerPort){
+      await page.getByRole('button',{name:'Sinsyで修正前後を試聴'}).click();
+      await page.locator('audio[aria-label="変更後の歌声"]').waitFor();
+      assert.equal(sung.length,2);
+      assert.match(sung[0].score,/<text>し<\/text>/);
+      assert.match(sung[1].score,/<text>そ<\/text>/);
+      assert.doesNotMatch(sung[0].score,/<text>く<\/text>/);
+      assert.notDeepEqual(sung[0].wav,sung[1].wav);
+      assert.deepEqual(await stored(page),before);
+    }
     await page.getByRole('button',{name:'AI歌詞候補を取消',exact:true}).click();
+    assert.equal(await page.locator('audio[aria-label="変更後の歌声"]').count(),0);
     assert.equal(await page.locator('[name=text]').inputValue(),'白い');
     await apply.waitFor();
     assert.equal(await page.locator('[name=reading]').inputValue(),'し ろ');
@@ -89,7 +118,7 @@ async function main(){
     await page.locator('#musicLyricsForm').waitFor();
     assert.deepEqual(await stored(page),after);
     assert.equal(calls,3);
-    console.log(JSON.stringify({fixtureModel:true,requests:calls,invalidTokensRejected:true,cancelUnchanged:true,previousPreviewRestored:true,midiUnchanged:true,outsideNotesAndReadingsUnchanged:true,fullRestart:true}));
+    console.log(JSON.stringify({fixtureModel:true,actualSinsyComparisons:sung.length,requests:calls,invalidTokensRejected:true,cancelUnchanged:true,previousPreviewRestored:true,midiUnchanged:true,outsideNotesAndReadingsUnchanged:true,fullRestart:true}));
   }finally{
     await browser?.close();
     rmSync(profile,{recursive:true,force:true});
