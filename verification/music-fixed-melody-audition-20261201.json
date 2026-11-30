@@ -186,7 +186,8 @@
     "modelSha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
     "planner": "llama.cpp b12843",
     "singer": "Sinsy 0.92 / NIT SONG070 F001 0.90",
-    "browser": "Chromium headless shell on Linux"
+    "browser": "Chromium headless shell on Linux",
+    "modelBytes": 1117320736
   },
   "sourceHashes": {
     "scripts/music-real-lyrics-browser.cjs": "17dbc90ef68e040256f6f667e6b48bbb8c3b8232c5e3a9f2df17e27ccc0faa38",
@@ -197,5 +198,234 @@
     "Structural validity, synthesized output, and archive equality are technical evidence.",
     "The lamp candidate omitted コーヒー, the rain candidate omitted the required sokuon, and the water candidate did not express the river theme.",
     "Semantic, musical and lexical-accent acceptance is open."
-  ]
+  ],
+  "draftMedianMs": 1375.0,
+  "secondModel": {
+    "date": "2026-12-01 JST",
+    "cases": 6,
+    "validDrafts": 6,
+    "audibleSinsy": 6,
+    "accentReviewed": false,
+    "archiveCompared": 6,
+    "rows": [
+      {
+        "id": "port",
+        "slots": 7,
+        "elapsedMs": 3390,
+        "valid": true,
+        "text": "ゆきがふるかわ",
+        "reading": "ゆ き が ふ る か わ",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 480044,
+            "sha256": "7f8bf891a4b10430d55cdc4874a04fd91a812ceed6938b459e8b70c5db243edf"
+          },
+          {
+            "bytes": 480044,
+            "sha256": "184d927c42c7299215fb80c156e8bf15cd3b8768f1edeafb0a902fdb9a60727c"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "f356ad5f-b83d-481a-a8d3-ad434bacdbcc",
+          "peak": 0.155670166015625,
+          "bytes": 480044,
+          "hash": "184d927c42c7299215fb80c156e8bf15cd3b8768f1edeafb0a902fdb9a60727c"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      },
+      {
+        "id": "cat",
+        "slots": 8,
+        "elapsedMs": 2381,
+        "valid": true,
+        "text": "ゆきがふるきゃ",
+        "reading": "ゆ き が ふ る きゃ ~ ~",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 720044,
+            "sha256": "c9e5acab89e4fc6762e679d427bdcd726205c1c4bbedee9dfeb19520d5c9b86d"
+          },
+          {
+            "bytes": 720044,
+            "sha256": "baa93e2a820493dbed0a0d2b6aa8d9b06d3ae505f4061c446f88c2a6931a0427"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "bc1524a9-55be-485e-af76-8b17bf7a3f6b",
+          "peak": 0.097320556640625,
+          "bytes": 720044,
+          "hash": "baa93e2a820493dbed0a0d2b6aa8d9b06d3ae505f4061c446f88c2a6931a0427"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      },
+      {
+        "id": "rain",
+        "slots": 6,
+        "elapsedMs": 1868,
+        "valid": true,
+        "text": "あめがふる",
+        "reading": "あ め が ふ る ~",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 480044,
+            "sha256": "bfb10069d822905615720519c46b8937c0d07121edcc7fa76becd412265024bd"
+          },
+          {
+            "bytes": 480044,
+            "sha256": "b785e25757ca14de3e358ee1e14cf69f2239a791e4078d337947275d8fbafd3c"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "d1b64dde-71e3-4edf-ab00-601a81814f04",
+          "peak": 0.13079833984375,
+          "bytes": 480044,
+          "hash": "b785e25757ca14de3e358ee1e14cf69f2239a791e4078d337947275d8fbafd3c"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      },
+      {
+        "id": "lamp",
+        "slots": 9,
+        "elapsedMs": 2404,
+        "valid": true,
+        "text": "ゆきがふるきゃくさくゃ",
+        "reading": "ゆ き が ふ る きゃ く さ くゃ",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 720044,
+            "sha256": "67f8a17dc39c20c27977dd689ebc4613100ff860caa50e1431921d280f12e601"
+          },
+          {
+            "bytes": 720044,
+            "sha256": "1de76932d829a3e1fcaa762d37433008200b889447b7cde9f1a535f5d08dd477"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "1be0af0b-a313-4130-b2f3-ba3e12c6887b",
+          "peak": 0.121856689453125,
+          "bytes": 720044,
+          "hash": "1de76932d829a3e1fcaa762d37433008200b889447b7cde9f1a535f5d08dd477"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      },
+      {
+        "id": "hill",
+        "slots": 5,
+        "elapsedMs": 2407,
+        "valid": true,
+        "text": "またみちを",
+        "reading": "ま た み ち を",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 480044,
+            "sha256": "38883c2714a49e25851056bf4afdf1e20e4b658e7ea95dd67d184cb254fd8b5d"
+          },
+          {
+            "bytes": 480044,
+            "sha256": "708149d59c73139d844d06cee07ec02bd2104699fb591fd2d4621865128c0948"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "721b04ce-1f37-4879-8387-cc80925af909",
+          "peak": 0.100982666015625,
+          "bytes": 480044,
+          "hash": "708149d59c73139d844d06cee07ec02bd2104699fb591fd2d4621865128c0948"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      },
+      {
+        "id": "water",
+        "slots": 10,
+        "elapsedMs": 1890,
+        "valid": true,
+        "text": "ゆきがふる",
+        "reading": "ゆ き が ふ る ~ ~ ~ ~ ~",
+        "midiAndOutsideUnchanged": true,
+        "auditionMessage": "修正前後の歌声を試聴できます。",
+        "comparison": [
+          {
+            "bytes": 720044,
+            "sha256": "c1612dafac51f850258eea648dc4a473025598f72c32e65f6342c53f85a2df16"
+          },
+          {
+            "bytes": 720044,
+            "sha256": "eab919ec0a6cf79bcda03ea84b1d71492119f149fa42d124a931b33f786dc58b"
+          }
+        ],
+        "vocal": {
+          "ok": true,
+          "assetId": "06ba06f2-5c7c-4d77-8605-2befcd76ac50",
+          "peak": 0.083770751953125,
+          "bytes": 720044,
+          "hash": "eab919ec0a6cf79bcda03ea84b1d71492119f149fa42d124a931b33f786dc58b"
+        },
+        "reopened": true,
+        "archiveRestored": true
+      }
+    ],
+    "runtime": {
+      "model": "Qwen3-1.7B Q8_0",
+      "modelBytes": 1834426016,
+      "modelSha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+      "peakPlannerRssKiB": 2365496
+    },
+    "draftMedianMs": 2392.5,
+    "qualityNotes": [
+      "The port, lamp and river drafts missed requested subject matter. The rain draft omitted the required sokuon."
+    ]
+  },
+  "promptTrial": {
+    "adopted": false,
+    "draftMedianMs": 1886.5,
+    "peakPlannerRssKiB": 1939824,
+    "validDrafts": 6,
+    "archiveCompared": 6,
+    "drafts": [
+      {
+        "id": "port",
+        "text": "みなとのしずく"
+      },
+      {
+        "id": "cat",
+        "text": "きゃのきゃきゃきゃきゃきゃきゃ"
+      },
+      {
+        "id": "rain",
+        "text": "あめがゆるい"
+      },
+      {
+        "id": "lamp",
+        "text": "ひらがなはひらがな"
+      },
+      {
+        "id": "hill",
+        "text": "またあうま"
+      },
+      {
+        "id": "water",
+        "text": "せせらぎがゆきゆき"
+      }
+    ],
+    "reason": "Natural-language guidance without examples still missed explicit words and prompted repetitive phrases."
+  }
 }
