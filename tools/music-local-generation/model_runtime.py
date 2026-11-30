@@ -22,6 +22,28 @@ def production_tokenizer():
     return tokenizer
 
 
+def verify_cache_contract(session, graph):
+    inputs = {item.name: item for item in session.get_inputs()}
+    outputs = {item.name: item for item in session.get_outputs()}
+    primary_in, primary_out = ({'x'}, {'hidden'}) if graph == 'base' else ({'x', 'hidden'}, {'y'})
+    past = set(inputs) - primary_in
+    present = set(outputs) - primary_out
+    if not (primary_in <= inputs.keys() and primary_out <= outputs.keys() and past):
+        raise ValueError(f'incompatible ONNX {graph} graph: missing decoder inputs or cache')
+    if any(not key.startswith('past_key_values.') for key in past):
+        raise ValueError(f'incompatible ONNX {graph} graph: unexpected decoder inputs')
+    pairs = {key: 'present.' + key.removeprefix('past_key_values.') for key in past}
+    if set(pairs.values()) != present:
+        raise ValueError(f'incompatible ONNX {graph} graph: cache outputs do not match inputs')
+    for key, output in pairs.items():
+        before, after = inputs[key], outputs[output]
+        if (before.type != 'tensor(float)' or after.type != 'tensor(float)'
+                or len(before.shape) != 4 or len(after.shape) != 4
+                or any(type(before.shape[i]) is not int or before.shape[i] < 1
+                       or before.shape[i] != after.shape[i] for i in (1, 3))):
+            raise ValueError(f'incompatible ONNX {graph} graph: cache tensor shape or type')
+
+
 def load_runtime(weights, manifest, digest, rt, cancel=None):
     global _cached
     weights = Path(weights).resolve(strict=True)
@@ -56,8 +78,10 @@ def load_runtime(weights, manifest, digest, rt, cancel=None):
             models = []
             for name in ['base', 'token']:
                 check()
-                models.append(rt.InferenceSession(str(weights / ('model_' + name + '.onnx')),
-                              sess_options=options, providers=['CPUExecutionProvider']))
+                session = rt.InferenceSession(str(weights / ('model_' + name + '.onnx')),
+                                              sess_options=options, providers=['CPUExecutionProvider'])
+                verify_cache_contract(session, name)
+                models.append(session)
             check()
             if signature != (json.dumps(manifest, sort_keys=True), fingerprint(paths)):
                 raise ValueError('model files changed during load')
