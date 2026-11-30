@@ -194,9 +194,12 @@ def draft_japanese_lyrics(port, data):
             or not isinstance(source, str) or len(source) > 2000
             or type(slots) is not int or not 1 <= slots <= 64):
         raise ValueError('invalid-lyrics-draft-input')
-    required = data.get('requiredReading', '')
-    if (not isinstance(required, str) or len(required) > 64
-            or required and not re.fullmatch(lyric_mora_pattern(slots), required)):
+    legacy = data.get('requiredReading', '')
+    required = data.get('requiredReadings', [legacy] if legacy != '' else [])
+    if (not isinstance(required, list) or len(required) > 8
+            or any(not isinstance(term, str) or len(term) > 64
+                   or not re.fullmatch(lyric_mora_pattern(slots), term) for term in required)
+            or 'requiredReadings' in data and 'requiredReading' in data):
         raise ValueError('invalid-required-lyric-reading')
     prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
     if required:
@@ -238,7 +241,7 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
-                if required and required not in spelling:
+                if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
                 tokens.extend(['~'] * (slots - len(tokens)))
                 return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
@@ -249,7 +252,7 @@ def draft_japanese_lyrics(port, data):
                 if attempt:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
-                    'required-reading-missing': f'指定された読み「{required}」を一字も変えずにtextへ入れてください。',
+                    'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
                     'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',

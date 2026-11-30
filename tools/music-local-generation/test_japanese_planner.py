@@ -105,6 +105,19 @@ class PlannerTest(unittest.TestCase):
             self.assertEqual(result['draft']['text'], good)
             self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
 
+    @patch('serve.HTTPConnection')
+    def test_multiple_required_readings_must_all_be_present(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        request = {'instruction': '喫茶店と旅の歌', 'source': '', 'slots': 9,
+                   'requiredReadings': ['こーひー', 'きっぷ']}
+        def payload(text):
+            return json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
+        response.read.side_effect = [payload('こーひーをのむ'), payload('きっぷとこーひー')]
+        result = draft_japanese_lyrics(8791, request)
+        self.assertEqual(result['draft']['text'], 'きっぷとこーひー')
+        self.assertEqual(result['rejectedAttempts'], ['required-reading-missing'])
+
 
 if __name__ == '__main__':
     unittest.main()
