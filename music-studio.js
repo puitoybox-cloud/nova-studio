@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.263';
+  const ASSET_VERSION='1.4.264';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -914,6 +914,8 @@
     });
   }
   function requestPaint(){
+    // Native details toggle events are queued and can be lost when this paint replaces the panel.
+    for(const panel of root.document?.querySelectorAll?.('details[data-editor-panel]')||[])rememberEditorPanel(panel);
     const focused=capturePaintFocus(),disclosureRoute=currentRoute(),disclosures=new Map(paintDisclosures().map(({key,detail})=>[key,detail.open]));
     const logicPanel=root.document?.querySelector?.('[data-logic-instrument-project]');
     const logicFields=logicPanel&&Array.from(logicPanel.querySelectorAll('input[id],select[id],textarea[id]'),field=>[field.id,field.value]);
