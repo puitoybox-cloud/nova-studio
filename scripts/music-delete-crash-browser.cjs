@@ -144,6 +144,25 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.deepEqual(afterRestore.longWavBinaries[0].blob||afterRestore.longWavBinaries[0].parts,afterRestore.longWavBinaries[1].blob||afterRestore.longWavBinaries[1].parts);
   await stop();page=await open();assert.deepEqual(await snapshot(page),afterRestore,'retried Archive must persist completely across SIGKILL');
 
+  const stalePreview=await page.evaluate(async bytes=>{
+   await app.refresh();
+   const file=new File([new Uint8Array(bytes)],'same-archive.nova');
+   const list=repo.list;
+   let preview;
+   try{
+    // Emulate a preview whose project list predates another tab's commit.
+    repo.list=async()=>(await list()).filter(project=>project.projectId==='archive-source');
+    preview=await app.previewLongWavArchive(file);
+   }finally{repo.list=list}
+   if(!preview.ok)throw Error(preview.error);
+   const retry=await app.restorePreviewedArchive();
+   return {priorCount:preview.preview.priorRestores.length,retry,refreshed:app.archiveTransfer.preview.priorRestores};
+  },Array.from(downloaded));
+  assert.equal(stalePreview.priorCount,0);
+  assert.equal(stalePreview.retry.error,'archive-already-restored');
+  assert.deepEqual(stalePreview.refreshed,[{projectId:restoredId,projectName:copy.projectName}]);
+  assert.deepEqual(await snapshot(page),afterRestore,'a stale preview must not commit a second copy or write additional WAV bytes');
+
   const repeated=await page.evaluate(async bytes=>{
    await app.refresh();
    const file=new File([new Uint8Array(bytes)],'same-archive.nova');

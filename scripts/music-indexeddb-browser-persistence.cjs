@@ -61,13 +61,13 @@ test('real Chromium IndexedDB persists production history and backup restore acr
    const importedMaterials=await app.materialImport(song.projectId,{size:materials.length,text:async()=>materials});if(!importedMaterials.ok)throw Error(importedMaterials.error);
    const project=await repo.get('chromium-restart-history');
    const backup=app.backupObject();
-   const restored=await app.restoreBackup(backup,{settings:false});
+   const restored=await app.restoreBackup(backup,{settings:false,allowDuplicate:false});
    if(!restored.ok||!restored.committed)throw Error('IndexedDB restore failed: '+JSON.stringify(restored));
    const imported=(await repo.list()).filter(p=>p.projectId!=='chromium-restart-history');
    if(imported.length!==1)throw Error('Expected one imported project; got '+imported.length);
    const restoredProject=await repo.get(imported[0].projectId);
    if(!restoredProject)throw Error('Imported project missing before restart');
-   return {sourceId:project.projectId,importedId:restoredProject.projectId,edits:project.songVersions.edits,materials:project.materialLibrary,sessions:project.songVersions.sessions,days:project.songVersions.days,checkpoints:project.songVersions.checkpoints.map(x=>({id:x.id,name:x.name}))};
+   return {backupJson:JSON.stringify(backup),sourceId:project.projectId,importedId:restoredProject.projectId,edits:project.songVersions.edits,materials:project.materialLibrary,sessions:project.songVersions.sessions,days:project.songVersions.days,checkpoints:project.songVersions.checkpoints.map(x=>({id:x.id,name:x.name}))};
   });
   await stop();
   browser=await launch();
@@ -116,6 +116,31 @@ test('real Chromium IndexedDB persists production history and backup restore acr
    assert.deepEqual(item.days,expected.days);
    assert.deepEqual(item.checkpoints,expected.checkpoints);
   }
+  const duplicate=await recoveredPage.evaluate(async({backupJson,importedId})=>{
+   const app=MusicStudio;
+   const repo=app.indexedDbRepository();
+   const before=await repo.get(importedId);
+   const settingsBefore=await repo.getSettings();
+   await app.previewBackupText(backupJson);
+   const prompts=[];
+   window.confirm=message=>{prompts.push(message);return prompts.length===1;};
+   const result=await app.restorePreviewedBackup();
+   const after=await repo.get(importedId);
+   return {
+    message:result.message,prompts,count:(await repo.list()).length,
+    receipt:after.productionHistory.filter(event=>event.type==='json-restore'),
+    unchanged:JSON.stringify(before)===JSON.stringify(after),
+    settingsUnchanged:JSON.stringify(settingsBefore)===JSON.stringify(await repo.getSettings())
+   };
+  },expected);
+  assert.equal(duplicate.message,'json-backup-already-restored');
+  assert.equal(duplicate.prompts.length,2);
+  assert.match(duplicate.prompts[1],/別のコピーを追加/);
+  assert.equal(duplicate.count,2);
+  assert.equal(duplicate.receipt.length,1);
+  assert.equal(duplicate.receipt[0].sourceProjectId,expected.sourceId);
+  assert.ok(duplicate.receipt[0].jsonHashes.length);
+  assert.ok(duplicate.unchanged&&duplicate.settingsUnchanged);
   // Interrupt daily history and both material publications after the put
   // request succeeds but before its transaction can commit. Keep the transaction
   // active with real IDB requests; do not replace the repository with a mock.
