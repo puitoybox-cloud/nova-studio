@@ -602,6 +602,7 @@
     return overlay(input,normalizeSettings(input));
   }
   function prepareRestoreProjects(sources,existing,control){
+    control?.checkExistingProjects?.(existing);
     const used=new Set(existing.map(p=>p.projectId)),items=[];
     for(const source of sources){const incoming=clone(source);if(used.has(incoming.projectId)){
       let candidate;for(let attempt=0;attempt<100;attempt++){candidate=uuid();if(!used.has(candidate))break;candidate=null}if(!candidate)throw Error('restore-id-collision');
@@ -5718,7 +5719,7 @@
   }
   async function previewBackupText(text){let parsed;try{parsed=JSON.parse(text)}catch(_){return{ok:false,message:'バックアップJSONが壊れているため読み込めません。'}}const validation=validateBackup(parsed);if(!validation.valid)return{ok:false,message:`バックアップを読み込めません：${validation.errors.join(' ')}`};cancelBackupRestore();state.backupPreview=clone(parsed);requestPaint();return{ok:true,backup:parsed,warnings:validation.warnings,message:`バックアップを検証しました。内容を確認して復元してください。${validation.warnings.length?` 警告：${validation.warnings.join(' ')}`:''}`}}
   async function previewBackupFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await previewBackupText(input.text);notice(result.message,result.ok?'success':'error');return result}catch(error){notice('バックアップファイルを読み込めません：'+error.message,'error');return{ok:false,message:error.message}}}
-  async function restoreBackup(value,{settings=true,projects=true,safetyCopy=false,signal,binaryMode='metadata-only',binaryResolver,generationAdapter}={}){
+  async function restoreBackup(value,{settings=true,projects=true,safetyCopy=false,signal,binaryMode='metadata-only',binaryResolver,generationAdapter,allowDuplicate=true}={}){
     cancelBackupRestore();
     const op={active:true,abort:null},target=repository;restoreOperation=op;
     let baseline,snapshot,committedResult,binaryPreflight,jsonHashes;
@@ -5726,7 +5727,17 @@
     try{baseline=JSON.stringify(value);snapshot=clone(value)}catch(error){return{ok:false,added:0,skipped:0,failed:1,message:'Invalid Backup JSON.'}}
     const preflight=restorePreflight(snapshot,{settings,projects});
     const reason=()=>!op.active||signal?.aborted?'restore-cancelled':repository!==target?'restore-stale-repository':JSON.stringify(value)!==baseline?'restore-stale-input':null;
-    const control={reason,get abort(){return op.abort},set abort(value){op.abort=value},
+    const checkExistingProjects=existing=>{
+      if(allowDuplicate||!jsonHashes)return;
+      const sources=new Map(snapshot.projects.map(source=>[source.projectId,source.revision]));
+      const hashes=JSON.stringify(jsonHashes);
+      if(existing.some(project=>project.productionHistory?.some(event=>event.type==='json-restore'&&
+        event.projectId===project.projectId&&sources.has(event.sourceProjectId)&&
+        sources.get(event.sourceProjectId)===event.sourceRevision&&JSON.stringify(event.jsonHashes)===hashes))){
+        throw Error('json-backup-already-restored');
+      }
+    };
+    const control={reason,checkExistingProjects,get abort(){return op.abort},set abort(value){op.abort=value},
       recordProject(source,project){
         const receipt={id:uuid(),type:'json-restore',createdAt:project.updatedAt,
           sourceProjectId:source.projectId,sourceRevision:source.revision,projectId:project.projectId,
@@ -5749,6 +5760,13 @@
         if(binaryPreflight.dependencies.length&&(!generationAdapter||generationAdapter.metadataRepository!==target||generationAdapter.atomicGeneration!==true||typeof generationAdapter.restoreGeneration!=='function'))throw Error('atomic-binary-generation-adapter-unavailable');
       }
       if(typeof target.restoreMetadata!=='function')throw Error('atomic-metadata-restore-unavailable');
+      if(projects&&snapshot.projects.length&&root.crypto?.subtle){
+        jsonHashes=await longWavDigest(new Blob([baseline]),()=>assertRestoreCurrent(control));
+      }
+      if(!allowDuplicate&&jsonHashes){
+        checkExistingProjects(await target.list());
+        assertRestoreCurrent(control);
+      }
       if(safetyCopy){
         // Settings may be replaced even during add-only Restore. Preserve every
         // durable asset and MIDI history before allowing that transaction.
@@ -5759,9 +5777,6 @@
         if(safety?.ok===false)throw Error('restore-safety-copy-failed: '+(safety.error||'backup-unavailable'));
       }
       const incomingSettings=settings&&snapshot.settings?preserveRestoreSettings({...snapshot.settings,id:SETTINGS_ID,createdAt:state.settings?.createdAt||snapshot.settings.createdAt,updatedAt:now()}):null;
-      if(projects&&snapshot.projects.length&&root.crypto?.subtle){
-        jsonHashes=await longWavDigest(new Blob([baseline]),()=>assertRestoreCurrent(control));
-      }
       const usesGenerationAdapter=Boolean(binaryPreflight?.dependencies.length);
       let committed;
       try{
@@ -5788,7 +5803,24 @@
     }catch(error){if(committedResult)return{ok:true,committed:true,atomicMetadata:true,outcome:binaryMode==='complete'?'complete':'metadata-only',binaryPreflight,viewRefreshPending:true,added:committedResult.projects.length,skipped:0,failed:0,settingsRestored:Boolean(committedResult.settings),preflight,message:'Metadata Restore committed; refresh pending: '+error.message};return{ok:false,committed:false,outcome:'blocked',binaryPreflight,added:0,skipped:0,failed:1,cancelled:!op.active||signal?.aborted===true,preflight,message:error.message}}
     finally{signal?.removeEventListener?.('abort',cancel);op.abort=null;if(restoreOperation===op)restoreOperation=null}
   }
-  async function restorePreviewedBackup(){const value=state.backupPreview;if(!value)return;if((root.confirm?.('表示中のバックアップを安全に追加・統合しますか？\n既存データは削除しません。')??false)===false)return;const settings=root.document?.querySelector('#restoreSettings')?.checked!==false,projects=root.document?.querySelector('#restoreProjects')?.checked!==false;const result=await restoreBackup(value,{settings,projects,safetyCopy:true});if(result.committed&&state.backupPreview===value)state.backupPreview=null;notice(result.message,result.cancelled?'info':result.failed?'error':'success')}
+  async function restorePreviewedBackup(){
+    const value=state.backupPreview;
+    if(!value||!root.confirm?.('表示中のバックアップを安全に追加・統合しますか？\n既存データは削除しません。'))return;
+    if(state.backupPreview!==value)return;
+    const settings=root.document?.querySelector('#restoreSettings')?.checked!==false;
+    const projects=root.document?.querySelector('#restoreProjects')?.checked!==false;
+    let result=await restoreBackup(value,{settings,projects,safetyCopy:true,allowDuplicate:false});
+    if(result.message==='json-backup-already-restored'&&state.backupPreview===value){
+      if(!root.confirm?.('このJSONは復元済みです。別のコピーを追加しますか？')||state.backupPreview!==value){
+        notice('同じバックアップは復元済みです。','info');
+        return result;
+      }
+      result=await restoreBackup(value,{settings,projects,safetyCopy:true});
+    }
+    if(result.committed&&state.backupPreview===value)state.backupPreview=null;
+    notice(result.message,result.cancelled?'info':result.failed?'error':'success');
+    return result;
+  }
   function clearBackupPreview(){cancelBackupRestore();state.backupPreview=null;requestPaint()}
   function backupSignature(histories,journals=[]){return JSON.stringify({journals,settings:state.settings?.updatedAt||'',projects:state.projects.map(project=>[project.projectId,project.revision,project.updatedAt]),midiHistories:histories})}
   function byteLabel(bytes){if(bytes<1024)return`${bytes} B`;if(bytes<1024*1024)return`${(bytes/1024).toFixed(1)} KB`;return`${(bytes/1024/1024).toFixed(1)} MB`}
