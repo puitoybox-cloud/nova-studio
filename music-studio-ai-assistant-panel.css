@@ -80,7 +80,7 @@
   display: block;
   box-sizing: border-box;
   height: auto;
-  max-height: max(86px, 24dvh);
+  max-height: max(96px, 20dvh);
   padding: 0 8px 6px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -123,7 +123,7 @@
 }
 .music-midi-editor-page .music-editor-tools-panel > .music-editor-bottom {
   height: auto;
-  max-height: max(56px, 19dvh);
+  max-height: max(56px, 15dvh);
   min-height: 0;
   min-width: 0;
   margin: 0;
@@ -135,7 +135,8 @@
   .music-studio-shell.music-midi-editor-page > .music-production-navigation {
     display: flex;
     flex-direction: row;
-    max-height: 20dvh;
+    max-height: 56px;
+    flex: 0 0 auto;
     flex-wrap: nowrap;
     overflow: auto;
     overscroll-behavior: contain;
@@ -144,8 +145,14 @@
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  .music-midi-editor-page > .music-editor-topbar {
+    max-height: 56px;
+  }
+  .music-midi-editor-page .music-editor-tools-panel > .music-editor-bottom {
+    max-height: max(56px, 14dvh);
+  }
   .music-midi-editor-page .music-ai-panel > .music-ai-focus[open] {
-    max-height: max(86px, 20dvh);
+    max-height: max(86px, 17dvh);
   }
   .music-midi-editor-page.music-ai-focused .music-ai-panel > .music-ai-focus[open] {
     max-height: 100%;
