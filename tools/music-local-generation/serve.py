@@ -512,8 +512,13 @@ def handler(options, port, token):
                     restore = set(data) == {'restore','expected'} and data['restore'] is True
                     if not restore and set(data) != {'target', 'expected'}:
                         raise ValueError('invalid-planner-selection-request')
-                    return self.reply(200, selection.switch(data.get('target'), data['expected'],
-                                                           qualify_planner_port, restore=restore))
+                    if not LOCK.acquire(blocking=False):
+                        return self.reply(409, {'error': 'generation-busy'})
+                    try:
+                        return self.reply(200, selection.switch(data.get('target'), data['expected'],
+                                                               qualify_planner_port, restore=restore))
+                    finally:
+                        LOCK.release()
                 if self.path == '/__nova_generation/material-search':
                     if not semantic_ranker or remote:
                         return self.reply(503, {'error': 'local-semantic-model-unavailable'})
@@ -525,10 +530,11 @@ def handler(options, port, token):
                     finally:
                         LOCK.release()
                 if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
-                    planner = selection.port() if selection else getattr(options, 'planner_port', None)
-                    if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
+                        planner = selection.port() if selection else getattr(options, 'planner_port', None)
+                        if not planner or len(json.dumps(data)) > 36000:
+                            raise ValueError('local-planner-unavailable')
                         operation = draft_japanese_lyrics if self.path.endswith('/lyrics') else plan_japanese_song
                         started = time.monotonic()
                         result = operation(planner, data)

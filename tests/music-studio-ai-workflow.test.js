@@ -67,3 +67,14 @@ test('new song proposals preserve form BPM and key or explicit Japanese brief se
   assert.equal(brief.bpm,140);
   assert.equal(brief.key,'C');
 });
+
+test('Japanese named keys and accidentals are kept while approximate tempo stays a proposal',()=>{
+  const {ai}=load();
+  const model={bpm:138,key:'Am',genre:'pop'};
+  const input={bpm:120,key:'C'};
+  for(const [brief,key] of [['140 BPM前後、嬰ヘ短調','F#m'],['BPM 140程度、変ロ長調','Bb'],['テンポは140くらい、E♭メジャー','Eb']]){
+    const plan=ai.suggestNewSong(input,brief,'光の方へ',model);
+    assert.equal(plan.bpm,138,brief);
+    assert.equal(plan.key,key,brief);
+  }
+});

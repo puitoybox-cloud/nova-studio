@@ -36,22 +36,25 @@
   function rejectEdit(workspace,requestId,reason='user-rejected'){const request=workspace.requests.find(item=>item.requestId===requestId);if(!request||!['requested','preview'].includes(request.status))throw Error('request-not-rejectable');request.status='rejected';request.decision={kind:'reject',reason:text(reason,500)};workspace.status='rejected';workspace.history.push({eventId:id('history',{requestId,reason}),kind:'edit-rejected',requestId,reason:text(reason,500)});return clone(request)}
   function newSongPlan(input={}){const numerator=integer(input.numerator,1,16,4),denominator=[1,2,4,8,16,32].includes(Number(input.denominator))?Number(input.denominator):4,bars=integer(input.bars,1,10000,16),bpm=Number(input.bpm);if(!Number.isFinite(bpm)||bpm<20||bpm>400)throw Error('invalid-bpm');const plan={version:VERSION,kind:'new-song',status:'preview',title:text(input.title,200)||'Untitled',bpm,signature:{numerator,denominator},key:text(input.key,20)||null,bars,mood:text(input.mood,200),genre:text(input.genre,200),memo:text(input.memo,2000),tracks:(Array.isArray(input.tracks)&&input.tracks.length?input.tracks:['melody','drums','bass']).map((item,index)=>({id:text(item.id||item,100)||`track-${index+1}`,role:text(item.role||item,100)||'unassigned',name:text(item.name||item,200)||`Track ${index+1}`})),sections:(Array.isArray(input.sections)?input.sections:[]).map((item,index)=>({id:text(item.id,100)||`section-${index+1}`,label:text(item.label,100)||`Section ${index+1}`,startMeasure:integer(item.startMeasure,1,bars,1),endMeasure:integer(item.endMeasure,1,bars,bars),adopted:false}))};plan.planId=id('song',plan);return plan}
   function suggestNewSong(input,brief,lyrics,modelSettings=null,{preserveFormSettings=false,preserveBpm=preserveFormSettings,preserveKey=preserveFormSettings}={}){
-    const instruction=text(brief,1000).normalize('NFKC');
+    const instruction=text(brief,1000).normalize('NFKC').replaceAll('♭','b').replaceAll('♯','#');
     const lines=text(lyrics,4000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
     if(!instruction&&!lines.length)throw Error('作曲指示または歌詞を入力してください。');
     const negated=/^\s*(?:は|を|も|には|に)?\s*(?:避け|外し|使わ|しない|しません|ではなく|でなく|じゃなく|以外|不可|禁止|ではない|でない|じゃない)/;
-    const lastSetting=pattern=>[...instruction.matchAll(pattern)]
-      .filter(match=>!negated.test(instruction.slice(match.index+match[0].length))).at(-1);
-    const explicitTempo=lastSetting(/(?:\bBPM|テンポ)\s*(?:[:=はを]|の)?\s*(\d{1,3})(?!\d)|\b(\d{1,3})\s*BPM\b/gi);
-    const explicitKey=lastSetting(/(?:key|キー|調)\s*[:=はを]?\s*([A-G][#b]?)\s*(major|minor|maj|min|m|メジャー|マイナー|長調|短調)?(?![a-z#])|\b([A-G][#b]?)\s*(major|minor|メジャー|マイナー|長調|短調)/gi);
+    const suffix=match=>instruction.slice(match.index+match[0].length);
+    const lastSetting=(pattern,excluded=()=>false)=>[...instruction.matchAll(pattern)]
+      .filter(match=>!negated.test(suffix(match))&&!excluded(suffix(match))).at(-1);
+    const approximate=/^\s*(?:以上|以下|未満|前後|くらい|程度|から|[~〜～]|[-–]\s*\d)/;
+    const explicitTempo=lastSetting(/(?:\bBPM|テンポ)\s*(?:[:=はを]|の)?\s*(\d{1,3})(?![\d.])|(?<![\d.])(\d{1,3})\s*BPM\b/gi,after=>approximate.test(after));
+    const explicitKey=lastSetting(/(?:key|キー|調)\s*[:=はを]?\s*([A-G][#b]?)\s*(major|minor|maj|min|m|メジャー|マイナー|長調|短調)?(?![a-z#])|\b([A-G][#b]?)\s*(major|minor|メジャー|マイナー|長調|短調)|(嬰|変)?([ハニホヘトイロ])\s*(長調|短調)/gi);
     const dark=/切な|寂し|悲し|暗く|マイナー/.test(instruction)||(!/明る|メジャー/.test(instruction)&&lines.some(line=>/涙|別れ|孤独|さよなら/.test(line)));
     const slow=modelSettings?modelSettings.genre==='ballad':/ゆっくり|バラード|静か/.test(instruction);
     const fast=/速く|アップテンポ|疾走/.test(instruction);
     const characters=lines.reduce((count,line)=>count+[...line.replace(/[\s、。！？,.!?]/g,'')].length,0);
     const dense=characters>=lines.length*14&&lines.length>0;
     const bpm=explicitTempo?Number(explicitTempo[1]||explicitTempo[2]):(fast?144:slow?76:dark?90:112)+(dense?8:0);
-    const tonic=explicitKey?.[1]||explicitKey?.[3];
-    const scale=explicitKey?.[2]||explicitKey?.[4]||'';
+    const japaneseTonic=explicitKey?.[6];
+    const tonic=japaneseTonic?'CDEFGAB'['ハニホヘトイロ'.indexOf(japaneseTonic)]+({嬰:'#',変:'b'}[explicitKey[5]]||''):explicitKey?.[1]||explicitKey?.[3];
+    const scale=explicitKey?.[2]||explicitKey?.[4]||explicitKey?.[7]||'';
     const key=tonic?tonic[0].toUpperCase()+tonic.slice(1)+(/^(m|min|minor|マイナー|短調)$/i.test(scale)?'m':''):dark?'Am':'C';
     const bars=integer(input.bars,1,10000,16);
     const form=bars>=32?[
