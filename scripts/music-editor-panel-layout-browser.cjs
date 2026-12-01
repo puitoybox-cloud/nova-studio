@@ -109,6 +109,25 @@ async function check(viewport, touch = false) {
       await toggle(assistant);
       assert.deepEqual(await cards.allTextContents(), candidates);
       await toggle(assistant);
+      const point = await page.evaluate(() => {
+        const roll = document.querySelector('.music-piano-roll');
+        const viewport = document.querySelector('.music-piano-viewport');
+        const rowHeight = roll.clientHeight / 128;
+        const { left, width } = roll.getBoundingClientRect();
+        viewport.scrollTop = 64 * rowHeight;
+        const tick = 960;
+        return { x: left + width * tick / Number(roll.dataset.totalTicks),
+          y: roll.getBoundingClientRect().top + 70.5 * rowHeight,
+          pitch: 57, tick, scrollTop: viewport.scrollTop };
+      });
+      await page.mouse.dblclick(point.x, point.y);
+      const notes = () => page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes);
+      assert.ok((await notes()).some(note => note.pitch === point.pitch && note.startTick === point.tick));
+      assert.equal(await page.locator('.music-piano-viewport').evaluate(node => node.scrollTop), point.scrollTop);
+      await page.getByRole('button', { name: '戻る（元に戻す）' }).click();
+      assert.equal((await notes()).length, 1);
+      await page.getByRole('button', { name: '進む（やり直す）' }).click();
+      assert.ok((await notes()).some(note => note.pitch === point.pitch && note.startTick === point.tick));
     }
     await page.evaluate(async () => {
       MusicStudio.editorAddNote();
@@ -125,7 +144,8 @@ async function check(viewport, touch = false) {
     await page.locator('.music-piano-viewport').waitFor();
     assert.deepEqual(await page.locator('[data-editor-panel]').evaluateAll(panels => panels.map(panel => panel.open)), [false, false]);
     const pitches = await page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note => note.pitch));
-    assert.equal(pitches.length, 2);
+    assert.equal(pitches.length, touch ? 2 : 3);
+    if (!touch) assert.ok(pitches.includes(57));
     assert.ok(pitches.includes(60));
     return { viewport, touch, full, aiClosed, closed, reopened: true };
   } finally {

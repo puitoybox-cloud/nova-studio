@@ -55,3 +55,15 @@ test('Japanese song brief and lyric density propose tempo, key, and contiguous s
   assert.equal(ai.suggestNewSong(input,'キー Dmaj','').key,'D');
   assert.equal(input.bpm,120);
 });
+
+test('new song proposals preserve form BPM and key or explicit Japanese brief settings',()=>{
+  const {ai}=load();
+  const model={bpm:90,key:'Am',genre:'ballad'};
+  const options={preserveFormSettings:true};
+  const form=ai.suggestNewSong({bpm:140,key:'C'},'切ないバラード','涙',model,options);
+  assert.equal(form.bpm,140);
+  assert.equal(form.key,'C');
+  const brief=ai.suggestNewSong({bpm:120,key:'Am'},'１４０ BPM、Cメジャーで作曲','涙',model,options);
+  assert.equal(brief.bpm,140);
+  assert.equal(brief.key,'C');
+});
