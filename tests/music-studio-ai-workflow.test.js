@@ -78,3 +78,18 @@ test('Japanese named keys and accidentals are kept while approximate tempo stays
     assert.equal(plan.key,key,brief);
   }
 });
+
+test('new song proposals avoid excluded settings from the model and form defaults',()=>{
+  const {ai}=load();
+  const model={bpm:112,key:'C',genre:'pop'};
+  const input={bpm:112,key:'C'};
+  const brief='BPM 112は避け、ハ長調は使わない。';
+  for(const [settings,options] of [[model,{}],[null,{}],[model,{preserveFormSettings:true}]]){
+    const plan=ai.suggestNewSong(input,brief,'朝の光',settings,options);
+    assert.notEqual(plan.bpm,112);
+    assert.notEqual(plan.key,'C');
+  }
+  const corrected=ai.suggestNewSong(input,'BPM 112ではなく、BPM 96。ハ長調ではなくニ短調。','朝の光',model);
+  assert.equal(corrected.bpm,96);
+  assert.equal(corrected.key,'Dm');
+});

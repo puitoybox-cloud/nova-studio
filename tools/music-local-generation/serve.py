@@ -58,7 +58,9 @@ def explicit_song_settings(brief):
 
     tempo = r'(?<![\w.])BPM\s*(?:は|を|[:=])?\s*(\d+)(?![\d.])|(?<![\d.])(\d+)\s*BPM\b|テンポ(?:は|を|[:=])\s*(\d+)(?![\d.])'
     for match in re.finditer(tempo, text, re.I):
-        if not re.match(r'^\s*(?:以上|以下|未満|前後|くらい|程度|から|〜|～|[-–]\d)', text[match.end():]):
+        approximate = (re.match(r'^\s*(?:以上|以下|未満|前後|くらい|ぐらい|程度|ほど|台|から|[~〜～]|[-–]\s*\d)', text[match.end():])
+                       or re.search(r'(?:約|およそ|だいたい)\s*$', text[:match.start()]))
+        if not approximate:
             bpm = int(next(n for n in match.groups() if n is not None))
             if not 30 <= bpm <= 300 and affirmative(match):
                 raise ValueError('planner-explicit-bpm-outside-range')
