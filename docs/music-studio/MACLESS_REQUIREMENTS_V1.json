@@ -147,7 +147,8 @@
     ],
     "music-studio-ai-workflow.js": [
       "460ebf9f285abefc01c00df0ff5bac8d742574a3",
-      "dec1dbd63e14ad902327f1238958f67a5b64670d"
+      "dec1dbd63e14ad902327f1238958f67a5b64670d",
+      "0d84f06929eaece1b622650f8743e3451ab8ef2d"
     ],
     "tests/music-production-tools.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
     "tests/music-studio-vocal-correction-comp.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
@@ -224,7 +225,8 @@
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
       "2d864eddbfb7f203067065559cd831dbb6f24d69",
       "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
-      "9daa476e00917b056f112b5ace5e0aeadf603a6a"
+      "9daa476e00917b056f112b5ace5e0aeadf603a6a",
+      "0d84f06929eaece1b622650f8743e3451ab8ef2d"
     ],
     "scripts/music-wav-tempo-browser.cjs": "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
     "tools/music-local-generation/compose.py": [
