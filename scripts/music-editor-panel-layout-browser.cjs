@@ -138,7 +138,10 @@ async function check(viewport, touch = false) {
       await page.mouse.up();
       await page.waitForFunction(id => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes
         .some(note => note.id === id && note.pitch === 58), initial.id);
-      const resize = await page.locator('.music-midi-note[data-pitch="58"] .music-note-resize').boundingBox();
+      await page.waitForFunction(() => !MusicStudio.state.midiEditorSaveInFlight && !MusicStudio.state.midiEditorSaveTimer);
+      const handle = page.locator('.music-midi-note[data-pitch="58"] .music-note-resize');
+      await handle.waitFor({ state: 'visible' });
+      const resize = await handle.boundingBox();
       await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2);
       await page.mouse.down();
       await page.mouse.move(resize.x + resize.width / 2 + 35, resize.y + resize.height / 2, { steps: 5 });
