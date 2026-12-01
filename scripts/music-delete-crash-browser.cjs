@@ -76,6 +76,73 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   },jsonName);
   assert.deepEqual(jsonRetry,{result:{ok:false,error:'backup-destination-exists'},valid:true,unchanged:true});
 
+  // Check retained history identities through physical transaction rollback and
+  // process loss after commit, before the application's save promise resolves.
+  const historySong='special-save-crash';
+  await page.evaluate(async id=>{
+   await repo.put(app.makeProject({projectId:id,projectName:'Special save crash song'}));
+  },historySong);
+  const historyActions=[
+   ['session-start','productionSessionSave',['start','Test session'],'sessions'],
+   ['daily-save','productionDaySave',['2026-12-02','Test daily save'],'days'],
+   ['checkpoint-save','versionSave',['Working checkpoint'],'checkpoints'],
+   ['finished-checkpoint','versionSave',['Finished checkpoint',{kind:'finished'}],'checkpoints'],
+   ['session-finish','productionSessionSave',['finish','End test session'],'sessions']
+  ];
+  const history=page=>page.evaluate(id=>repo.get(id),historySong);
+  for(const [action,method,args,ledger] of historyActions){
+   const before=await history(page);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.projectId===id){
+      const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{
+       window.specialSaveHeld=true;
+       keepAlive();
+      },{once:true});
+     }
+     return request;
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveHeld);
+   await stop();page=await open();
+   assert.deepEqual(await history(page),before,`${action}: interrupted transaction must roll back`);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    const write=repo.compareAndPut.bind(repo);
+    repo.compareAndPut=async(...params)=>{
+     await write(...params);
+     window.specialSaveCommitted=true;
+     await new Promise(()=>{});
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveCommitted);
+   await stop();page=await open();
+   const after=await history(page);
+   const receipt=after.specialSaveReceipts.at(-1);
+   assert.equal(receipt.action,action);
+   assert.equal(after.specialSaveReceipts.length,(before.specialSaveReceipts?.length||0)+1);
+   assert.equal(new Set(after.specialSaveReceipts.map(item=>item.id)).size,after.specialSaveReceipts.length);
+   assert.equal(after.songVersions[ledger].filter(item=>item.id===receipt.entryId).length,1);
+   assert.equal(receipt.sourceProjectId,historySong);
+   assert.equal(receipt.sourceRevision,before.revision);
+   assert.equal(receipt.revision,after.revision);
+   if(action==='session-start'||action==='session-finish'){
+    const retry=await page.evaluate(async ({id,method,args})=>{
+     await app.refresh();
+     return app[method](id,...args);
+    },{id:historySong,method,args});
+    assert.equal(retry.ok,false,`${action}: retry after commit must not add another history entry`);
+    assert.deepEqual(await history(page),after);
+   }
+  }
+  await page.evaluate(id=>repo.delete(id),historySong);
+
   // Exercise the production Archive route against physical IndexedDB. Hold the
   // real add transaction only after a request succeeds, then kill the process.
   const archiveBytes=await page.evaluate(async()=>{
@@ -682,6 +749,62 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.equal(restored.sameDays, true);
   assert.equal(restored.sourceRetained, true);
   assert.equal(restored.duplicateRejected, true);
+
+  // Single WAV and explicitly mapped stems share the same atomic fork
+  // boundary. Use the archive fixture WAV as input without a mock recorder.
+  async function logicReturn({mode,hold}){
+   await app.refresh();
+   const source=await repo.get('archive-source');
+   const original=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
+   const file=new File([original],'logic-return.wav',{type:'audio/wav'});
+   if(hold==='before'){
+    const add=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(value){
+     const request=add.apply(this,arguments);
+     if(value?.projectId?.startsWith('logic-return-')){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.logicHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const fork=repo.compareAndFork;
+    repo.compareAndFork=async(...args)=>{
+     await fork(...args);
+     window.logicHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   const run=()=>mode==='stems'
+     ?app.logicImportStemReturns([{file,trackId:'archive-melody'}],source.projectId)
+     :app.logicImportAudioReturn(file,source.projectId);
+   if(hold){void run();return}
+   const result=await run();
+   if(!result.ok)throw Error(result.error);
+   const link=result.project.integrations.logicPro.at(-1);
+   const saved=await app.pcmLoadLongWav(result.project.projectId,link.assetId);
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   return {id:result.project.projectId,assetId:link.assetId,alreadyImported:result.alreadyImported,
+    trackId:link.trackId,sourceProjectId:link.sourceProjectId,sourceRevision:link.sourceRevision,
+    equal:JSON.stringify(await hash(saved))===JSON.stringify(await hash(original))};
+  }
+  for(const mode of ['wav','stems']){
+   const baseline=await snapshot(page);
+   await page.evaluate(logicReturn,{mode,hold:'before'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),baseline,`${mode}: partial fork must roll back project and audio`);
+   await page.evaluate(logicReturn,{mode,hold:'after'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const retried=await page.evaluate(logicReturn,{mode});
+   assert.equal(retried.alreadyImported,true);
+   assert.equal(retried.equal,true);
+   assert.equal(retried.trackId,mode==='stems'?'archive-melody':undefined);
+   assert.equal(retried.sourceProjectId,'archive-source');
+   assert.deepEqual(await snapshot(page),committed,`${mode}: reselecting the same material must reuse its project and asset`);
+  }
 
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
 });

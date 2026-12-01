@@ -4354,6 +4354,28 @@
   function inspectAudioReference(file){if(!file)return{ok:false,cancelled:true,message:'ファイル選択をキャンセルしました。'};if(!/\.(?:wav|wave|aif|aiff|caf)$/i.test(file.name||''))return fileResult('#logicAudioResult','対応していない形式です。WAV、AIFF、CAFを選択してください。','error');return fileResult('#logicAudioResult',`${file.name} / ${file.type||'形式情報なし'} / ${byteLabel(file.size)}。このタブ内で確認しただけで、本体・パスは保存していません。`,'success')}
   const LOGIC_EXPORT_STEPS=['Logic Proで編集を終え、元のLogicプロジェクトを先に保存します。','Standard MIDI Fileとして書き出します。複数トラックを維持する場合はType 1を推奨します。Type 0は単一トラック内にイベントがまとまります。','Music Studioで.midを選び、解析概要、トラック、テンポ／拍子、警告を確認します。','既存プロジェクトを守るため、新規プロジェクトまたは現在プロジェクトの複製へ保存します。','取り込み後にノート等を確認し、必要なら再びType 1 MIDIとして書き出します。','Drums MIDIはtrack名「Drums」、MIDI channel 10、Program Changeなしで書き出します。Logic ProがStudio Grandなどのピアノ音源を自動で割り当てた場合は、Drum Kit Designer等のドラム音源を手動で選択し、Kick 36／Snare 38／Closed Hi-Hat 42を確認します。','元のLogicプロジェクトとMIDIファイルは変更されません。音源、プラグイン、オーディオ、オートメーションはMIDIへ完全には含まれません。'];
   function importWarningsHtml(items){return items.length?`<div class="music-validation is-warning"><b>警告・未対応情報</b><ul>${items.map(item=>`<li>${escapeHtml(item.message||item)}</li>`).join('')}</ul></div>`:'<p class="music-help">重大な警告はありません。</p>'}
+  async function logicReturnIdentity(source,mode,assets,guard){
+    const entries=assets.map(asset=>[asset.logicReturn?.trackId||'',asset.size,asset.hashes])
+      .sort((a,b)=>a[0].localeCompare(b[0]));
+    const [digest]=await longWavDigest(new Blob([JSON.stringify([source.projectId,source.revision,mode,entries])]),guard);
+    return 'logic-return-'+digest;
+  }
+  async function recoverLogicReturn(target,projectId,source,assets,guard){
+    const saved=await target.get(projectId);guard();
+    if(!saved)return null;
+    const links=saved.integrations?.logicPro||[];
+    for(const asset of assets){
+      const trackId=asset.logicReturn?.trackId;
+      const match=links.findLast(link=>link.kind==='audio-return'&&link.sourceProjectId===source.projectId&&
+        link.sourceRevision===source.revision&&link.trackId===trackId);
+      const stored=match&&await target.getLongWav(match.assetId);guard();
+      if(!stored?.blob||stored.blob.size!==asset.size||
+        JSON.stringify(await longWavDigest(stored.blob,guard))!==JSON.stringify(asset.hashes))
+        throw Error('logic-return-existing-audio-unverified');
+    }
+    state.projects=[...state.projects.filter(project=>project.projectId!==projectId),saved];
+    return{ok:true,committed:true,alreadyImported:true,project:saved};
+  }
   async function logicImportAudioReturn(file,id=selectedMidiProject()?.projectId){
     if(!file)return {ok:false,cancelled:true};
     const source=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(source),target=repository;
@@ -4369,15 +4391,21 @@
           guard();for await(const chunk of pcmDecodeWavStream(file)){guard();frames+=chunk.channels[0].length;sampleRate=chunk.sampleRate;channels=chunk.channels.length}
           blob=new Blob([file],{type:'audio/wav'});hashes=await longWavDigest(blob,guard);guard();await archiveCapacity(blob.size+pcmJsonBytes(source),guard);
         }finally{pcmEditor.busy=false}
-        const assetId=uuid(),result=await versionCommit(id,p=>{
-          const projectId=uuid(),timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+'（Logic音声戻り）').slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
+        const assets=[{size:blob.size,hashes}],projectId=await logicReturnIdentity(source,'wav',assets,guard);
+        const recover=()=>recoverLogicReturn(target,projectId,source,assets,guard);
+        const existing=await recover();
+        if(existing){setLastProject(projectId);pcmOpen(projectId);return existing}
+        const assetId=uuid();
+        let result=await versionCommit(id,p=>{
+          const timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+'（Logic音声戻り）').slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
           if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,projectId,1);
           versionRebind(next,'（Logic音声戻り）');
           next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes}];
           next.integrations={...next.integrations,logicPro:[...(next.integrations?.logicPro||[]),{kind:'audio-return',sourceProjectId:p.projectId,sourceRevision:p.revision,importedAt:timestamp,fileName:file.name,size:blob.size,assetId,sampleRate,channels,frames,startFrame:0,originalRetained:true}]};
           return next;
         },{fork:true,binaryRecords:[{id:assetId,blob,hashes}]});
-        if(result.ok){setLastProject(result.project.projectId);pcmOpen(result.project.projectId)}
+        if(!result.ok)result=await recover()||result;
+        if(result.ok&&!result.refreshPending){setLastProject(result.project.projectId);pcmOpen(result.project.projectId)}
         return result;
       }
       if(file.size>PCM_LIMIT*4+65536)throw Error('logic-return-durable-storage-required');
@@ -4441,13 +4469,17 @@
         links.push({kind:'audio-return',batchId,sourceProjectId:id,sourceRevision:source.revision,trackId,trackName:track.name||trackId,part:track.part||null,role:track.role||track.part||null,fileName:file.name,assetId,size:blob.size,frames,sampleRate,channels,bitDepth:bits,encoding,startFrame:0,originalRetained:true});
       }
       await archiveCapacity(total+pcmJsonBytes(source),guard);guard();pcmEditor.busy=false;ownsBusy=false;
-      return await versionCommit(id,p=>{
-        guard();const projectId=uuid(),timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+(generated?'（AI分離Stem）':'（Logic Stem戻り）')).slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
+      const projectId=generated?uuid():await logicReturnIdentity(source,'stems',assets,guard);
+      const recover=()=>recoverLogicReturn(target,projectId,source,assets,guard);
+      if(!generated){const existing=await recover();if(existing)return existing}
+      const result=await versionCommit(id,p=>{
+        guard();const timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+(generated?'（AI分離Stem）':'（Logic Stem戻り）')).slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
         if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,projectId,1);versionRebind(next,generated?'（AI分離Stem）':'（Logic Stem戻り）');
         if(generated){next.fileReferences=[...(next.fileReferences||[]),originalReference];next.midiData.tracks.push(...addedTracks);next.audioSeparationHistory=[...(next.audioSeparationHistory||[]),{model:options.model,sourceSha256:options.sourceSha256,createdAt:timestamp,assetIds:assets.map(a=>a.id),originalRetained:true,strictRuntime:false}];}
         next.longWavAssets=[...(next.longWavAssets||[]),...assets];
         next.integrations={...next.integrations,logicPro:[...(next.integrations?.logicPro||[]),...links.map(link=>({...link,importedAt:timestamp}))]};return next;
       },{fork:true,binaryRecords:records,signal:options.signal,reason:options.reason});
+      return result.ok||generated?result:await recover()||result;
     }catch(error){notice('Stemを取り込めません：'+error.message,'error');return{ok:false,error:error.message}}
     finally{if(ownsBusy)pcmEditor.busy=false;requestPaint()}
   }

@@ -43,3 +43,14 @@ MS22-A04とMS30-A02はいずれもopen。既存の保存receipt試験で確認�
 | Session | [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で復元後のSession・日次・編集履歴の関連を確認 | Session開始・終了・日次の各操作を単独で切断し、再試行後の履歴IDと対象プロジェクトの一致を照合 |
 
 MS22-A04・MS30-A02の状態はopen。上記以外の通常保存、書き出し、管理情報の残件は前節を参照。
+
+## Draft PR #727の追試（2026-12-02 JST）
+
+| 入口 | 実Chromiumで確認した境界 | 残件 |
+|---|---|---|
+| 手動JSON・保存先指定 | 保存ダイアログの戻り値をChromiumの実OPFSファイルハンドルに置き換えて、書き込み途中のSIGKILL、再起動後の未確定ファイル、再試行して閉じたファイルのバイト照合、再起動後の上書き拒否を確認 | macOS保存ダイアログ、iCloud・SSD、JSON外部参照の再選択 |
+| Logic返送WAV／Stem | 単一WAVと単一トラック対応Stemの双方で、IndexedDBの途中終了によるファイル・プロジェクトのロールバック、commit直後のSIGKILL、同じファイルの再選択での既存プロジェクト・音源ID再利用、元WAVとのSHA-256一致 | 複数Stem同時返送、Logic Pro 12.3との往復と受け渡し前検査 |
+| Checkpoint／Session | Session開始・終了、日次保存、作業Checkpoint、完成Checkpointのcommit前後のSIGKILL。再起動後に各receiptのID、対象履歴ID、プロジェクトのリビジョンを照合。Session開始・終了の再試行で新規履歴が増えないことを確認 | 日次・Checkpointの同一内容再入力の識別、採用・Undo／Redoの独立したSIGKILL |
+| WAV素材、テイク差し替え、Comp、音声補正、Mix、Mastering | 既存証拠は上表を参照 | 個別の中断・再試行・履歴ID・音源ハッシュの照合 |
+
+[実Chromium試験](../../scripts/music-delete-crash-browser.cjs)。MS22-A04とMS30-A02は引き続きopen。
