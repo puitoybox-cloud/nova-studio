@@ -4335,7 +4335,7 @@
   ${settingSection('appInfo','アプリ情報',`<dl class="music-info-list"><div><dt>アプリ名</dt><dd>Music Studio</dd></div><div><dt>所属</dt><dd>Dream Architect Studio</dd></div><div><dt>現在のバージョン</dt><dd>${APP_VERSION}</dd></div><div><dt>ビルドHEAD</dt><dd><code data-music-build-revision>${buildLabel()}</code></dd></div><div><dt>設定形式</dt><dd>${SETTINGS_FORMAT} Version ${SETTINGS_VERSION}</dd></div><div><dt>プロジェクト形式</dt><dd>${FORMAT} Version 1</dd></div><div><dt>バックアップ形式</dt><dd>${BACKUP_FORMAT} Version ${BACKUP_VERSION}</dd></div><div><dt>保存場所</dt><dd>端末内</dd></div><div><dt>外部送信</dt><dd>行いません</dd></div></dl><p>単体アプリ化を前提とし、端末内保存のみを行います。ライセンス情報とCHANGELOGは同梱文書を参照してください。</p><p><a href="./docs/music-studio/MS-00C_LICENSE_REGISTER.md">ライセンス情報</a> · <a href="./CHANGELOG.md">CHANGELOG</a></p>`)}
   ${settingSection('experimental','詳細設定',`<p>将来機能用です。販売版で不安定機能を誤って有効化しないため、すべて無効です。</p>${toggle('experimental.enabled','実験機能',false,'現在は変更できません',true)}`)}
   <div class="music-sticky-actions"><button class="music-primary" type="submit">変更を保存</button><button class="music-secondary" type="button" onclick="MusicStudio.discardSettings()">変更を破棄</button><button class="music-secondary" type="button" onclick="MusicStudio.resetSettings()">初期値に戻す</button><button class="music-secondary" type="button" onclick="MusicStudio.exportSettings()">設定を書き出す</button><input id="musicSettingsImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.importSettingsFile(this.files[0]);this.value=''"><button class="music-secondary" type="button" onclick="document.querySelector('#musicSettingsImport').click()">設定を読み込む</button></div></form>${productionManagementView()}</div></div></main>`}
-  function backupView(){const archive=archiveTransfer.preview;const preview=state.backupPreview;const automatic=state.autoBackups.map(item=>`<article class="music-auto-backup-row"><div><b>${formatDate(item.createdAt)}</b><small>プロジェクト ${item.snapshot?.projects?.length||0}件${item.archive?' · 元ファイル本体を含む':''} · ${escapeHtml(item.sizeLabel||'容量不明')}</small></div><button class="music-secondary" onclick="MusicStudio.restoreAutoBackup('${escapeHtml(item.backupId)}')">この自動バックアップを復元</button></article>`).join('')||'<p class="music-empty">自動バックアップはまだありません。</p>';return `<main class="music-studio-shell music-settings-page" aria-labelledby="musicBackupTitle">${flowNavigation('Music Studio設定','MusicStudio.goSettings()','プロジェクト一覧','MusicStudio.goProjects()')}${noticeView()}<header class="music-page-header"><p class="music-kicker">Local JSON backup（端末内JSONバックアップ）</p><h1 id="musicBackupTitle">Music Studioバックアップ</h1><p>制作中は端末内に保存します。日常はiCloudへ、定期的に外付けSSDへFull WAV Archiveを書き出します。</p><p>対象：設定1件、プロジェクト${state.projects.length}件、参照ファイルのメタ情報。JSONには外部ファイル本体を含みません。長時間WAVがある場合はWAVアーカイブで保存します。</p></header><section class="music-setting-section"><h2>手動バックアップを書き出す</h2><p>Full WAV Archive（元ファイル・プロジェクト・設定）：外部参照ファイルがある場合は完全性を保証できないため中止します。復元は既存曲を残して追加し、設定を復元します。</p><button class="music-primary" onclick="MusicStudio.exportLongWavArchive()">Full WAV Archive（完全保存）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportLongWavArchive(true)">iCloud・外付けSSDなどに保存</button>':''}<label>Restore Archive（アーカイブを復元）<input type="file" accept=".nova" onchange="MusicStudio.previewLongWavArchive(this.files[0]);this.value=''"></label>${archiveTransfer.busy?'<p role="status">アーカイブの検証・保存中です。</p><button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button>':''}${archive?`<div class="music-backup-preview" role="status"><h3>Archive Preview（復元前の確認）</h3><p>プロジェクト ${archive.projectCount}件 / 元ファイル ${archive.assetCount}件 / ${(archive.size/1048576).toFixed(2)} MiB</p><label><input id="archiveRestoreSettings" type="checkbox" onchange="MusicStudio.setArchiveRestoreSettings(this.checked)"${archive.restoreSettings===false?'':' checked'}> 設定も復元する</label><p>保存済みWAVを検証済みです。既存曲を残し、新しいIDで追加します。${archive.preservedRecordings?`破損・欠落を保持した未完了録音 ${archive.preservedRecordings}件を含みます。音声修復の保証ではありません。`:""}</p>${archive.priorRestores.length?`<p>同じアーカイブの復元履歴が見つかりました。</p><ul>${archive.priorRestores.map(project=>`<li>${escapeHtml(project.projectName)}</li>`).join('')}</ul><button class="music-primary" onclick="MusicStudio.restorePreviewedArchive(true)">別のコピーを追加して復元</button>`:'<button class="music-primary" onclick="MusicStudio.restorePreviewedArchive()">内容を確認して復元</button>'}<button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button></div>`:''}<p>既存データを変更せず、Music Studio全体をVersion 1 JSONへまとめます。手動ファイルは自動整理の対象外です。</p><button class="music-primary" onclick="MusicStudio.exportBackup()">Backup（曲に合わせて書き出す）</button></section><section class="music-setting-section"><h2>バックアップを検証・復元</h2><input id="musicBackupImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.previewBackupFile(this.files[0]);this.value=''"><button class="music-secondary" onclick="document.querySelector('#musicBackupImport').click()">バックアップJSONを選択</button>${preview?`<div class="music-backup-preview" role="status"><h3>復元前の概要</h3><p>作成：${formatDate(preview.metadata.createdAt)} / プロジェクト ${preview.projects.length}件 / 参照 ${preview.references?.length||0}件</p><label><input id="restoreSettings" type="checkbox" checked> 設定を復元</label><label><input id="restoreProjects" type="checkbox" checked> プロジェクトを追加・統合</label><p>同じIDは新しいIDで追加します。全項目を検査し、不正な項目があれば復元全体を中止します。外部ファイル本体は別途再選択が必要です。既存データは削除・上書きせず、復元前に現在状態を安全コピーとしてダウンロードします。</p><button class="music-primary" onclick="MusicStudio.restorePreviewedBackup()">内容を確認して復元</button><button class="music-secondary" onclick="MusicStudio.clearBackupPreview()">キャンセル</button></div>`:''}</section><section class="music-setting-section"><div class="music-section-heading"><div><h2>端末内の自動バックアップ</h2><p>Music Studioを開いた時だけ期限を確認します。バックグラウンド常駐は行いません。</p></div><button class="music-secondary" onclick="MusicStudio.checkAutoBackupNow()">期限を確認</button></div><div class="music-auto-backup-list">${automatic}</div></section></main>`}
+  function backupView(){const archive=archiveTransfer.preview;const preview=state.backupPreview;const automatic=state.autoBackups.map(item=>`<article class="music-auto-backup-row"><div><b>${formatDate(item.createdAt)}</b><small>プロジェクト ${item.snapshot?.projects?.length||0}件${item.archive?' · 元ファイル本体を含む':''} · ${escapeHtml(item.sizeLabel||'容量不明')}</small></div><button class="music-secondary" onclick="MusicStudio.restoreAutoBackup('${escapeHtml(item.backupId)}')">この自動バックアップを復元</button></article>`).join('')||'<p class="music-empty">自動バックアップはまだありません。</p>';return `<main class="music-studio-shell music-settings-page" aria-labelledby="musicBackupTitle">${flowNavigation('Music Studio設定','MusicStudio.goSettings()','プロジェクト一覧','MusicStudio.goProjects()')}${noticeView()}<header class="music-page-header"><p class="music-kicker">Local JSON backup（端末内JSONバックアップ）</p><h1 id="musicBackupTitle">Music Studioバックアップ</h1><p>制作中は端末内に保存します。日常はiCloudへ、定期的に外付けSSDへFull WAV Archiveを書き出します。</p><p>対象：設定1件、プロジェクト${state.projects.length}件、参照ファイルのメタ情報。JSONには外部ファイル本体を含みません。長時間WAVがある場合はWAVアーカイブで保存します。</p></header><section class="music-setting-section"><h2>手動バックアップを書き出す</h2><p>Full WAV Archive（元ファイル・プロジェクト・設定）：外部参照ファイルがある場合は完全性を保証できないため中止します。復元は既存曲を残して追加し、設定を復元します。</p><button class="music-primary" onclick="MusicStudio.exportLongWavArchive()">Full WAV Archive（完全保存）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportLongWavArchive(true)">iCloud・外付けSSDなどに保存</button>':''}<label>Restore Archive（アーカイブを復元）<input type="file" accept=".nova" onchange="MusicStudio.previewLongWavArchive(this.files[0]);this.value=''"></label>${archiveTransfer.busy?'<p role="status">アーカイブの検証・保存中です。</p><button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button>':''}${archive?`<div class="music-backup-preview" role="status"><h3>Archive Preview（復元前の確認）</h3><p>プロジェクト ${archive.projectCount}件 / 元ファイル ${archive.assetCount}件 / ${(archive.size/1048576).toFixed(2)} MiB</p><label><input id="archiveRestoreSettings" type="checkbox" onchange="MusicStudio.setArchiveRestoreSettings(this.checked)"${archive.restoreSettings===false?'':' checked'}> 設定も復元する</label><p>保存済みWAVを検証済みです。既存曲を残し、新しいIDで追加します。${archive.preservedRecordings?`破損・欠落を保持した未完了録音 ${archive.preservedRecordings}件を含みます。音声修復の保証ではありません。`:""}</p>${archive.priorRestores.length?`<p>同じアーカイブの復元履歴が見つかりました。</p><ul>${archive.priorRestores.map(project=>`<li>${escapeHtml(project.projectName)}</li>`).join('')}</ul><button class="music-primary" onclick="MusicStudio.restorePreviewedArchive(true)">別のコピーを追加して復元</button>`:'<button class="music-primary" onclick="MusicStudio.restorePreviewedArchive()">内容を確認して復元</button>'}<button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button></div>`:''}<p>既存データを変更せず、Music Studio全体をVersion 1 JSONへまとめます。手動ファイルは自動整理の対象外です。</p><button class="music-primary" onclick="MusicStudio.exportBackup()">Backup（曲に合わせて書き出す）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportBackup(false,true)">保存先を選んでバックアップ</button>':''}</section><section class="music-setting-section"><h2>バックアップを検証・復元</h2><input id="musicBackupImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.previewBackupFile(this.files[0]);this.value=''"><button class="music-secondary" onclick="document.querySelector('#musicBackupImport').click()">バックアップJSONを選択</button>${preview?`<div class="music-backup-preview" role="status"><h3>復元前の概要</h3><p>作成：${formatDate(preview.metadata.createdAt)} / プロジェクト ${preview.projects.length}件 / 参照 ${preview.references?.length||0}件</p><label><input id="restoreSettings" type="checkbox" checked> 設定を復元</label><label><input id="restoreProjects" type="checkbox" checked> プロジェクトを追加・統合</label><p>同じIDは新しいIDで追加します。全項目を検査し、不正な項目があれば復元全体を中止します。外部ファイル本体は別途再選択が必要です。既存データは削除・上書きせず、復元前に現在状態を安全コピーとしてダウンロードします。</p><button class="music-primary" onclick="MusicStudio.restorePreviewedBackup()">内容を確認して復元</button><button class="music-secondary" onclick="MusicStudio.clearBackupPreview()">キャンセル</button></div>`:''}</section><section class="music-setting-section"><div class="music-section-heading"><div><h2>端末内の自動バックアップ</h2><p>Music Studioを開いた時だけ期限を確認します。バックグラウンド常駐は行いません。</p></div><button class="music-secondary" onclick="MusicStudio.checkAutoBackupNow()">期限を確認</button></div><div class="music-auto-backup-list">${automatic}</div></section></main>`}
   function selectedMidiProject(){const last=getLastProject();return state.projects.find(project=>project.projectId===last)||state.projects.find(project=>project.midiData)||state.projects[0]||null}
   const MIDI_EXPORT_SCOPES={melody:'Melody',drums:'Drums',bass:'Bass',all:'All'};
   function currentMidiExportProject(projectId=''){const targetId=projectId||state.midiEditor?.projectId||getLastProject(),project=state.projects.find(item=>item.projectId===targetId)||selectedMidiProject();return project&&state.midiEditor?.projectId===project.projectId?{...project,midiData:clone(state.midiEditor.midiData)}:project}
@@ -4354,6 +4354,28 @@
   function inspectAudioReference(file){if(!file)return{ok:false,cancelled:true,message:'ファイル選択をキャンセルしました。'};if(!/\.(?:wav|wave|aif|aiff|caf)$/i.test(file.name||''))return fileResult('#logicAudioResult','対応していない形式です。WAV、AIFF、CAFを選択してください。','error');return fileResult('#logicAudioResult',`${file.name} / ${file.type||'形式情報なし'} / ${byteLabel(file.size)}。このタブ内で確認しただけで、本体・パスは保存していません。`,'success')}
   const LOGIC_EXPORT_STEPS=['Logic Proで編集を終え、元のLogicプロジェクトを先に保存します。','Standard MIDI Fileとして書き出します。複数トラックを維持する場合はType 1を推奨します。Type 0は単一トラック内にイベントがまとまります。','Music Studioで.midを選び、解析概要、トラック、テンポ／拍子、警告を確認します。','既存プロジェクトを守るため、新規プロジェクトまたは現在プロジェクトの複製へ保存します。','取り込み後にノート等を確認し、必要なら再びType 1 MIDIとして書き出します。','Drums MIDIはtrack名「Drums」、MIDI channel 10、Program Changeなしで書き出します。Logic ProがStudio Grandなどのピアノ音源を自動で割り当てた場合は、Drum Kit Designer等のドラム音源を手動で選択し、Kick 36／Snare 38／Closed Hi-Hat 42を確認します。','元のLogicプロジェクトとMIDIファイルは変更されません。音源、プラグイン、オーディオ、オートメーションはMIDIへ完全には含まれません。'];
   function importWarningsHtml(items){return items.length?`<div class="music-validation is-warning"><b>警告・未対応情報</b><ul>${items.map(item=>`<li>${escapeHtml(item.message||item)}</li>`).join('')}</ul></div>`:'<p class="music-help">重大な警告はありません。</p>'}
+  async function logicReturnIdentity(source,mode,assets,guard){
+    const entries=assets.map(asset=>[asset.logicReturn?.trackId||'',asset.size,asset.hashes])
+      .sort((a,b)=>a[0].localeCompare(b[0]));
+    const [digest]=await longWavDigest(new Blob([JSON.stringify([source.projectId,source.revision,mode,entries])]),guard);
+    return 'logic-return-'+digest;
+  }
+  async function recoverLogicReturn(target,projectId,source,assets,guard){
+    const saved=await target.get(projectId);guard();
+    if(!saved)return null;
+    const links=saved.integrations?.logicPro||[];
+    for(const asset of assets){
+      const trackId=asset.logicReturn?.trackId;
+      const match=links.findLast(link=>link.kind==='audio-return'&&link.sourceProjectId===source.projectId&&
+        link.sourceRevision===source.revision&&link.trackId===trackId);
+      const stored=match&&await target.getLongWav(match.assetId);guard();
+      if(!stored?.blob||stored.blob.size!==asset.size||
+        JSON.stringify(await longWavDigest(stored.blob,guard))!==JSON.stringify(asset.hashes))
+        throw Error('logic-return-existing-audio-unverified');
+    }
+    state.projects=[...state.projects.filter(project=>project.projectId!==projectId),saved];
+    return{ok:true,committed:true,alreadyImported:true,project:saved};
+  }
   async function logicImportAudioReturn(file,id=selectedMidiProject()?.projectId){
     if(!file)return {ok:false,cancelled:true};
     const source=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(source),target=repository;
@@ -4369,15 +4391,21 @@
           guard();for await(const chunk of pcmDecodeWavStream(file)){guard();frames+=chunk.channels[0].length;sampleRate=chunk.sampleRate;channels=chunk.channels.length}
           blob=new Blob([file],{type:'audio/wav'});hashes=await longWavDigest(blob,guard);guard();await archiveCapacity(blob.size+pcmJsonBytes(source),guard);
         }finally{pcmEditor.busy=false}
-        const assetId=uuid(),result=await versionCommit(id,p=>{
-          const projectId=uuid(),timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+'（Logic音声戻り）').slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
+        const assets=[{size:blob.size,hashes}],projectId=await logicReturnIdentity(source,'wav',assets,guard);
+        const recover=()=>recoverLogicReturn(target,projectId,source,assets,guard);
+        const existing=await recover();
+        if(existing){setLastProject(projectId);pcmOpen(projectId);return existing}
+        const assetId=uuid();
+        let result=await versionCommit(id,p=>{
+          const timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+'（Logic音声戻り）').slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
           if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,projectId,1);
           versionRebind(next,'（Logic音声戻り）');
           next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes}];
           next.integrations={...next.integrations,logicPro:[...(next.integrations?.logicPro||[]),{kind:'audio-return',sourceProjectId:p.projectId,sourceRevision:p.revision,importedAt:timestamp,fileName:file.name,size:blob.size,assetId,sampleRate,channels,frames,startFrame:0,originalRetained:true}]};
           return next;
         },{fork:true,binaryRecords:[{id:assetId,blob,hashes}]});
-        if(result.ok){setLastProject(result.project.projectId);pcmOpen(result.project.projectId)}
+        if(!result.ok)result=await recover()||result;
+        if(result.ok&&!result.refreshPending){setLastProject(result.project.projectId);pcmOpen(result.project.projectId)}
         return result;
       }
       if(file.size>PCM_LIMIT*4+65536)throw Error('logic-return-durable-storage-required');
@@ -4441,13 +4469,17 @@
         links.push({kind:'audio-return',batchId,sourceProjectId:id,sourceRevision:source.revision,trackId,trackName:track.name||trackId,part:track.part||null,role:track.role||track.part||null,fileName:file.name,assetId,size:blob.size,frames,sampleRate,channels,bitDepth:bits,encoding,startFrame:0,originalRetained:true});
       }
       await archiveCapacity(total+pcmJsonBytes(source),guard);guard();pcmEditor.busy=false;ownsBusy=false;
-      return await versionCommit(id,p=>{
-        guard();const projectId=uuid(),timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+(generated?'（AI分離Stem）':'（Logic Stem戻り）')).slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
+      const projectId=generated?uuid():await logicReturnIdentity(source,'stems',assets,guard);
+      const recover=()=>recoverLogicReturn(target,projectId,source,assets,guard);
+      if(!generated){const existing=await recover();if(existing)return existing}
+      const result=await versionCommit(id,p=>{
+        guard();const timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+(generated?'（AI分離Stem）':'（Logic Stem戻り）')).slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
         if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,projectId,1);versionRebind(next,generated?'（AI分離Stem）':'（Logic Stem戻り）');
         if(generated){next.fileReferences=[...(next.fileReferences||[]),originalReference];next.midiData.tracks.push(...addedTracks);next.audioSeparationHistory=[...(next.audioSeparationHistory||[]),{model:options.model,sourceSha256:options.sourceSha256,createdAt:timestamp,assetIds:assets.map(a=>a.id),originalRetained:true,strictRuntime:false}];}
         next.longWavAssets=[...(next.longWavAssets||[]),...assets];
         next.integrations={...next.integrations,logicPro:[...(next.integrations?.logicPro||[]),...links.map(link=>({...link,importedAt:timestamp}))]};return next;
       },{fork:true,binaryRecords:records,signal:options.signal,reason:options.reason});
+      return result.ok||generated?result:await recover()||result;
     }catch(error){notice('Stemを取り込めません：'+error.message,'error');return{ok:false,error:error.message}}
     finally{if(ownsBusy)pcmEditor.busy=false;requestPaint()}
   }
@@ -5726,7 +5758,62 @@
   async function importSettingsFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await importSettingsText(input.text,true,{check:input.guard});notice(result.message,result.ok?'success':result.cancelled?'info':'error');return result}catch(error){notice('設定ファイルを読み込めません：'+error.message,'error');return{ok:false,message:error.message}}}
   function backupObject(){const projects=state.projects.map(project=>({...clone(project),midiAssets:(project.midiAssets||[]).map(markExternal),audioAssets:(project.audioAssets||[]).map(markExternal),fileReferences:(project.fileReferences||[]).map(markExternal)}));const references=projects.flatMap(project=>(project.fileReferences||[]).map(reference=>({projectId:project.projectId,...clone(reference)})));return{format:BACKUP_FORMAT,version:BACKUP_VERSION,metadata:{createdAt:now(),appVersion:APP_VERSION,projectCount:projects.length,settingsIncluded:true,binariesIncluded:false,...(projects.some(p=>p.pcmMix)?{inlinePcmIncluded:true}:{})},settings:preserveRestoreSettings(state.settings||defaultSettings()),projects,references}}
   function validateBackup(value){const errors=[],warnings=[];if(!value||typeof value!=='object'||Array.isArray(value))return{valid:false,errors:['JSONのルートがオブジェクトではありません。'],warnings};if(value.format!==BACKUP_FORMAT)errors.push(`形式は ${BACKUP_FORMAT} である必要があります。`);if(value.version!==BACKUP_VERSION)errors.push(`バックアップVersion ${value.version??'未設定'} には対応していません。`);if(!Array.isArray(value.projects))errors.push('projects配列がありません。');if(value.settings&&!validateSettings(value.settings).valid)warnings.push('設定形式が正しくありません。設定を選択すると復元全体を中止します。');if(Array.isArray(value.projects))value.projects.forEach((project,index)=>{if(!validateProject(project).valid)warnings.push(`プロジェクト${index+1}は不正です。プロジェクトを選択すると復元全体を中止します。`)});return{valid:errors.length===0,errors,warnings}}
-  function exportBackup(safety=false){if(hasUnsavedChanges()||state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||pcmEditor.busy){notice('録音と保存を完了してからバックアップを書き出してください。','error');return{ok:false,error:'backup-unsaved-changes'}}if(vocalRecovery.items.length||vocal.journalId)return exportLongWavArchive();const backup=backupObject();if(backup.projects.some(hasArchiveFiles)){if(!safety)return exportLongWavArchive();notice('長時間元ファイル本体を含む完全バックアップは未対応です。元データは保持しています。','error');return{ok:false,error:'long-wav-binary-backup-not-supported'}}if(backup.metadata.inlinePcmIncluded&&pcmJsonBytes(backup)>PCM_JSON_LIMIT){notice('PCMを含むBackupが64 MiBを超えます。Project JSONを個別に書き出してください。元データは保持しています。','error');return{ok:false,error:'pcm-backup-capacity-exceeded'}}const prefix=safety?'music-studio-before-restore':'music-studio-backup';const result=downloadJson(`${prefix}_${now().slice(0,10)}.json`,backup.metadata.inlinePcmIncluded?JSON.stringify(backup):backup);if(!safety)notice(`設定とプロジェクト${backup.projects.length}件のバックアップを書き出しました。実ファイル本体は含まれません。`,'success');return result}
+  async function writeJsonBackup(filename,text){
+    if(archiveTransfer.busy)return{ok:false,error:'archive-transfer-busy'};
+    const target=repository,token=++archiveTransfer.generation;
+    const signal={get aborted(){return token!==archiveTransfer.generation}};
+    const blob=new Blob([text],{type:'application/json'});
+    archiveTransfer.busy=true;requestPaint();
+    let writable,fileWritten=false;
+    try{
+      const handle=await root.showSaveFilePicker({suggestedName:filename,types:[{description:'JSON',accept:{'application/json':['.json']}}]});
+      archiveGuard(target,signal);
+      writable=await handle.createWritable({mode:'exclusive'});
+      archiveGuard(target,signal);
+      if((await handle.getFile()).size!==0)throw Error('backup-destination-exists');
+      archiveGuard(target,signal);
+      await writable.write(blob);
+      archiveGuard(target,signal);
+      await writable.close();
+      writable=null;
+      fileWritten=true;
+      await verifySavedFile(handle,blob,'backup-file-verification-failed');
+      notice('選択したファイルにJSONを保存し、保存内容を照合しました。','success');
+      return{ok:true,name:handle.name,size:blob.size,completion:'file-written-verified'};
+    }catch(error){
+      if(writable)try{await writable.abort()}catch(_){}
+      const cancelled=error.name==='AbortError';
+      notice(fileWritten?'保存後に内容を確認できません：'+error.message:
+        error.message==='backup-destination-exists'?'既存ファイルを保護しました。新しいファイル名を選んでください。':
+        cancelled?'保存先の選択を取り消しました。':'JSONを書き出せません：'+error.message,
+        cancelled&&!fileWritten?'info':'error');
+      return{ok:false,error:error.message,...(fileWritten?{fileWritten:true}:{})};
+    }finally{archiveTransfer.busy=false;requestPaint()}
+  }
+  function exportBackup(safety=false,chooseDestination=false){
+    if(hasUnsavedChanges()||state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||pcmEditor.busy){
+      notice('録音と保存を完了してからバックアップを書き出してください。','error');
+      return{ok:false,error:'backup-unsaved-changes'};
+    }
+    if(vocalRecovery.items.length||vocal.journalId)return exportLongWavArchive(chooseDestination);
+    const backup=backupObject();
+    if(backup.projects.some(hasArchiveFiles)){
+      if(!safety)return exportLongWavArchive(chooseDestination);
+      notice('長時間元ファイル本体を含む完全バックアップは未対応です。元データは保持しています。','error');
+      return{ok:false,error:'long-wav-binary-backup-not-supported'};
+    }
+    if(backup.metadata.inlinePcmIncluded&&pcmJsonBytes(backup)>PCM_JSON_LIMIT){
+      notice('PCMを含むBackupが64 MiBを超えます。Project JSONを個別に書き出してください。','error');
+      return{ok:false,error:'pcm-backup-capacity-exceeded'};
+    }
+    const prefix=safety?'music-studio-before-restore':'music-studio-backup';
+    const filename=`${prefix}_${now().slice(0,10)}.json`;
+    const text=JSON.stringify(backup,null,backup.metadata.inlinePcmIncluded?0:2);
+    if(chooseDestination)return writeJsonBackup(filename,text);
+    const result=downloadJson(filename,text);
+    if(!safety)notice('JSONのダウンロードをブラウザに依頼しました。完了はダウンロード一覧で確認してください。外部参照ファイルの本体は含みません。','success');
+    return result;
+  }
   async function inspectBackupCompleteness(value,options={}){
     const metadata=restorePreflight(value);
     if(!root.MusicStudioBinaryBoundary)return{binaryComplete:false,fullBackupComplete:false,scope:'metadata-only',states:['unverified'],metadata};
@@ -7162,8 +7249,20 @@
       }
       const hashes=await longWavDigest(blob,guard);
       guard();
+      const fileName=safeFileName(name.replace(/\.wav$/i,''))+'.wav';
+      const prior=p.productionHistory?.at(-1);
+      if(prior?.type==='audio-material-capture'&&prior.sourceProjectId===id&&prior.sourceRevision===p.revision-1&&
+        prior.sourceAssetId===input.assetId&&prior.description===description&&prior.startFrame===start&&prior.endFrame===end){
+        const asset=p.longWavAssets?.find(item=>item.id===prior.assetId);
+        if(asset?.name===fileName){
+          const saved=await pcmLoadLongWav(id,asset.id,guard);
+          if(saved.size===blob.size&&JSON.stringify(await longWavDigest(saved,guard))===JSON.stringify(hashes))
+            return{ok:true,assetId:asset.id,committed:true,alreadySaved:true};
+          throw Error('material-audio-retry-mismatch');
+        }
+      }
       const next=versionTouch(clone(p)),assetId=uuid();
-      next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:safeFileName(name.replace(/\.wav$/i,''))+'.wav',
+      next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:fileName,
         size:blob.size,frames:end-start,sampleRate,channels,hashes}];
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
@@ -7201,7 +7300,7 @@
     try{
       const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,description:fields.description?.value,
         startFrame:fields.startFrame.value,endFrame:fields.endFrame.value||undefined,signal:controller.signal});
-      notice(result.ok?'別のWAV素材に保存しました。':result.error,result.ok?'success':'error');
+      notice(result.ok?(result.alreadySaved?'保存済みのWAV素材を確認しました。':'別のWAV素材に保存しました。'):result.error,result.ok?'success':'error');
       return result;
     }finally{materialAudioJob=null}
   }

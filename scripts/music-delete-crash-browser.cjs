@@ -27,6 +27,122 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   await page.evaluate(async()=>{await repo.deleteVocalJournal('journal',await repo.getVocalJournal('journal'));await repo.deleteAutoBackup('protected')});await stop();page=await open();
   assert.deepEqual(await page.evaluate(async()=>({meta:await repo.getVocalJournal('journal')||null,chunk:await repo.getVocalJournalChunk('journal:0')||null,backups:await repo.listAutoBackups()})),{meta:null,chunk:null,backups:[]});
 
+  // Use a real FileSystemWritableFileStream. Replace only the OS picker with
+  // an OPFS handle so the test can choose a destination without a desktop.
+  const jsonName='manual-backup.json';
+  await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name,{create:true});
+   window.showSaveFilePicker=async()=>({
+    name, getFile:()=>handle.getFile(),
+    async createWritable(options){
+     const stream=await handle.createWritable(options);
+     return {
+      async write(blob){
+       await stream.write(blob.slice(0,Math.floor(blob.size/2)));
+       window.jsonWriteHeld=true;
+       await new Promise(()=>{});
+      },
+      close:()=>stream.close(),abort:()=>stream.abort()
+     };
+    }
+   });
+   void app.exportBackup(false,true);
+  },jsonName);
+  await page.waitForFunction(()=>window.jsonWriteHeld);
+  await stop();page=await open();
+  const jsonWrite=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const interruptedSize=(await handle.getFile()).size;
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   return {interruptedSize,result};
+  },jsonName);
+  assert.equal(jsonWrite.interruptedSize,0,'unclosed JSON write must leave no partial backup');
+  assert.equal(jsonWrite.result.completion,'file-written-verified');
+  await stop();page=await open();
+  const jsonRetry=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const before=await (await handle.getFile()).text();
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   const after=await (await handle.getFile()).text();
+   return {result,valid:app.validateBackup(JSON.parse(before)).valid,unchanged:before===after};
+  },jsonName);
+  assert.deepEqual(jsonRetry,{result:{ok:false,error:'backup-destination-exists'},valid:true,unchanged:true});
+
+  // Check retained history identities through physical transaction rollback and
+  // process loss after commit, before the application's save promise resolves.
+  const historySong='special-save-crash';
+  await page.evaluate(async id=>{
+   await repo.put(app.makeProject({projectId:id,projectName:'Special save crash song'}));
+  },historySong);
+  const historyActions=[
+   ['session-start','productionSessionSave',['start','Test session'],'sessions'],
+   ['daily-save','productionDaySave',['2026-12-02','Test daily save'],'days'],
+   ['checkpoint-save','versionSave',['Working checkpoint'],'checkpoints'],
+   ['finished-checkpoint','versionSave',['Finished checkpoint',{kind:'finished'}],'checkpoints'],
+   ['session-finish','productionSessionSave',['finish','End test session'],'sessions']
+  ];
+  const history=page=>page.evaluate(id=>repo.get(id),historySong);
+  for(const [action,method,args,ledger] of historyActions){
+   const before=await history(page);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.projectId===id){
+      const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{
+       window.specialSaveHeld=true;
+       keepAlive();
+      },{once:true});
+     }
+     return request;
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveHeld);
+   await stop();page=await open();
+   assert.deepEqual(await history(page),before,`${action}: interrupted transaction must roll back`);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    const write=repo.compareAndPut.bind(repo);
+    repo.compareAndPut=async(...params)=>{
+     await write(...params);
+     window.specialSaveCommitted=true;
+     await new Promise(()=>{});
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveCommitted);
+   await stop();page=await open();
+   const after=await history(page);
+   const receipt=after.specialSaveReceipts.at(-1);
+   assert.equal(receipt.action,action);
+   assert.equal(after.specialSaveReceipts.length,(before.specialSaveReceipts?.length||0)+1);
+   assert.equal(new Set(after.specialSaveReceipts.map(item=>item.id)).size,after.specialSaveReceipts.length);
+   assert.equal(after.songVersions[ledger].filter(item=>item.id===receipt.entryId).length,1);
+   assert.equal(receipt.sourceProjectId,historySong);
+   assert.equal(receipt.sourceRevision,before.revision);
+   assert.equal(receipt.revision,after.revision);
+   if(action==='session-start'||action==='session-finish'){
+    const retry=await page.evaluate(async ({id,method,args})=>{
+     await app.refresh();
+     return app[method](id,...args);
+    },{id:historySong,method,args});
+    assert.equal(retry.ok,false,`${action}: retry after commit must not add another history entry`);
+    assert.deepEqual(await history(page),after);
+   }
+  }
+  await page.evaluate(id=>repo.delete(id),historySong);
+
   // Exercise the production Archive route against physical IndexedDB. Hold the
   // real add transaction only after a request succeeds, then kill the process.
   const archiveBytes=await page.evaluate(async()=>{
@@ -633,6 +749,118 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.equal(restored.sameDays, true);
   assert.equal(restored.sourceRetained, true);
   assert.equal(restored.duplicateRejected, true);
+
+  // Single WAV and explicitly mapped stems share the same atomic fork
+  // boundary. Use the archive fixture WAV as input without a mock recorder.
+  async function logicReturn({mode,hold}){
+   await app.refresh();
+   const source=await repo.get('archive-source');
+   const original=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
+   const file=new File([original],'logic-return.wav',{type:'audio/wav'});
+   if(hold==='before'){
+    const add=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(value){
+     const request=add.apply(this,arguments);
+     if(value?.projectId?.startsWith('logic-return-')){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.logicHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const fork=repo.compareAndFork;
+    repo.compareAndFork=async(...args)=>{
+     await fork(...args);
+     window.logicHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   const run=()=>mode==='stems'
+     ?app.logicImportStemReturns([{file,trackId:'archive-melody'}],source.projectId)
+     :app.logicImportAudioReturn(file,source.projectId);
+   if(hold){void run();return}
+   const result=await run();
+   if(!result.ok)throw Error(result.error);
+   const link=result.project.integrations.logicPro.at(-1);
+   const saved=await app.pcmLoadLongWav(result.project.projectId,link.assetId);
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   return {id:result.project.projectId,assetId:link.assetId,alreadyImported:result.alreadyImported,
+    trackId:link.trackId,sourceProjectId:link.sourceProjectId,sourceRevision:link.sourceRevision,
+    equal:JSON.stringify(await hash(saved))===JSON.stringify(await hash(original))};
+  }
+  for(const mode of ['wav','stems']){
+   const baseline=await snapshot(page);
+   await page.evaluate(logicReturn,{mode,hold:'before'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),baseline,`${mode}: partial fork must roll back project and audio`);
+   await page.evaluate(logicReturn,{mode,hold:'after'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const retried=await page.evaluate(logicReturn,{mode});
+   assert.equal(retried.alreadyImported,true);
+   assert.equal(retried.equal,true);
+   assert.equal(retried.trackId,mode==='stems'?'archive-melody':undefined);
+   assert.equal(retried.sourceProjectId,'archive-source');
+   assert.deepEqual(await snapshot(page),committed,`${mode}: reselecting the same material must reuse its project and asset`);
+  }
+
+  async function captureMaterial({range,hold}){
+   await app.refresh();
+   const saved=await repo.get('archive-source'),asset=saved.longWavAssets[0];
+   const params={assetId:asset.id,name:range?'Wave range':'Wave whole',
+    ...(range?{startFrame:9,endFrame:27}:{})};
+   if(hold==='before'){
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.productionHistory?.at(-1)?.type==='audio-material-capture'){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.materialHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const write=repo.putLongWav;
+    repo.putLongWav=async(...args)=>{
+     await write(...args);
+     window.materialHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   if(hold){void app.materialCaptureAudio(saved.projectId,params);return}
+   const result=await app.materialCaptureAudio(saved.projectId,params);
+   if(!result.ok)throw Error(result.error);
+   const project=await repo.get(saved.projectId);
+   const event=project.productionHistory.at(-1);
+   const original=await app.pcmLoadLongWav(saved.projectId,asset.id);
+   const bytes=await app.pcmLoadLongWav(saved.projectId,event.assetId);
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   const sampleMatch=JSON.stringify(Array.from(new Int16Array(await bytes.slice(44).arrayBuffer())))===
+    JSON.stringify(Array.from(new Int16Array(await original.slice(44).arrayBuffer())).slice(event.startFrame,event.endFrame));
+   return {result,event,sampleMatch,
+    wholeHashMatch:range?null:JSON.stringify(await hash(original))===JSON.stringify(await hash(bytes)),
+    historyMatches:project.productionHistory.filter(row=>row.id===event.id&&row.assetId===event.assetId).length};
+  }
+  for(const range of [false,true]){
+   const before=await snapshot(page);
+   await page.evaluate(captureMaterial,{range,hold:'before'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),before,'WAV material must roll back data and audio bytes together');
+   await page.evaluate(captureMaterial,{range,hold:'after'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const result=await page.evaluate(captureMaterial,{range});
+   assert.equal(result.result.alreadySaved,true);
+   assert.equal(result.result.assetId,result.event.assetId);
+   assert.equal(result.historyMatches,1);
+   assert.equal(result.sampleMatch,true);
+   if(!range)assert.equal(result.wholeHashMatch,true);
+   assert.deepEqual(await snapshot(page),committed,'WAV material retry must retain both IDs and bytes');
+  }
 
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
 });
