@@ -759,7 +759,7 @@
       }catch(e){abort(e)}};
     }))}
     // Add-only recovery: metadata, original binaries and settings commit together.
-    async function restoreLongArchive(projects,records,settings,guard,baselineSettings,histories={exports:[],imports:[]},journals=[]){const encoded=[];for(const record of records){encoded.push(await encodeLongBinary(record,guard));guard(true)}records=encoded;return database.then(db=>new Promise((resolve,reject)=>{
+    async function restoreLongArchive(projects,records,settings,guard,baselineSettings,histories={exports:[],imports:[]},journals=[],checkExistingProjects){const encoded=[];for(const record of records){encoded.push(await encodeLongBinary(record,guard));guard(true)}records=encoded;return database.then(db=>new Promise((resolve,reject)=>{
       guard(true);const tx=db.transaction([STORE_NAME,'longWavBinaries',SETTINGS_STORE_NAME,MIDI_HISTORY_STORE_NAME,MIDI_IMPORT_HISTORY_STORE_NAME,'vocalJournals','vocalJournalChunks'],'readwrite',{durability:'strict'});let failure;
       const abort=e=>{failure=failure||e;try{tx.abort()}catch(_){reject(failure)}};
       const timer=root.setTimeout?.(()=>abort(Error('archive-transaction-timeout')),30000);
@@ -768,12 +768,22 @@
       tx.onerror=()=>abort(tx.error||Error('archive-restore-failed'));
       tx.oncomplete=()=>{done();failure?reject(failure):resolve(projects)};
       const watch=r=>{r.onerror=()=>abort(r.error);r.onsuccess=()=>{try{guard(true)}catch(e){abort(e)}}};
-      const check=tx.objectStore(SETTINGS_STORE_NAME).get(SETTINGS_ID);check.onerror=()=>abort(check.error);check.onsuccess=()=>{try{guard(true);if(JSON.stringify(check.result)!==baselineSettings)throw Error('archive-settings-conflict');for(const p of projects)watch(tx.objectStore(STORE_NAME).add(clone(p)));
+      const publish=()=>{for(const p of projects)watch(tx.objectStore(STORE_NAME).add(clone(p)));
         for(const r of records)watch(tx.objectStore('longWavBinaries').add(r));
         for(const j of journals){watch(tx.objectStore('vocalJournals').add(j.meta));for(const c of j.chunks)watch(tx.objectStore('vocalJournalChunks').add(c));}
         for(const r of histories.exports)watch(tx.objectStore(MIDI_HISTORY_STORE_NAME).add(clone(r)));
         for(const r of histories.imports)watch(tx.objectStore(MIDI_IMPORT_HISTORY_STORE_NAME).add(clone(r)));
         if(settings)watch(tx.objectStore(SETTINGS_STORE_NAME).put(clone(settings)));
+      };
+      const check=tx.objectStore(SETTINGS_STORE_NAME).get(SETTINGS_ID);
+      check.onerror=()=>abort(check.error);
+      check.onsuccess=()=>{try{
+        guard(true);
+        if(JSON.stringify(check.result)!==baselineSettings)throw Error('archive-settings-conflict');
+        if(!checkExistingProjects){publish();return}
+        const existing=tx.objectStore(STORE_NAME).getAll();
+        existing.onerror=()=>abort(existing.error);
+        existing.onsuccess=()=>{try{guard(true);checkExistingProjects(existing.result);publish()}catch(e){abort(e)}};
       }catch(e){abort(e)}};
     }))}
     return{kind:'indexeddb',appendVocalJournal,
@@ -2431,22 +2441,21 @@
       const remapHistory=row=>{if(!historyProjectMapping.has(row.projectId))historyProjectMapping.set(row.projectId,uuid());return{...clone(row),id:uuid(),projectId:historyProjectMapping.get(row.projectId)}};
       const histories={exports:sourceHistories.exports.map(remapHistory),imports:sourceHistories.imports.map(remapHistory)};
       const preservedRecordings=sourceJournals.filter(j=>j.preservation==='observed-v1').length;
+      const findPriorRestores=(existing,archiveHashes)=>{
+        const hashes=JSON.stringify(archiveHashes);
+        const sources=new Map(manifest.projects.map(source=>[source.projectId,source.revision]));
+        return existing.filter(project=>project.productionHistory?.some(event=>event.type==='archive-restore'&&
+          event.projectId===project.projectId&&sources.has(event.sourceProjectId)&&
+          sources.get(event.sourceProjectId)===event.sourceRevision&&
+          event.archiveSize===file.size&&JSON.stringify(event.archiveHashes)===hashes));
+      };
       if(options.previewOnly){
-        const priorRestores=[];
-        if(options.identifyPriorRestores&&projects.length){
-          const hashes=JSON.stringify(await longWavDigest(file,guard));
-          const sources=new Map(manifest.projects.map(source=>[source.projectId,source.revision]));
-          for(const project of await target.list()){
-            if(project.productionHistory?.some(event=>event.type==='archive-restore'&&
-              event.projectId===project.projectId&&sources.has(event.sourceProjectId)&&
-              sources.get(event.sourceProjectId)===event.sourceRevision&&
-              event.archiveSize===file.size&&JSON.stringify(event.archiveHashes)===hashes)){
-              priorRestores.push({projectId:project.projectId,projectName:project.projectName});
-            }
-          }
-        }
+        const priorRestores=options.identifyPriorRestores&&projects.length
+          ?findPriorRestores(await target.list(),await longWavDigest(file,guard))
+            .map(({projectId,projectName})=>({projectId,projectName}))
+          :[];
         guard(true);
-        archiveTransfer.preview={file,projectCount:manifest.projects.length,assetCount:expected.length,preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores};
+        archiveTransfer.preview={file,projectCount:manifest.projects.length,assetCount:expected.length,preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores,identifyPriorRestores:options.identifyPriorRestores};
         requestPaint();
         return{ok:true,preview:archiveTransfer.preview};
       }
@@ -2461,7 +2470,10 @@
       let changedAfterCommit=false;
       guard(true);
       try{
-        await target.restoreLongArchive(projects,records,settings,guard,baselineSettings,histories,restoredJournals);
+        const checkExistingProjects=options.preventDuplicate&&projects.length?existing=>{
+          if(findPriorRestores(existing,archiveHashes).length)throw Error('archive-already-restored');
+        }:undefined;
+        await target.restoreLongArchive(projects,records,settings,guard,baselineSettings,histories,restoredJournals,checkExistingProjects);
       }catch(error){
         // All Archive stores commit together. A restored project or history
         // has a fresh ID unique to this attempt, including when read via the old repository.
@@ -2504,7 +2516,12 @@
     if(!preview)return{ok:false,error:'archive-preview-required'};
     if(preview.priorRestores.length&&addAnother!==true)return{ok:false,error:'archive-already-restored',projects:preview.priorRestores};
     const settings=preview.restoreSettings??(root.document?.querySelector('#archiveRestoreSettings')?.checked!==false);
-    return restoreLongWavArchive(preview.file,{settings});
+    const result=await restoreLongWavArchive(preview.file,{settings,preventDuplicate:preview.identifyPriorRestores&&addAnother!==true});
+    if(result.error==='archive-already-restored'&&archiveTransfer.preview===preview){
+      const refreshed=await previewLongWavArchive(preview.file);
+      if(refreshed.ok)setArchiveRestoreSettings(settings);
+    }
+    return result;
   }
   async function verifySavedFile(handle, expected, errorCode){
     await verifyBackupBytes(await handle.getFile(),expected,errorCode);
