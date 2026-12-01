@@ -14,6 +14,7 @@ class PlannerTest(unittest.TestCase):
             ('Dマイナーは避け、G長調。', {'tonic': 'G', 'scale': 'major'}),
             ('キーはE♭、自然短音階を使う', {'tonic': 'Eb', 'scale': 'natural_minor'}),
             ('BPM 130以上', {}),
+            ('約140 BPM、テンポは120 ~ 130', {}),
             ('自然短音階で', {'scale': 'natural_minor'}),
             ('変ロ長調、テンポは112。', {'bpm': 112, 'tonic': 'Bb', 'scale': 'major'}),
             ('ハ長調ではなく、嬰ヘ短調。', {'tonic': 'F#', 'scale': 'natural_minor'}),

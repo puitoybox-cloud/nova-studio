@@ -41,21 +41,34 @@
     if(!instruction&&!lines.length)throw Error('作曲指示または歌詞を入力してください。');
     const negated=/^\s*(?:は|を|も|には|に)?\s*(?:避け|外し|使わ|しない|しません|ではなく|でなく|じゃなく|以外|不可|禁止|ではない|でない|じゃない)/;
     const suffix=match=>instruction.slice(match.index+match[0].length);
-    const lastSetting=(pattern,excluded=()=>false)=>[...instruction.matchAll(pattern)]
-      .filter(match=>!negated.test(suffix(match))&&!excluded(suffix(match))).at(-1);
-    const approximate=/^\s*(?:以上|以下|未満|前後|くらい|程度|から|[~〜～]|[-–]\s*\d)/;
-    const explicitTempo=lastSetting(/(?:\bBPM|テンポ)\s*(?:[:=はを]|の)?\s*(\d{1,3})(?![\d.])|(?<![\d.])(\d{1,3})\s*BPM\b/gi,after=>approximate.test(after));
-    const explicitKey=lastSetting(/(?:key|キー|調)\s*[:=はを]?\s*([A-G][#b]?)\s*(major|minor|maj|min|m|メジャー|マイナー|長調|短調)?(?![a-z#])|\b([A-G][#b]?)\s*(major|minor|メジャー|マイナー|長調|短調)|(嬰|変)?([ハニホヘトイロ])\s*(長調|短調)/gi);
+    const approximate=/^\s*(?:以上|以下|未満|前後|くらい|ぐらい|程度|ほど|台|から|[~〜～]|[-–]\s*\d)/;
+    const tempoMatches=[...instruction.matchAll(/(?:\bBPM|テンポ)\s*(?:[:=はを]|の)?\s*(\d{1,3})(?![\d.])|(?<![\d.])(\d{1,3})\s*BPM\b/gi)]
+      .filter(match=>!approximate.test(suffix(match))&&!/(?:約|およそ|だいたい)\s*$/.test(instruction.slice(0,match.index)));
+    const keyMatches=[...instruction.matchAll(/(?:key|キー|調)\s*[:=はを]?\s*([A-G][#b]?)\s*(major|minor|maj|min|m|メジャー|マイナー|長調|短調)?(?![a-z#])|\b([A-G][#b]?)\s*(major|minor|メジャー|マイナー|長調|短調)|(嬰|変)?([ハニホヘトイロ])\s*(長調|短調)/gi)];
+    const affirmative=match=>!negated.test(suffix(match));
+    const explicitTempo=tempoMatches.filter(affirmative).at(-1);
+    const explicitKey=keyMatches.filter(affirmative).at(-1);
+    const tempoOf=match=>Number(match[1]||match[2]);
+    const keyOf=match=>{
+      const tonic=match[6]?'CDEFGAB'['ハニホヘトイロ'.indexOf(match[6])]+({嬰:'#',変:'b'}[match[5]]||''):match[1]||match[3];
+      const scale=match[2]||match[4]||match[7]||'';
+      return tonic[0].toUpperCase()+tonic.slice(1).toLowerCase()+(/^(m|min|minor|マイナー|短調)$/i.test(scale)?'m':'');
+    };
+    const excludedTempos=new Set(tempoMatches.filter(match=>!affirmative(match)).map(tempoOf));
+    const excludedKeys=new Set(keyMatches.filter(match=>!affirmative(match)).map(keyOf));
     const dark=/切な|寂し|悲し|暗く|マイナー/.test(instruction)||(!/明る|メジャー/.test(instruction)&&lines.some(line=>/涙|別れ|孤独|さよなら/.test(line)));
     const slow=modelSettings?modelSettings.genre==='ballad':/ゆっくり|バラード|静か/.test(instruction);
     const fast=/速く|アップテンポ|疾走/.test(instruction);
     const characters=lines.reduce((count,line)=>count+[...line.replace(/[\s、。！？,.!?]/g,'')].length,0);
     const dense=characters>=lines.length*14&&lines.length>0;
-    const bpm=explicitTempo?Number(explicitTempo[1]||explicitTempo[2]):(fast?144:slow?76:dark?90:112)+(dense?8:0);
-    const japaneseTonic=explicitKey?.[6];
-    const tonic=japaneseTonic?'CDEFGAB'['ハニホヘトイロ'.indexOf(japaneseTonic)]+({嬰:'#',変:'b'}[explicitKey[5]]||''):explicitKey?.[1]||explicitKey?.[3];
-    const scale=explicitKey?.[2]||explicitKey?.[4]||explicitKey?.[7]||'';
-    const key=tonic?tonic[0].toUpperCase()+tonic.slice(1)+(/^(m|min|minor|マイナー|短調)$/i.test(scale)?'m':''):dark?'Am':'C';
+    const defaultBpm=(fast?144:slow?76:dark?90:112)+(dense?8:0);
+    const proposedBpm=preserveBpm?input.bpm:modelSettings?.bpm??defaultBpm;
+    const proposedKey=preserveKey?(input.key??null):modelSettings?.key??(dark?'Am':'C');
+    const bpm=explicitTempo?tempoOf(explicitTempo):[proposedBpm,defaultBpm,104,84,120]
+      .find(value=>!excludedTempos.has(Number(value)));
+    const key=explicitKey?keyOf(explicitKey):[proposedKey,dark?'Am':'C',dark?'Dm':'G',dark?'Em':'F']
+      .find(value=>!excludedKeys.has(value));
+    if(bpm===undefined||key===undefined)throw Error('指定された除外条件に合うテンポまたは調を提案できません。');
     const bars=integer(input.bars,1,10000,16);
     const form=bars>=32?[
       ['intro','イントロ',.0625],['verse','Aメロ',.1875],['pre','Bメロ',.25],['chorus','サビ',.375],
@@ -72,7 +85,7 @@
     });
     const roles=/ピアノ(だけ|のみ)/.test(instruction)?['melody','piano']:slow?['melody','piano','bass','strings']:['melody','piano','bass','drums'];
     const names={melody:'メロディー',piano:'ピアノ',bass:'ベース',strings:'ストリングス',drums:'ドラム'};
-    return newSongPlan({...input,bpm:explicitTempo?bpm:preserveBpm?input.bpm:modelSettings?.bpm??bpm,key:explicitKey?key:preserveKey?input.key:modelSettings?.key??key,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
+    return newSongPlan({...input,bpm,key,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
   }
   function tracksForNewSong(tracks){
     const programs=new Map([['piano',0],['bass',32],['strings',48]]);
