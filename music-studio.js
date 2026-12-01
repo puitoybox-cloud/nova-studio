@@ -7249,8 +7249,20 @@
       }
       const hashes=await longWavDigest(blob,guard);
       guard();
+      const fileName=safeFileName(name.replace(/\.wav$/i,''))+'.wav';
+      const prior=p.productionHistory?.at(-1);
+      if(prior?.type==='audio-material-capture'&&prior.sourceProjectId===id&&prior.sourceRevision===p.revision-1&&
+        prior.sourceAssetId===input.assetId&&prior.description===description&&prior.startFrame===start&&prior.endFrame===end){
+        const asset=p.longWavAssets?.find(item=>item.id===prior.assetId);
+        if(asset?.name===fileName){
+          const saved=await pcmLoadLongWav(id,asset.id,guard);
+          if(saved.size===blob.size&&JSON.stringify(await longWavDigest(saved,guard))===JSON.stringify(hashes))
+            return{ok:true,assetId:asset.id,committed:true,alreadySaved:true};
+          throw Error('material-audio-retry-mismatch');
+        }
+      }
       const next=versionTouch(clone(p)),assetId=uuid();
-      next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:safeFileName(name.replace(/\.wav$/i,''))+'.wav',
+      next.longWavAssets=[...(next.longWavAssets||[]),{id:assetId,name:fileName,
         size:blob.size,frames:end-start,sampleRate,channels,hashes}];
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
@@ -7288,7 +7300,7 @@
     try{
       const result=await materialCaptureAudio(id,{assetId:fields.assetId.value,name:fields.name.value,description:fields.description?.value,
         startFrame:fields.startFrame.value,endFrame:fields.endFrame.value||undefined,signal:controller.signal});
-      notice(result.ok?'別のWAV素材に保存しました。':result.error,result.ok?'success':'error');
+      notice(result.ok?(result.alreadySaved?'保存済みのWAV素材を確認しました。':'別のWAV素材に保存しました。'):result.error,result.ok?'success':'error');
       return result;
     }finally{materialAudioJob=null}
   }

@@ -5,7 +5,7 @@
   "modelRevision": "0f8f265d4330f4e46527ac2313200254c5757f5f",
   "browser": "Chrome for Testing Headless Shell 143.0.7499.4",
   "recovery": "Complete profile close and reopen; Full WAV Archive restored with exact MIDI comparison.",
-  "scope": "All three Master WAVs are instrumental. Japanese lyrics are original supplied input, not lyrics model results. Human listening ratings are pending.",
+  "scope": "The three primary masters are instrumental. Japanese lyrics are original supplied input. The character song has a separate Sinsy guide edition. Human listening ratings are pending.",
   "songs": [
     {
       "id": "project-566afbf7",
@@ -488,7 +488,20 @@
         "melody.wav": "4e1f07c4b30ab7cf69c41e7b43e67cdb7eb39cff8e183ea5ca1bb588d4ce5d62",
         "piano.wav": "198e36d334361c63b5323bd1e2dcdef19157928afdcc4a55ac6515f375aeb1f6"
       },
-      "variant": "B"
+      "variant": "B",
+      "guideVocal": {
+        "engine": "Sinsy 0.92 / NIT-SONG070-F001",
+        "leadNotes": 57,
+        "chorusHarmonyNotes": 14,
+        "scope": "Manually aligned four Japanese lines. Voice pitches selected from nearby SkyTNT melody notes. Lower harmony is chorus-only.",
+        "sha256": {
+          "Sinsy-Chorus-Harmony.wav": "763945808df4d1182b0e358fa2bc4b0188b25c23a0bb1c8203ffb14ba5743b7e",
+          "Sinsy-Guide-Master.wav": "c4ca12906f9dfe829018654835d57fb4448eb392c2d06fa99eeb0aa0d2be5c5b",
+          "Sinsy-Guide-Project.nova": "9345b43f277459210a41605a9e366e33f2d082479f23908c7815d293794eb201",
+          "Sinsy-Guide-Song.mid": "c1a96436d1472df9ffa2354c3adb2cefd0fedb26def0cf39250a71f02f1abb72",
+          "Sinsy-Lead.wav": "840cc1f8843fc2e592c0c5f05a257562dfd7bdd96848b7aaaa5fc7d75db7b4f7"
+        }
+      }
     }
   ]
 }

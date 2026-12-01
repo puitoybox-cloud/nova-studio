@@ -806,5 +806,61 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.deepEqual(await snapshot(page),committed,`${mode}: reselecting the same material must reuse its project and asset`);
   }
 
+  async function captureMaterial({range,hold}){
+   await app.refresh();
+   const saved=await repo.get('archive-source'),asset=saved.longWavAssets[0];
+   const params={assetId:asset.id,name:range?'Wave range':'Wave whole',
+    ...(range?{startFrame:9,endFrame:27}:{})};
+   if(hold==='before'){
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.productionHistory?.at(-1)?.type==='audio-material-capture'){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.materialHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const write=repo.putLongWav;
+    repo.putLongWav=async(...args)=>{
+     await write(...args);
+     window.materialHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   if(hold){void app.materialCaptureAudio(saved.projectId,params);return}
+   const result=await app.materialCaptureAudio(saved.projectId,params);
+   if(!result.ok)throw Error(result.error);
+   const project=await repo.get(saved.projectId);
+   const event=project.productionHistory.at(-1);
+   const original=await app.pcmLoadLongWav(saved.projectId,asset.id);
+   const bytes=await app.pcmLoadLongWav(saved.projectId,event.assetId);
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   const sampleMatch=JSON.stringify(Array.from(new Int16Array(await bytes.slice(44).arrayBuffer())))===
+    JSON.stringify(Array.from(new Int16Array(await original.slice(44).arrayBuffer())).slice(event.startFrame,event.endFrame));
+   return {result,event,sampleMatch,
+    wholeHashMatch:range?null:JSON.stringify(await hash(original))===JSON.stringify(await hash(bytes)),
+    historyMatches:project.productionHistory.filter(row=>row.id===event.id&&row.assetId===event.assetId).length};
+  }
+  for(const range of [false,true]){
+   const before=await snapshot(page);
+   await page.evaluate(captureMaterial,{range,hold:'before'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),before,'WAV material must roll back data and audio bytes together');
+   await page.evaluate(captureMaterial,{range,hold:'after'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const result=await page.evaluate(captureMaterial,{range});
+   assert.equal(result.result.alreadySaved,true);
+   assert.equal(result.result.assetId,result.event.assetId);
+   assert.equal(result.historyMatches,1);
+   assert.equal(result.sampleMatch,true);
+   if(!range)assert.equal(result.wholeHashMatch,true);
+   assert.deepEqual(await snapshot(page),committed,'WAV material retry must retain both IDs and bytes');
+  }
+
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
 });
