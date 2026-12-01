@@ -1,5 +1,6 @@
 """Real socket regression tests; no generation substitutes or model downloads."""
 import http.client
+import json
 import ssl
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from http.server import ThreadingHTTPServer
-from serve import handler, sinsy_preroll_seconds
+from serve import LOCK, handler, sinsy_preroll_seconds
 from xml.etree.ElementTree import fromstring
 from launch import paths
 
@@ -23,6 +24,38 @@ class SingerTiming(unittest.TestCase):
                               '</measure></part></score-partwise>')
         self.assertEqual(sinsy_preroll_seconds(score('<pitch/>')), 1.5)
         self.assertEqual(sinsy_preroll_seconds(score('<rest/>')), 0.)
+
+
+class PlannerSwitchTransport(unittest.TestCase):
+    def test_switch_waits_for_active_generation_and_leaves_current_profile_available(self):
+        server = ThreadingHTTPServer(('127.0.0.1', 0), http.client.HTTPConnection)
+        self.addCleanup(server.server_close)
+        port = server.server_address[1]
+        calls = []
+
+        def switch(target, expected, qualify, *, restore):
+            calls.append((target, expected, restore))
+            return {'active': target, 'previous': expected}
+
+        selection = SimpleNamespace(active=lambda: 'qwen2.5', switch=switch)
+        server.RequestHandlerClass = handler(SimpleNamespace(planner_selection=selection), port, 'test-token')
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+        self.addCleanup(connection.close)
+
+        def request_switch():
+            connection.request('POST', '/__nova_generation/planner-switch',
+                               json.dumps({'target': 'qwen3', 'expected': 'qwen2.5'}),
+                               {'Origin': f'http://127.0.0.1:{port}', 'X-Nova-Generation': 'test-token'})
+            response = connection.getresponse()
+            return response.status, json.load(response)
+
+        with LOCK:
+            self.assertEqual(request_switch(), (409, {'error': 'generation-busy'}))
+            self.assertEqual(calls, [])
+        self.assertEqual(request_switch(), (200, {'active': 'qwen3', 'previous': 'qwen2.5'}))
+        self.assertEqual(calls, [('qwen3', 'qwen2.5', False)])
 
 
 class Transport(unittest.TestCase):

@@ -59,6 +59,10 @@
   min-height: 0 !important;
   max-height: none !important;
 }
+.music-midi-editor-page .music-editor-topbar > .music-editor-menu:not([open]) > .music-editor-popover {
+  display: none !important;
+  pointer-events: none !important;
+}
 .music-midi-editor-page .music-midi-timeline {
   display: flex;
   flex-direction: column;
@@ -157,4 +161,10 @@
   .music-midi-editor-page.music-ai-focused .music-ai-panel > .music-ai-focus[open] {
     max-height: 100%;
   }
+}
+
+/* A fixed popover can overlap its trigger when the toolbar wraps. */
+.music-midi-editor-page .music-editor-topbar > .music-editor-menu[open] > summary {
+  position: relative;
+  z-index: 91;
 }

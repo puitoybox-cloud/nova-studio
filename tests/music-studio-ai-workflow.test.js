@@ -55,3 +55,26 @@ test('Japanese song brief and lyric density propose tempo, key, and contiguous s
   assert.equal(ai.suggestNewSong(input,'キー Dmaj','').key,'D');
   assert.equal(input.bpm,120);
 });
+
+test('new song proposals preserve form BPM and key or explicit Japanese brief settings',()=>{
+  const {ai}=load();
+  const model={bpm:90,key:'Am',genre:'ballad'};
+  const options={preserveFormSettings:true};
+  const form=ai.suggestNewSong({bpm:140,key:'C'},'切ないバラード','涙',model,options);
+  assert.equal(form.bpm,140);
+  assert.equal(form.key,'C');
+  const brief=ai.suggestNewSong({bpm:120,key:'Am'},'１４０ BPM、Cメジャーで作曲','涙',model,options);
+  assert.equal(brief.bpm,140);
+  assert.equal(brief.key,'C');
+});
+
+test('Japanese named keys and accidentals are kept while approximate tempo stays a proposal',()=>{
+  const {ai}=load();
+  const model={bpm:138,key:'Am',genre:'pop'};
+  const input={bpm:120,key:'C'};
+  for(const [brief,key] of [['140 BPM前後、嬰ヘ短調','F#m'],['BPM 140程度、変ロ長調','Bb'],['テンポは140くらい、E♭メジャー','Eb']]){
+    const plan=ai.suggestNewSong(input,brief,'光の方へ',model);
+    assert.equal(plan.bpm,138,brief);
+    assert.equal(plan.key,key,brief);
+  }
+});

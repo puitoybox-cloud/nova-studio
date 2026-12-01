@@ -394,6 +394,17 @@ def qualify_planner_port(port):
         raise ValueError('planner-lyric-fixture-failed')
 
 
+def bundled_web_revision():
+    try:
+        manifest = json.loads((ROOT / 'asset-manifest.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict) or manifest.get('format') != 'NOVA_BUNDLED_WEB_ASSETS':
+        return None
+    revision = manifest.get('buildRevision')
+    return revision if isinstance(revision, str) and re.fullmatch(r'[0-9a-f]{40}', revision) else None
+
+
 def handler(options, port, token):
     origin = getattr(options, 'origin', None) or f'http://127.0.0.1:{port}'
     remote = origin.startswith('https://')
@@ -407,6 +418,12 @@ def handler(options, port, token):
     pairing = getattr(options, 'pairing', None)
     attempts = {}
     auth_lock = threading.Lock()
+    revision = bundled_web_revision()
+    host_metadata = 'window.__NOVA_GENERATION_HOST__=true;'
+    if revision:
+        host_metadata += 'window.__NOVA_BUILD_REVISION__=' + json.dumps(revision) + ';'
+    host_metadata = f'<script>{host_metadata}</script></head>'.encode('utf-8')
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs): super().__init__(*args, directory=str(ROOT), **kwargs)
         def setup(self):
@@ -473,7 +490,7 @@ def handler(options, port, token):
             if relative.strip('/').split('/')[0] in {'tools', 'tests', 'verification', 'native', 'scripts'}: return self.send_error(403)
             if any(part.startswith('.') for part in relative.split('/') if part): return self.send_error(403)
             if resolved.is_file() and resolved.suffix == '.html':
-                raw = resolved.read_bytes().replace(b'</head>', b'<script>window.__NOVA_GENERATION_HOST__=true;</script></head>')
+                raw = resolved.read_bytes().replace(b'</head>', host_metadata)
                 self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw); return
             return super().do_GET()
@@ -495,8 +512,13 @@ def handler(options, port, token):
                     restore = set(data) == {'restore','expected'} and data['restore'] is True
                     if not restore and set(data) != {'target', 'expected'}:
                         raise ValueError('invalid-planner-selection-request')
-                    return self.reply(200, selection.switch(data.get('target'), data['expected'],
-                                                           qualify_planner_port, restore=restore))
+                    if not LOCK.acquire(blocking=False):
+                        return self.reply(409, {'error': 'generation-busy'})
+                    try:
+                        return self.reply(200, selection.switch(data.get('target'), data['expected'],
+                                                               qualify_planner_port, restore=restore))
+                    finally:
+                        LOCK.release()
                 if self.path == '/__nova_generation/material-search':
                     if not semantic_ranker or remote:
                         return self.reply(503, {'error': 'local-semantic-model-unavailable'})
@@ -508,10 +530,11 @@ def handler(options, port, token):
                     finally:
                         LOCK.release()
                 if self.path in ('/__nova_generation/plan', '/__nova_generation/lyrics'):
-                    planner = selection.port() if selection else getattr(options, 'planner_port', None)
-                    if not planner or len(json.dumps(data)) > 36000: raise ValueError('local-planner-unavailable')
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
+                        planner = selection.port() if selection else getattr(options, 'planner_port', None)
+                        if not planner or len(json.dumps(data)) > 36000:
+                            raise ValueError('local-planner-unavailable')
                         operation = draft_japanese_lyrics if self.path.endswith('/lyrics') else plan_japanese_song
                         started = time.monotonic()
                         result = operation(planner, data)
