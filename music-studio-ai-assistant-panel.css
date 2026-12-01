@@ -166,5 +166,5 @@
 /* A fixed popover can overlap its trigger when the toolbar wraps. */
 .music-midi-editor-page .music-editor-topbar > .music-editor-menu[open] > summary {
   position: relative;
-  z-index: 31;
+  z-index: 91;
 }
