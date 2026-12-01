@@ -31,7 +31,10 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   // real add transaction only after a request succeeds, then kill the process.
   const archiveBytes=await page.evaluate(async()=>{
    await repo.putSettings(app.defaultSettings('2026-11-12T00:00:00.000Z'));
-   const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive'});await repo.put(p);app.state.projects=[p];
+   const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive',bpm:92,key:'Dm',
+    midiData:{ppq:480,tempo:92,timeSignature:{numerator:4,denominator:4},tracks:[
+     {id:'archive-melody',channel:1,notes:[{pitch:62,startTick:0,durationTicks:480,velocity:88}]}
+    ]}});await repo.put(p);app.state.projects=[p];
    for(const [method,args] of [['productionSessionSave',[p.projectId,'start','Archive session']],['productionDaySave',[p.projectId,'2026-11-05','Archive day']]]){const r=await app[method](...args);if(!r.ok)throw Error(r.error)}
    const b=new ArrayBuffer(244),v=new DataView(b),tag=(at,text)=>Array.from(text).forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
    tag(0,'RIFF');v.setUint32(4,236,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,200,true);for(let i=0;i<100;i++)v.setInt16(44+i*2,i*31-1500,true);
@@ -139,6 +142,9 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.equal(restoreEvent.sourceRevision,src.revision);
   assert.deepEqual(restoreEvent.archiveHashes,[createHash('sha256').update(downloaded).digest('hex')]);
   assert.equal(afterRestore.projects.flatMap(p=>p.productionHistory||[]).filter(e=>e.id===restoreEvent.id).length,1);
+  assert.equal(src.midiData.tracks[0].notes[0].pitch,62);
+  assert.deepEqual(copy.midiData,src.midiData);
+  assert.deepEqual(copy.musicalSettings,src.musicalSettings);
   assert.deepEqual(copy.songVersions,src.songVersions,'Archive must retain session, daily and automatic edit links');
   assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
   assert.deepEqual(afterRestore.longWavBinaries[0].blob||afterRestore.longWavBinaries[0].parts,afterRestore.longWavBinaries[1].blob||afterRestore.longWavBinaries[1].parts);
@@ -181,6 +187,28 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   const explicitCopy=afterExplicitCopy.projects.find(p=>p.projectId===another.projects[0].projectId);
   assert.deepEqual(explicitCopy.productionHistory.at(-1).archiveHashes,restoreEvent.archiveHashes);
   assert.notEqual(explicitCopy.productionHistory.at(-1).id,restoreEvent.id);
+
+  const beforeAutomaticWrite=await snapshot(page);
+  await page.evaluate(async()=>{
+   await app.refresh();
+   app.state.settings=app.normalizeSettings({backup:{automaticEnabled:true,intervalHours:1,maxCopies:1}});
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,...args){
+    const request=put.call(this,value,...args);
+    if(this.name===app.AUTO_BACKUP_STORE_NAME&&value.archive){
+     request.addEventListener('success',()=>{
+      const hold=()=>{this.get(value.backupId).onsuccess=hold};
+      hold();
+      window.automaticWriteHeld=true;
+     },{once:true});
+    }
+    return request;
+   };
+   void app.runAutoBackupCheck('2026-11-12T00:00:00Z');
+  });
+  await page.waitForFunction(()=>window.automaticWriteHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),beforeAutomaticWrite,'interrupted automatic Archive publication must roll back the backup record and bytes');
 
   const retained=await page.evaluate(async()=>{
    await app.refresh();
@@ -336,6 +364,8 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
     const wav=await app.pcmLoadLongWav(project.projectId,project.longWavAssets[0].id);
     const sourceWav=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
     if(JSON.stringify(Array.from(new Uint8Array(await wav.arrayBuffer())))!==JSON.stringify(Array.from(new Uint8Array(await sourceWav.arrayBuffer()))))throw Error('Archive generation WAV mismatch');
+    if(JSON.stringify(project.midiData)!==JSON.stringify(source.midiData)||
+      JSON.stringify(project.musicalSettings)!==JSON.stringify(source.musicalSettings))throw Error('Archive generation song mismatch');
     const event=project.productionHistory.at(-1);
     const digest=await crypto.subtle.digest('SHA-256',new Uint8Array(bytes));
     const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
