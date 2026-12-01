@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.260';
+  const ASSET_VERSION='1.4.261';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -5059,14 +5059,34 @@
   function editorDraftExternalTrackAssignment(trackId,role){const session=state.midiEditor,draft=externalAssignmentDraft(session),validation=root.MusicStudioEditor.validateExternalTrackAssignments(session?.midiData||{},{...draft.assignments,[trackId]:role});draft.assignments[trackId]=role;if(!validation.ok&&validation.errors.includes('duplicate-role'))notice('同じAssignmentへ複数のexternal Trackは割り当てられません。Apply前に選択を変更してください。','error');return validation}
   function editorCancelExternalTrackAssignments(){state.externalTrackAssignmentDraft=null;notice('Assignment変更をキャンセルしました。Projectは変更していません。','info');repaintEditor();return{cancelled:true}}
   async function editorApplyExternalTrackAssignments(){const session=state.midiEditor,core=root.MusicStudioEditor;if(!session)return{ok:false};const draft=externalAssignmentDraft(session),result=core.applyExternalTrackAssignments(session,draft.assignments);if(!result.applied){notice(`Assignmentを適用できません：${result.errors.includes('duplicate-role')?'同じroleへの重複割当があります。':'入力が不正です。'} Trackは変更していません。`,'error');repaintEditor();return{ok:false,...result}}const saved=await saveMidiEditor({silent:true});if(!saved.ok){notice('Assignmentを保存できませんでした。既存Trackとnoteは削除していません。','error');repaintEditor();return{ok:false,saveFailed:true}}state.externalTrackAssignmentDraft=null;notice(`${result.changed}件のAssignmentを保存しました。Track IDとnoteは維持しています。`,'success');repaintEditor();return{ok:true,...result}}
+  const EDITOR_PANEL_PREFERENCES='nova.musicStudio.editorPanels.v1';
+  const editorPanelPreferences=new Map();
+  function editorPanelOpen(panel,fallback){
+    if(editorPanelPreferences.has(panel))return editorPanelPreferences.get(panel);
+    try{
+      const value=root.localStorage?.getItem(EDITOR_PANEL_PREFERENCES+'.'+panel);
+      if(value==='open'||value==='closed')return value==='open';
+    }catch(_){}
+    return fallback;
+  }
+  function rememberEditorPanel(detail){
+    const panel=detail?.dataset?.editorPanel;
+    if(!detail?.isConnected||!['assistant','tools'].includes(panel))return;
+    const value=detail.open?'open':'closed';
+    if(detail.dataset.editorPanelInitial===value)return;
+    detail.dataset.editorPanelInitial=value;
+    editorPanelPreferences.set(panel,detail.open);
+    try{root.localStorage?.setItem(EDITOR_PANEL_PREFERENCES+'.'+panel,value)}catch(_){}
+  }
   function midiEditorView(id){
     const project=editorProject(id),core=root.MusicStudioEditor;if(!id)return `<main class="music-studio-shell music-project-page">${backButton()}<div class="music-empty"><h1>MIDIエディターを開けません</h1><p>プロジェクトIDが空です。</p></div></main>`;if(!project)return `<main class="music-studio-shell music-project-page">${backButton()}<div class="music-empty"><h1>MIDIエディターを開けません</h1><p>対象のMusic Studioプロジェクトが見つかりません。</p><button class="music-primary" onclick="MusicStudio.goProjects()">プロジェクトを選ぶ</button></div></main>`;if(!core)return `<main class="music-studio-shell music-project-page">${backButton()}<div class="music-empty"><h1>MIDIエディターを開けません</h1><p>編集モジュールを読み込めませんでした。ページを再読み込みしてください。</p></div></main>`;let session;try{session=ensureEditor(id)}catch(error){console.error('Music Studio editor session could not be created',error);return `<main class="music-studio-shell music-project-page">${backButton()}<div class="music-empty"><h1>MIDIエディターを開けません</h1><p>プロジェクトの編集セッション生成中にエラーが発生しました。</p></div></main>`}if(!session)return `<main class="music-studio-shell music-project-page">${backButton()}<div class="music-empty"><h1>MIDIエディターを開けません</h1><p>プロジェクトの編集セッションを開始できませんでした。</p></div></main>`;
     const track=core.currentTrack(session),selectionCount=editorSelectedNotes(session).length;
     const soloByTrackId=state.melodyAudio.playbackState.soloByTrackId||{},playbackTracks=editorPlaybackTracks(session),partButtons=Object.values(core.PARTS).map(part=>{const item=playbackTracks.find(track=>track.part===part.id),muted=item?.muted===true,solo=item?soloByTrackId[item.id]===true:false,trackId=escapeHtml(item?.id||part.id);return`<div class="music-part-tab-group" data-track-id="${trackId}"><button class="music-part-tab ${session.part===part.id?'music-primary':'music-secondary'}" onclick="MusicStudio.editorSelectPart('${part.id}')" aria-pressed="${session.part===part.id}">${part.name}</button><button class="${muted?'music-primary':'music-secondary'}" onclick="MusicStudio.editorSetTrackMuted('${trackId}',${!muted})" aria-pressed="${muted}" aria-label="${escapeHtml(part.name)} Mute">M</button><button class="${solo?'music-primary':'music-secondary'}" onclick="MusicStudio.editorSetTrackSolo('${trackId}',${!solo})" aria-pressed="${solo}" aria-label="${escapeHtml(part.name)} Solo">S</button></div>`}).join('');
     const undoIcon='<svg class="music-history-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h8.5a6 6 0 0 1 6 6"/></svg>',redoIcon='<svg class="music-history-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 4.5 4.5L15 16"/><path d="M19 11.5h-8.5a6 6 0 0 0-6 6"/></svg>';
     const historyControls=`<div class="music-history-controls" aria-label="編集履歴"><button class="music-secondary" onclick="MusicStudio.editorUndo()" ${session.undo.length?'':'disabled'} title="元に戻す" aria-label="戻る（元に戻す）">${undoIcon}<span>戻る</span></button><button class="music-secondary" onclick="MusicStudio.editorRedo()" ${session.redo.length?'':'disabled'} title="やり直す" aria-label="進む（やり直す）">${redoIcon}<span>進む</span></button></div>`;
+    const toolsOpen=editorPanelOpen('tools',true);
     const aiPanel=root.MusicStudioAIAssistantPanel?.render?.(project,session,core)||'';
-    return`<main class="music-studio-shell music-midi-editor-page${currentRoute().startsWith(HOME_ROUTE+'/ai-editor/')?' music-ai-focused':''}" aria-labelledby="midiEditorTitle"><button class="music-secondary music-back" onclick="MusicStudio.openProject('${escapeHtml(id)}')">← Back（プロジェクトへ戻る）</button>${noticeView()}<header class="music-editor-heading"><h1 id="midiEditorTitle">${escapeHtml(core.PARTS[session.part].name)}制作</h1></header>${editorTopBar(project,session)}${externalTrackReviewHtml(session)}<nav class="music-part-tabs" aria-label="MIDIパート切替"><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav><div class="music-editor-layout">${editorTimeline(session)}</div>${aiPanel}${localizedEditorButtons(editorBottomBar(session,track,selectionCount))}</main>`;
+    return`<main class="music-studio-shell music-midi-editor-page${currentRoute().startsWith(HOME_ROUTE+'/ai-editor/')?' music-ai-focused':''}" aria-labelledby="midiEditorTitle"><button class="music-secondary music-back" onclick="MusicStudio.openProject('${escapeHtml(id)}')">← Back（プロジェクトへ戻る）</button>${noticeView()}<header class="music-editor-heading"><h1 id="midiEditorTitle">${escapeHtml(core.PARTS[session.part].name)}制作</h1></header>${editorTopBar(project,session)}${externalTrackReviewHtml(session)}<nav class="music-part-tabs" aria-label="MIDIパート切替"><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav><div class="music-editor-layout">${editorTimeline(session)}</div>${aiPanel}<details class="music-editor-tools-panel" data-editor-panel="tools" data-editor-panel-initial="${toolsOpen?'open':'closed'}" ontoggle="MusicStudio.rememberEditorPanel(this)" ${toolsOpen?'open':''}><summary>編集ツール</summary>${localizedEditorButtons(editorBottomBar(session,track,selectionCount))}</details></main>`;
   }
   function signatureLabel(signature){return`${signature.numerator}/${signature.denominator}`}
   function repaintEditor(options={}){
@@ -6895,6 +6915,8 @@
   api.editorApplyExternalTrackAssignments=editorApplyExternalTrackAssignments;
   api.editorCancelExternalTrackAssignments=editorCancelExternalTrackAssignments;
   api.openFirstSongWindow=openFirstSongWindow;
+  api.editorPanelOpen=editorPanelOpen;
+  api.rememberEditorPanel=rememberEditorPanel;
   api.focusMusicStudio=focusMusicStudio;
   api.goDreamArchitect=goDreamArchitect;
   api.openProject=function(id){if(!guardLeave())return false;cancelScheduledSave();state.dirty=false;setLastProject(id);routeTo(`${EDIT_ROUTE}/${encodeURIComponent(id)}`);return true};

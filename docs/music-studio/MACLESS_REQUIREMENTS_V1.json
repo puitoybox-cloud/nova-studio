@@ -88,7 +88,8 @@
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
       "0e9ebfb8ce64ee1489a15246ef4f9ead7c962799",
       "5c4613e8e89f35278c13265648657381955359cd",
-      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266"
+      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
+      "d6176c79f7f872819a36248f61f4fc0b664e3fde"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
@@ -109,7 +110,8 @@
       "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
       "557dfa660e3d1099c0a4c921734507ac5fae4a88",
-      "f3e9546692bc4adf66c67999138c8d9e62f7a9dd"
+      "f3e9546692bc4adf66c67999138c8d9e62f7a9dd",
+      "d6176c79f7f872819a36248f61f4fc0b664e3fde"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -233,6 +235,9 @@
     ],
     "tools/music-local-generation/benchmark_planner.py": [
       "9daa476e00917b056f112b5ace5e0aeadf603a6a"
+    ],
+    "music-studio-ai-assistant-panel.css": [
+      "d6176c79f7f872819a36248f61f4fc0b664e3fde"
     ]
   },
   "requirements": [
