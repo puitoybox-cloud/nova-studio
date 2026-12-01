@@ -51,3 +51,110 @@
  .music-midi-editor-page .music-ai-note-choice label{display:flex;align-items:center;min-height:44px;gap:6px}
  .music-midi-editor-page .music-ai-note-choice input[type=checkbox]{width:24px;height:24px;flex-shrink:0}
 }
+
+/* The MIDI editor keeps the play area flexible and gives each dock its own scroll. */
+.music-studio-shell.music-midi-editor-page > .music-editor-layout {
+  flex: 1 1 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+.music-midi-editor-page .music-midi-timeline {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.music-midi-editor-page .music-midi-timeline > .music-piano-viewport {
+  flex: 1 1 0;
+  height: auto !important;
+  min-height: 0;
+}
+.music-studio-shell.music-midi-editor-page > .music-ai-panel {
+  flex: 0 0 auto;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.music-midi-editor-page .music-ai-panel > .music-ai-focus[open] {
+  position: relative;
+  inset: auto;
+  display: block;
+  box-sizing: border-box;
+  height: auto;
+  max-height: max(96px, 20dvh);
+  padding: 0 8px 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.music-midi-editor-page.music-ai-focused > .music-ai-panel {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.music-midi-editor-page.music-ai-focused .music-ai-panel > .music-ai-focus[open] {
+  max-height: 100%;
+}
+.music-midi-editor-page .music-ai-panel > .music-ai-focus[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+.music-midi-editor-page .music-ai-panel > .music-ai-focus > summary::after {
+  content: '+';
+  margin-inline-start: auto;
+}
+.music-midi-editor-page .music-ai-panel > .music-ai-focus[open] > summary::after {
+  content: '−';
+}
+.music-midi-editor-page > .music-editor-tools-panel {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin-top: 4px;
+}
+.music-editor-tools-panel > summary {
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #15243b;
+  color: #eef6ff;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .music-editor-tools-panel > summary { min-height: 44px; }
+}
+.music-midi-editor-page .music-editor-tools-panel > .music-editor-bottom {
+  height: auto;
+  max-height: max(56px, 15dvh);
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 700px) {
+  .music-studio-shell.music-midi-editor-page > .music-production-navigation {
+    display: flex;
+    flex-direction: row;
+    max-height: 56px;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .music-midi-editor-page > .music-production-navigation > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .music-midi-editor-page > .music-editor-topbar {
+    max-height: 56px;
+  }
+  .music-midi-editor-page .music-editor-tools-panel > .music-editor-bottom {
+    max-height: max(56px, 14dvh);
+  }
+  .music-midi-editor-page .music-ai-panel > .music-ai-focus[open] {
+    max-height: max(86px, 17dvh);
+  }
+  .music-midi-editor-page.music-ai-focused .music-ai-panel > .music-ai-focus[open] {
+    max-height: 100%;
+  }
+}

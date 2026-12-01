@@ -32,6 +32,7 @@ on:
       - 'tests/music-studio-lyrics-score-export.test.js'
       - 'tests/music-candidate-audition-review-stability.test.js'
       - 'scripts/music-studio-ai-assistant-browser-smoke.js'
+      - 'scripts/music-editor-panel-layout-browser.cjs'
       - 'scripts/music-provider-consent-browser.cjs'
       - 'scripts/music-wav-tempo-browser.cjs'
       - 'scripts/music-production-guide-browser.cjs'
@@ -78,6 +79,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-harmony-mastering-browser.js
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-bundled-midi-browser.js
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-studio-ai-assistant-browser-smoke.js
+          NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-editor-panel-layout-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-provider-consent-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-wav-tempo-browser.cjs
           NODE_PATH="$RUNNER_TEMP/nova-browser/node_modules" CHROME_EXECUTABLE=/usr/bin/google-chrome node scripts/music-production-guide-browser.cjs
