@@ -209,13 +209,13 @@ test('Music Studio dependencies load sequentially without querying detached scri
   for(const entry of [hostSource,standaloneSource]){
     assert.match(entry,/music-studio-ai-composition\.js\?v=1\.0\.33/);
     assert.match(entry,/music-studio-ai-candidate-preview\.js\?v=1\.0\.26/);
-    assert.match(entry,/music-studio-ai-assistant-panel\.js\?v=1\.0\.81/);
+    assert.match(entry,/music-studio-ai-assistant-panel\.js\?v=1\.0\.82/);
   }
   assert.match(hostSource,/music-studio-audio\.js\?v=1\.4\.22/);assert.match(standaloneSource,/music-studio-audio\.js\?v=1\.4\.22/);
   assert.match(hostSource,/music-studio\.css\?v=1\.4\.162/);assert.match(standaloneSource,/music-studio\.css\?v=1\.4\.162/);
-  assert.match(hostSource,/music-studio\.js\?v=1\.4\.261/);assert.match(standaloneSource,/music-studio\.js\?v=1\.4\.261/);
+  assert.match(hostSource,/music-studio\.js\?v=1\.4\.262/);assert.match(standaloneSource,/music-studio\.js\?v=1\.4\.262/);
   assert.match(hostSource,/MusicStudioEditor\?\.ASSET_VERSION==='1\.4\.30'&&typeof window\.MusicStudioEditor\.externalReviewTracks==='function'/);
-  assert.match(hostSource,/MusicStudio\?\.ASSET_VERSION==='1\.4\.261'&&typeof window\.MusicStudio\.externalTrackReviewHtml==='function'/);
+  assert.match(hostSource,/MusicStudio\?\.ASSET_VERSION==='1\.4\.262'&&typeof window\.MusicStudio\.externalTrackReviewHtml==='function'/);
   assert.match(hostSource,/window\.MusicStudioRuntime=Object\.freeze\(\{hostLoader:'1\.5\.115',stylesheet:'1\.4\.162'/);
   assert.doesNotMatch(hostSource,/const parserScript=document\.querySelector\('script\[data-music-studio-midi-parser\]'\)/);
   assert.match(hostSource,/console\.error\('Music Studio scripts could not be initialized',error\)/);

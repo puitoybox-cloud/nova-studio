@@ -59,6 +59,10 @@
   min-height: 0 !important;
   max-height: none !important;
 }
+.music-midi-editor-page .music-editor-topbar > .music-editor-menu:not([open]) > .music-editor-popover {
+  display: none !important;
+  pointer-events: none !important;
+}
 .music-midi-editor-page .music-midi-timeline {
   display: flex;
   flex-direction: column;

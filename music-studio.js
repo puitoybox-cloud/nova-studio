@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.261';
+  const ASSET_VERSION='1.4.262';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -5225,10 +5225,26 @@
     else if(!meta&&!option&&!shift&&['1','2','3','4'].includes(key))action=()=>editorSetSnap({'1':'1/4','2':'1/8','3':'1/16','4':'1/32'}[key]);
     if(!action)return false;if(space)event.preventDefault?.();action();return true
   }
-  function editorCloseMidiMenuOnOutsidePointer(event){const menu=root.document?.querySelector?.('.music-midi-input-menu[open]');if(menu&&!event?.target?.closest?.('.music-midi-input-menu'))menu.open=false}
+  function editorCloseMenus(except=null){
+    const menus=Array.from(root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu[open]')||[]);
+    for(const menu of menus)if(menu!==except)menu.open=false;
+    return menus.filter(menu=>menu!==except).length;
+  }
+  function editorMenuToggled(menu){
+    if(!menu?.open||!menu.matches?.('.music-editor-topbar > .music-editor-menu'))return false;
+    editorCloseMenus(menu);return true;
+  }
+  function editorCloseMenusOnOutsidePointer(event){
+    const target=event?.target?.nodeType===3?event.target.parentElement:event?.target;
+    const midiInput=root.document?.querySelector?.('.music-midi-input-menu[open]');
+    if(midiInput&&!target?.closest?.('.music-midi-input-menu'))midiInput.open=false;
+    const inside=target?.closest?.('.music-editor-topbar > .music-editor-menu');
+    editorCloseMenus(inside||null);
+  }
+  function editorObserveMenuToggle(event){editorMenuToggled(event?.target)}
   let shortcutListening=false;
   function dispatchEditorShortcut(event){return root.MusicStudio?.editorHandleShortcut?.(event)??editorHandleShortcut(event)}
-  function syncShortcutListener(route=currentRoute()){const shouldListen=isMidiEditorRoute(route);if(shouldListen&&!shortcutListening){root.addEventListener?.('keydown',dispatchEditorShortcut,true);root.addEventListener?.('pointerdown',editorCloseMidiMenuOnOutsidePointer,true);shortcutListening=true}else if(!shouldListen&&shortcutListening){root.removeEventListener?.('keydown',dispatchEditorShortcut,true);root.removeEventListener?.('pointerdown',editorCloseMidiMenuOnOutsidePointer,true);shortcutListening=false}return shortcutListening}
+  function syncShortcutListener(route=currentRoute()){const shouldListen=isMidiEditorRoute(route);if(shouldListen&&!shortcutListening){root.addEventListener?.('keydown',dispatchEditorShortcut,true);root.addEventListener?.('pointerdown',editorCloseMenusOnOutsidePointer,true);root.addEventListener?.('toggle',editorObserveMenuToggle,true);shortcutListening=true}else if(!shouldListen&&shortcutListening){editorCloseMenus();root.removeEventListener?.('keydown',dispatchEditorShortcut,true);root.removeEventListener?.('pointerdown',editorCloseMenusOnOutsidePointer,true);root.removeEventListener?.('toggle',editorObserveMenuToggle,true);shortcutListening=false}return shortcutListening}
   function editorStartNoteDrag(event,id){
     if(event?.button!=null&&event.button!==0)return;event?.preventDefault?.();const session=state.midiEditor,core=root.MusicStudioEditor,additive=Boolean(event?.shiftKey||event?.metaKey||event?.ctrlKey||state.midiMultiSelect),originalSelectedIds=[...core.selectedIds(session)],already=originalSelectedIds.includes(id);if(!already)core.selectNote(session,id,{toggle:additive});editorSyncDragSelection();
     const target=event.currentTarget,roll=target?.closest?.('.music-piano-roll'),rect=roll?.getBoundingClientRect?.();if(!target||!rect)return repaintEditor();const totalTicks=Number(roll.dataset.totalTicks)||1,pitchSpan=(Number(roll.dataset.pitchMax)||127)-(Number(roll.dataset.pitchMin)||0)+1,startX=event.clientX,startY=event.clientY,step=editorSnapTicks(session),dragElements=[...(roll.querySelectorAll?.('.music-midi-note.is-selected')||[])];if(!dragElements.includes(target))dragElements.push(target);let moved=false,lastTick=0,lastPitch=0,previewPitchDelta=null;
@@ -6914,6 +6930,8 @@
   api.editorDraftExternalTrackAssignment=editorDraftExternalTrackAssignment;
   api.editorApplyExternalTrackAssignments=editorApplyExternalTrackAssignments;
   api.editorCancelExternalTrackAssignments=editorCancelExternalTrackAssignments;
+  api.editorCloseMenus=editorCloseMenus;
+  api.editorMenuToggled=editorMenuToggled;
   api.openFirstSongWindow=openFirstSongWindow;
   api.editorPanelOpen=editorPanelOpen;
   api.rememberEditorPanel=rememberEditorPanel;
