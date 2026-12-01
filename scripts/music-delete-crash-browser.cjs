@@ -27,6 +27,55 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   await page.evaluate(async()=>{await repo.deleteVocalJournal('journal',await repo.getVocalJournal('journal'));await repo.deleteAutoBackup('protected')});await stop();page=await open();
   assert.deepEqual(await page.evaluate(async()=>({meta:await repo.getVocalJournal('journal')||null,chunk:await repo.getVocalJournalChunk('journal:0')||null,backups:await repo.listAutoBackups()})),{meta:null,chunk:null,backups:[]});
 
+  // Use a real FileSystemWritableFileStream. Replace only the OS picker with
+  // an OPFS handle so the test can choose a destination without a desktop.
+  const jsonName='manual-backup.json';
+  await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name,{create:true});
+   window.showSaveFilePicker=async()=>({
+    name, getFile:()=>handle.getFile(),
+    async createWritable(options){
+     const stream=await handle.createWritable(options);
+     return {
+      async write(blob){
+       await stream.write(blob.slice(0,Math.floor(blob.size/2)));
+       window.jsonWriteHeld=true;
+       await new Promise(()=>{});
+      },
+      close:()=>stream.close(),abort:()=>stream.abort()
+     };
+    }
+   });
+   void app.exportBackup(false,true);
+  },jsonName);
+  await page.waitForFunction(()=>window.jsonWriteHeld);
+  await stop();page=await open();
+  const jsonWrite=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const interruptedSize=(await handle.getFile()).size;
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   return {interruptedSize,result};
+  },jsonName);
+  assert.equal(jsonWrite.interruptedSize,0,'unclosed JSON write must leave no partial backup');
+  assert.equal(jsonWrite.result.completion,'file-written-verified');
+  await stop();page=await open();
+  const jsonRetry=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const before=await (await handle.getFile()).text();
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   const after=await (await handle.getFile()).text();
+   return {result,valid:app.validateBackup(JSON.parse(before)).valid,unchanged:before===after};
+  },jsonName);
+  assert.deepEqual(jsonRetry,{result:{ok:false,error:'backup-destination-exists'},valid:true,unchanged:true});
+
   // Exercise the production Archive route against physical IndexedDB. Hold the
   // real add transaction only after a request succeeds, then kill the process.
   const archiveBytes=await page.evaluate(async()=>{
