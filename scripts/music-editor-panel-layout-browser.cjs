@@ -123,11 +123,28 @@ async function check(viewport, touch = false) {
       await page.mouse.dblclick(point.x, point.y);
       const notes = () => page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes);
       assert.ok((await notes()).some(note => note.pitch === point.pitch && note.startTick === point.tick));
-      assert.equal(await page.locator('.music-piano-viewport').evaluate(node => node.scrollTop), point.scrollTop);
+      await page.waitForFunction(top => document.querySelector('.music-piano-viewport').scrollTop === top, point.scrollTop);
       await page.getByRole('button', { name: '戻る（元に戻す）' }).click();
       assert.equal((await notes()).length, 1);
       await page.getByRole('button', { name: '進む（やり直す）' }).click();
       assert.ok((await notes()).some(note => note.pitch === point.pitch && note.startTick === point.tick));
+      const rowHeight = await page.locator('.music-piano-roll').evaluate(node => node.clientHeight / 128);
+      const inserted = page.locator('.music-midi-note[data-pitch="57"]');
+      const initial = (await notes()).find(note => note.pitch === 57);
+      const noteBox = await inserted.boundingBox();
+      await page.mouse.move(noteBox.x + 3, noteBox.y + noteBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(noteBox.x + 3, noteBox.y + noteBox.height / 2 - rowHeight, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForFunction(id => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes
+        .some(note => note.id === id && note.pitch === 58), initial.id);
+      const resize = await page.locator('.music-midi-note[data-pitch="58"] .music-note-resize').boundingBox();
+      await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(resize.x + resize.width / 2 + 35, resize.y + resize.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForFunction(initial => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes
+        .some(note => note.id === initial.id && note.durationTicks > initial.durationTicks), initial);
     }
     await page.evaluate(async () => {
       MusicStudio.editorAddNote();
@@ -145,9 +162,21 @@ async function check(viewport, touch = false) {
     assert.deepEqual(await page.locator('[data-editor-panel]').evaluateAll(panels => panels.map(panel => panel.open)), [false, false]);
     const pitches = await page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note => note.pitch));
     assert.equal(pitches.length, touch ? 2 : 3);
-    if (!touch) assert.ok(pitches.includes(57));
+    if (!touch) assert.ok(pitches.includes(58));
     assert.ok(pitches.includes(60));
-    return { viewport, touch, full, aiClosed, closed, reopened: true };
+    await page.goto(base + '/music-studio.html#music-studio/ai-editor/panel-layout');
+    const songPanel = page.locator('.music-ai-panel');
+    await songPanel.getByRole('button', { name: 'New Song（新しい曲）', exact: true }).click();
+    await songPanel.locator('#aiSongBrief').fill('切ない旋律。140 BPM、Cメジャー');
+    await songPanel.getByRole('button', { name: 'Preview（確認）', exact: true }).click();
+    assert.ok((await songPanel.locator('.music-ai-preview').first().textContent()).includes('140 BPM / 4/4 / C /'));
+    await songPanel.getByRole('button', { name: 'Confirmして新規作成', exact: true }).click();
+    const approval = songPanel.getByRole('group', { name: '実行前の承認' });
+    await approval.getByRole('button', { name: '取消', exact: true }).click();
+    assert.equal(await approval.count(), 0);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.equal(await page.evaluate(async () => (await MusicStudio.indexedDbRepository().list()).length), 1);
+    return { viewport, touch, full, aiClosed, closed, reopened: true, approvalCancelled: true };
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });
