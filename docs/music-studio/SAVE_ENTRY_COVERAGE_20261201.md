@@ -33,7 +33,7 @@ MS22-A04とMS30-A02はいずれもopen。既存の保存receipt試験で確認�
 |---|---|---|
 | JSON | 手動復元は [IndexedDB試験](../../scripts/music-indexeddb-browser-persistence.cjs) で再起動、同一ファイルの再選択、履歴照合を確認。自動復元は保存先変更時のロールバック、commit通知喪失時の復元receipt、再起動後のコピー追加辞退を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で確認 | 手動・自動を独立に、出力先への書き込み中と直後、復元中と直後の実プロセス終了で照合。JSONで管理する参照ファイルは再選択後のハッシュを照合 |
 | Full WAV Archive（手動） | ダウンロード中断と再試行、IndexedDB復元中のSIGKILLとロールバック、commit通知前のSIGKILL、再選択の重複拒否、MIDI・曲設定・音声バイト・制作履歴を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で照合 | 保存ダイアログ経由およびIntelアプリでのiCloud／外付けSSD実ファイルの中断境界 |
-| Full WAV Archive（自動） | バックアップ書き込み中のSIGKILLでロールバック。再作成と再起動で保存済みArchiveのバイト一致、復元後のMIDI・曲設定・音声・履歴と、再選択時の重複拒否を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で確認 | 自動復元自体のcommit前・直後にSIGKILLし、全ストアを照合。圧縮録音・複数MIDI履歴を一緒に含むArchiveも確認 |
+| Full WAV Archive（自動） | バックアップ書き込み中のSIGKILLでロールバック。再作成と再起動で保存済みArchiveのバイト一致、自動復元のcommit前・直後のSIGKILL、再起動後のMIDI・曲設定・音源ハッシュ・履歴、再選択時の重複拒否を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で確認 | 自動復元に圧縮録音と複数MIDI履歴を含めた複合ケースの照合 |
 | Logic返送 | 長時間WAV返送のプロジェクトと元音声の原子的保存、再オープン・Archive復元、容量制限・取消・競合は [回帰試験](../../tests/music-studio-final-export.test.js) で確認 | 返送形式ごとに、実Chromiumでの書き込み中と直後のSIGKILL、再選択、制作履歴と音声ハッシュの照合 |
 | WAV素材 | [素材試験](../../scripts/music-material-capture-browser.cjs) で全体／範囲、元音声のバイト一致、完全再起動、別プロファイルのArchive復元、無効入力とトランザクション失敗時の無変更を確認 | 全体／範囲の両操作を個別にSIGKILLし、再試行の重複と制作履歴IDを照合 |
 | PCM録音 | [PCM録音試験](../../scripts/music-pcm-journal-crash-browser.js) と [強制終了試験](../../scripts/music-delete-crash-browser.cjs) にJournal、退避取込、分割テイク復旧の証拠 | 各保存先切替・復元テイク差し替え操作のcommit前後・再試行の履歴照合 |

@@ -404,6 +404,84 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.deepEqual(await snapshot(page),generationState,'retrying either automatic backup must not duplicate songs, binaries, or history');
 
 
+  async function selectAutomaticArchive(page){
+   await page.evaluate(async id=>{
+    await app.refresh();
+    await app.loadAutoBackups();
+    window.confirm=()=>true;
+    const result=await app.restoreAutoBackup(id);
+    if(!result.ok)throw Error(result.error);
+    app.setArchiveRestoreSettings(false);
+   },retained.created);
+  }
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const add=IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add=function(value,...args){
+    const request=add.call(this,value,...args);
+    if(this.name===app.STORE_NAME)request.addEventListener('success',()=>{
+     const hold=()=>{this.get(value.projectId).onsuccess=hold};
+     hold();
+     window.automaticRestoreHeld=true;
+    },{once:true});
+    return request;
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),generationState,'automatic restore must roll back every store before commit');
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const write=repo.restoreLongArchive;
+   repo.restoreLongArchive=async(...args)=>{
+    await write(...args);
+    window.automaticRestoreCommitted=args[0].map(project=>project.projectId);
+    await new Promise(()=>{});
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreCommitted?.length>0);
+  const automaticIds=await page.evaluate(()=>window.automaticRestoreCommitted);
+  await stop();page=await open();
+  const automaticResult=await snapshot(page);
+  assert.equal(automaticResult.projects.length,generationState.projects.length+automaticIds.length);
+  assert.deepEqual(automaticResult.settings,generationState.settings);
+  const automaticArchiveHash=createHash('sha256').update(Buffer.from(retained.bytes)).digest('hex');
+  for(const id of automaticIds){
+   const project=automaticResult.projects.find(row=>row.projectId===id);
+   const receipt=project.productionHistory.at(-1);
+   const original=generationState.projects.find(row=>row.projectId===receipt.sourceProjectId);
+   assert.equal(receipt.type,'archive-restore');
+   assert.equal(receipt.projectId,id);
+   assert.equal(receipt.sourceRevision,original.revision);
+   assert.deepEqual(receipt.archiveHashes,[automaticArchiveHash]);
+   assert.deepEqual(project.midiData,original.midiData);
+   assert.deepEqual(project.musicalSettings,original.musicalSettings);
+   assert.deepEqual(project.songVersions,original.songVersions);
+  }
+  const comparedWavs=await page.evaluate(async ids=>{
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   let compared=0;
+   for(const id of ids){
+    const project=await repo.get(id);
+    const original=await repo.get(project.productionHistory.at(-1).sourceProjectId);
+    for(const [index,asset] of project.longWavAssets.entries()){
+     const newWav=await app.pcmLoadLongWav(id,asset.id);
+     const oldWav=await app.pcmLoadLongWav(original.projectId,original.longWavAssets[index].id);
+     if(JSON.stringify(await hash(newWav))!==JSON.stringify(await hash(oldWav)))throw Error('automatic restore WAV hash mismatch');
+     compared++;
+    }
+   }
+   return compared;
+  },automaticIds);
+  assert.ok(comparedWavs>0);
+  await selectAutomaticArchive(page);
+  assert.equal((await page.evaluate(()=>app.restorePreviewedArchive())).error,'archive-already-restored');
+  assert.deepEqual(await snapshot(page),automaticResult,'automatic restore retry after SIGKILL must leave every store unchanged');
+
   // Interrupt split-take recovery after take 1 is durable, before the
   // application starts take 2. Restart must resume at the stored PCM offset.
   await page.evaluate(async()=>{
