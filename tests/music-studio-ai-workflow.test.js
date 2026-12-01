@@ -89,6 +89,14 @@ test('new song proposals avoid excluded settings from the model and form default
     assert.notEqual(plan.bpm,112);
     assert.notEqual(plan.key,'C');
   }
+  for(const brief of ['BPM 112とハ長調は使わない。','ハ長調及びBPM 112は避ける。']){
+    const plan=ai.suggestNewSong(input,brief,'朝の光',model);
+    assert.notEqual(plan.bpm,112);
+    assert.notEqual(plan.key,'C');
+  }
+  const separate=ai.suggestNewSong(input,'BPM 96、ハ長調は使わない。','朝の光',model);
+  assert.equal(separate.bpm,96);
+  assert.notEqual(separate.key,'C');
   const corrected=ai.suggestNewSong(input,'BPM 112ではなく、BPM 96。ハ長調ではなくニ短調。','朝の光',model);
   assert.equal(corrected.bpm,96);
   assert.equal(corrected.key,'Dm');

@@ -32,6 +32,17 @@ class PlannerTest(unittest.TestCase):
         settings, excluded = explicit_song_settings('BPM 120は避け、ニ短調も使わない。')
         self.assertEqual(settings, {})
         self.assertEqual(excluded, {'bpm': [120], 'key': ['Dm']})
+
+    def test_conjoined_exclusions_and_separate_affirmative_settings(self):
+        for brief in ('BPM 120とハ長調は使わない。', 'ハ長調及びBPM 120は避ける。'):
+            with self.subTest(brief=brief):
+                settings, excluded = explicit_song_settings(brief)
+                self.assertEqual(settings, {})
+                self.assertEqual(excluded, {'bpm': [120], 'key': ['C']})
+        settings, excluded = explicit_song_settings('BPM 96、ハ長調は使わない。')
+        self.assertEqual(settings, {'bpm': 96})
+        self.assertEqual(excluded, {'key': ['C']})
+
         self.assertEqual(explicit_song_settings('BPM 400ではなく、テンポは126。')[0], {'bpm': 126})
 
     @patch('serve.HTTPConnection')

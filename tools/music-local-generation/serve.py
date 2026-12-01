@@ -53,11 +53,30 @@ def explicit_song_settings(brief):
             raise ValueError('planner-conflicting-' + field)
         found[field] = value
 
-    def affirmative(match):
-        return not NEGATED_SETTING.match(text[match.end():])
+    tempo = r'(?<![A-Za-z0-9_.])BPM\s*(?:は|を|[:=])?\s*(\d+)(?![\d.])|(?<![\d.])(\d+)\s*BPM\b|テンポ(?:は|を|[:=])\s*(\d+)(?![\d.])'
+    key_prefix = r'(?:(?:key|キー|調)\s*(?:は|を|[:=])?\s*)'
+    key_match = re.compile(
+        key_prefix + TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'?(?![a-z#])|(?<![a-z])' +
+        TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'(?![a-z#])', re.I)
 
-    tempo = r'(?<![\w.])BPM\s*(?:は|を|[:=])?\s*(\d+)(?![\d.])|(?<![\d.])(\d+)\s*BPM\b|テンポ(?:は|を|[:=])\s*(\d+)(?![\d.])'
-    for match in re.finditer(tempo, text, re.I):
+    tempo_matches = list(re.finditer(tempo, text, re.I))
+    latin_keys = list(key_match.finditer(text))
+    japanese_keys = list(JAPANESE_KEY_PATTERN.finditer(text))
+    ordered = sorted(tempo_matches + latin_keys + japanese_keys, key=lambda match: match.start(), reverse=True)
+    conjunction = re.compile(r'\s*(?:と|および|及び|ならびに)\s*')
+    excluded_matches = set()
+    following = None
+    for match in ordered:
+        linked_exclusion = (following is not None and following.span() in excluded_matches
+                            and conjunction.fullmatch(text[match.end():following.start()]))
+        if NEGATED_SETTING.match(text[match.end():]) or linked_exclusion:
+            excluded_matches.add(match.span())
+        following = match
+
+    def affirmative(match):
+        return match.span() not in excluded_matches and not NEGATED_SETTING.match(text[match.end():])
+
+    for match in tempo_matches:
         approximate = (re.match(r'^\s*(?:以上|以下|未満|前後|くらい|ぐらい|程度|ほど|台|から|[~〜～]|[-–]\s*\d)', text[match.end():])
                        or re.search(r'(?:約|およそ|だいたい)\s*$', text[:match.start()]))
         if not approximate:
@@ -66,10 +85,6 @@ def explicit_song_settings(brief):
                 raise ValueError('planner-explicit-bpm-outside-range')
             record('bpm', bpm, match)
 
-    key_prefix = r'(?:(?:key|キー|調)\s*(?:は|を|[:=])?\s*)'
-    key_match = re.compile(
-        key_prefix + TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'?(?![a-z#])|(?<![a-z])' +
-        TONIC_PATTERN + r'\s*' + MODE_PATTERN + r'(?![a-z#])', re.I)
     def record_key(tonic, mode, match):
         if tonic not in PLANNER_TONICS:
             if affirmative(match):
@@ -84,10 +99,10 @@ def explicit_song_settings(brief):
         if mode:
             keep('scale', scale)
 
-    for match in key_match.finditer(text):
+    for match in latin_keys:
         tonic, mode = match.group(1, 2) if match[1] else match.group(3, 4)
         record_key(tonic[0].upper() + tonic[1:].lower(), mode, match)
-    for match in JAPANESE_KEY_PATTERN.finditer(text):
+    for match in japanese_keys:
         accidental, note, mode = match.groups()
         suffix = {'嬰': '#', '変': 'b', None: ''}[accidental]
         record_key(JAPANESE_TONICS[note] + suffix, mode, match)
@@ -132,6 +147,15 @@ def plan_japanese_song(port, data):
         'mood': {'type': 'string', 'enum': ['優しい', '切ない', '明るい']},
         'genre': {'type': 'string', 'enum': ['ballad', 'pop']},
     }
+    if 'bpm' in excluded and 'bpm' not in settings:
+        fields['bpm']['enum'] = [bpm for bpm in range(30, 241) if bpm not in excluded['bpm']]
+    if 'key' in excluded or 'scale' in excluded:
+        fields['key']['enum'] = [
+            key for key in fields['key']['enum'] if key not in excluded.get('key', ())
+            and ('natural_minor' if key.endswith('m') else 'major') not in excluded.get('scale', ())
+        ]
+    if not fields['bpm'].get('enum', True) or not fields['key']['enum']:
+        raise ValueError('planner-excluded-setting')
     schema = {'type': 'object', 'properties': fields, 'required': list(fields), 'additionalProperties': False}
     body = {
         'messages': [

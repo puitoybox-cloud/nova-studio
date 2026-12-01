@@ -45,7 +45,18 @@
     const tempoMatches=[...instruction.matchAll(/(?:\bBPM|テンポ)\s*(?:[:=はを]|の)?\s*(\d{1,3})(?![\d.])|(?<![\d.])(\d{1,3})\s*BPM\b/gi)]
       .filter(match=>!approximate.test(suffix(match))&&!/(?:約|およそ|だいたい)\s*$/.test(instruction.slice(0,match.index)));
     const keyMatches=[...instruction.matchAll(/(?:key|キー|調)\s*[:=はを]?\s*([A-G][#b]?)\s*(major|minor|maj|min|m|メジャー|マイナー|長調|短調)?(?![a-z#])|\b([A-G][#b]?)\s*(major|minor|メジャー|マイナー|長調|短調)|(嬰|変)?([ハニホヘトイロ])\s*(長調|短調)/gi)];
-    const affirmative=match=>!negated.test(suffix(match));
+    // A trailing exclusion applies to every adjacent setting joined by と or 及び.
+    const ordered=[...tempoMatches,...keyMatches].sort((a,b)=>b.index-a.index);
+    const excluded=new Set();
+    const conjunction=/^\s*(?:と|および|及び|ならびに)\s*$/;
+    for(const [index,match] of ordered.entries()){
+      const following=ordered[index-1];
+      if(negated.test(suffix(match))||
+        (excluded.has(following)&&conjunction.test(instruction.slice(match.index+match[0].length,following.index)))){
+        excluded.add(match);
+      }
+    }
+    const affirmative=match=>!excluded.has(match);
     const explicitTempo=tempoMatches.filter(affirmative).at(-1);
     const explicitKey=keyMatches.filter(affirmative).at(-1);
     const tempoOf=match=>Number(match[1]||match[2]);
