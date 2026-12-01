@@ -2450,12 +2450,12 @@
           event.archiveSize===file.size&&JSON.stringify(event.archiveHashes)===hashes));
       };
       if(options.previewOnly){
-        const priorRestores=options.identifyPriorRestores&&projects.length
+        const priorRestores=projects.length
           ?findPriorRestores(await target.list(),await longWavDigest(file,guard))
             .map(({projectId,projectName})=>({projectId,projectName}))
           :[];
         guard(true);
-        archiveTransfer.preview={file,projectCount:manifest.projects.length,assetCount:expected.length,preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores,identifyPriorRestores:options.identifyPriorRestores};
+        archiveTransfer.preview={file,projectCount:manifest.projects.length,assetCount:expected.length,preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores};
         requestPaint();
         return{ok:true,preview:archiveTransfer.preview};
       }
@@ -2506,17 +2506,17 @@
       return{ok:true,committed:true,...committedResult,viewRefreshPending:true,staleAfterCommit:true,message:e.message};
     }notice('復元できません：'+e.message,'error');return{ok:false,committed:false,error:e.message}}finally{archiveTransfer.busy=false;requestPaint()}
   }
-  async function previewLongWavArchive(file,{identifyPriorRestores=true}={}){
+  async function previewLongWavArchive(file){
     if(!file)return{ok:false,error:'archive-file-required'};
     archiveTransfer.preview=null;
-    return restoreLongWavArchive(file,{previewOnly:true,identifyPriorRestores});
+    return restoreLongWavArchive(file,{previewOnly:true});
   }
   async function restorePreviewedArchive(addAnother=false){
     const preview=archiveTransfer.preview;
     if(!preview)return{ok:false,error:'archive-preview-required'};
     if(preview.priorRestores.length&&addAnother!==true)return{ok:false,error:'archive-already-restored',projects:preview.priorRestores};
     const settings=preview.restoreSettings??(root.document?.querySelector('#archiveRestoreSettings')?.checked!==false);
-    const result=await restoreLongWavArchive(preview.file,{settings,preventDuplicate:preview.identifyPriorRestores&&addAnother!==true});
+    const result=await restoreLongWavArchive(preview.file,{settings,preventDuplicate:addAnother!==true});
     if(result.error==='archive-already-restored'&&archiveTransfer.preview===preview){
       const refreshed=await previewLongWavArchive(preview.file);
       if(refreshed.ok)setArchiveRestoreSettings(settings);
@@ -5946,11 +5946,21 @@
       catch(error){return notice('自動バックアップを検証できません：'+error.message,'error')}
     }
     if(record.archive){
-      const preview=await previewLongWavArchive(record.archive,{identifyPriorRestores:false});
+      const preview=await previewLongWavArchive(record.archive);
       notice(preview.ok?'WAVを含む自動バックアップを検証しました。内容を確認して復元してください。':'検証できません：'+preview.error,preview.ok?'info':'error');
       return preview;
     }
-    const result=await restoreBackup(record.snapshot,{settings:true,projects:true,safetyCopy:true});
+    const options={settings:true,projects:true,safetyCopy:true};
+    let result=await restoreBackup(record.snapshot,{...options,allowDuplicate:false});
+    if(result.message==='json-backup-already-restored'){
+      if(repository!==target||!state.autoBackups.includes(selected)||
+        !root.confirm?.('この自動バックアップは復元済みです。別のコピーを追加しますか？')||
+        repository!==target||!state.autoBackups.includes(selected)){
+        notice('同じバックアップは復元済みです。','info');
+        return result;
+      }
+      result=await restoreBackup(record.snapshot,options);
+    }
     notice(result.message,result.failed?'error':'success');
     return result;
   }

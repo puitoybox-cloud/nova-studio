@@ -22,3 +22,24 @@
 
 MS22-A04とMS30-A02はいずれもopen。既存の保存receipt試験で確認した入口の結果は、
 未試験の入口の証拠として代用しない。
+
+## 2026-12-02 JSTの追試
+
+起点は [Draft PR #725](https://github.com/puitoybox-cloud/nova-studio/pull/725) の
+`d732480ac55ec7dcd23a89a53116eba9e8067d1a`。
+下表の確認済み欄は、各経路のうち実際に確認できた操作を示す。
+
+| 保存経路 | production実装・確認済み | 正式受入に残る条件 |
+|---|---|---|
+| JSON | 手動復元は [IndexedDB試験](../../scripts/music-indexeddb-browser-persistence.cjs) で再起動、同一ファイルの再選択、履歴照合を確認。自動復元は保存先変更時のロールバック、commit通知喪失時の復元receipt、再起動後のコピー追加辞退を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で確認 | 手動・自動を独立に、出力先への書き込み中と直後、復元中と直後の実プロセス終了で照合。JSONで管理する参照ファイルは再選択後のハッシュを照合 |
+| Full WAV Archive（手動） | ダウンロード中断と再試行、IndexedDB復元中のSIGKILLとロールバック、commit通知前のSIGKILL、再選択の重複拒否、MIDI・曲設定・音声バイト・制作履歴を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で照合 | 保存ダイアログ経由およびIntelアプリでのiCloud／外付けSSD実ファイルの中断境界 |
+| Full WAV Archive（自動） | バックアップ書き込み中のSIGKILLでロールバック。再作成と再起動で保存済みArchiveのバイト一致、自動復元のcommit前・直後のSIGKILL、再起動後のMIDI・曲設定・音源ハッシュ・履歴、再選択時の重複拒否を [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で確認 | 自動復元に圧縮録音と複数MIDI履歴を含めた複合ケースの照合 |
+| Logic返送 | 長時間WAV返送のプロジェクトと元音声の原子的保存、再オープン・Archive復元、容量制限・取消・競合は [回帰試験](../../tests/music-studio-final-export.test.js) で確認 | 返送形式ごとに、実Chromiumでの書き込み中と直後のSIGKILL、再選択、制作履歴と音声ハッシュの照合 |
+| WAV素材 | [素材試験](../../scripts/music-material-capture-browser.cjs) で全体／範囲、元音声のバイト一致、完全再起動、別プロファイルのArchive復元、無効入力とトランザクション失敗時の無変更を確認 | 全体／範囲の両操作を個別にSIGKILLし、再試行の重複と制作履歴IDを照合 |
+| PCM録音 | [PCM録音試験](../../scripts/music-pcm-journal-crash-browser.js) と [強制終了試験](../../scripts/music-delete-crash-browser.cjs) にJournal、退避取込、分割テイク復旧の証拠 | 各保存先切替・復元テイク差し替え操作のcommit前後・再試行の履歴照合 |
+| 圧縮録音 | [圧縮録音試験](../../scripts/music-encoded-journal-crash-browser.js) にJournal追記・録音停止・テイク差し替えの証拠 | 退避取り込み、保存先切替、後続の音声関連履歴を入口ごとに照合 |
+| 音声編集 | [保存receipt試験](../../scripts/music-save-receipt-browser.cjs) に素材とPCM編集の部分証拠。Archive復元試験で元音声バイトと履歴を照合 | Comp・Layer・補正・Mix・Masterなど各操作で、SIGKILL、再試行、音声ハッシュと編集履歴ID照合 |
+| Checkpoint | [保存receipt試験](../../scripts/music-save-receipt-browser.cjs) の採用・Undo・Redo、[Checkpoint試験](../../scripts/music-song-checkpoints-browser.js) の再起動・Archive復元 | 作成・完成版保存・採用・Undo・Redoそれぞれのcommit前後のSIGKILLと再実行 |
+| Session | [強制終了試験](../../scripts/music-delete-crash-browser.cjs) で復元後のSession・日次・編集履歴の関連を確認 | Session開始・終了・日次の各操作を単独で切断し、再試行後の履歴IDと対象プロジェクトの一致を照合 |
+
+MS22-A04・MS30-A02の状態はopen。上記以外の通常保存、書き出し、管理情報の残件は前節を参照。

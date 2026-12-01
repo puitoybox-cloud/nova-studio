@@ -31,7 +31,10 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   // real add transaction only after a request succeeds, then kill the process.
   const archiveBytes=await page.evaluate(async()=>{
    await repo.putSettings(app.defaultSettings('2026-11-12T00:00:00.000Z'));
-   const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive'});await repo.put(p);app.state.projects=[p];
+   const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive',bpm:92,key:'Dm',
+    midiData:{ppq:480,tempo:92,timeSignature:{numerator:4,denominator:4},tracks:[
+     {id:'archive-melody',channel:1,notes:[{pitch:62,startTick:0,durationTicks:480,velocity:88}]}
+    ]}});await repo.put(p);app.state.projects=[p];
    for(const [method,args] of [['productionSessionSave',[p.projectId,'start','Archive session']],['productionDaySave',[p.projectId,'2026-11-05','Archive day']]]){const r=await app[method](...args);if(!r.ok)throw Error(r.error)}
    const b=new ArrayBuffer(244),v=new DataView(b),tag=(at,text)=>Array.from(text).forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
    tag(0,'RIFF');v.setUint32(4,236,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,200,true);for(let i=0;i<100;i++)v.setInt16(44+i*2,i*31-1500,true);
@@ -139,6 +142,9 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.equal(restoreEvent.sourceRevision,src.revision);
   assert.deepEqual(restoreEvent.archiveHashes,[createHash('sha256').update(downloaded).digest('hex')]);
   assert.equal(afterRestore.projects.flatMap(p=>p.productionHistory||[]).filter(e=>e.id===restoreEvent.id).length,1);
+  assert.equal(src.midiData.tracks[0].notes[0].pitch,62);
+  assert.deepEqual(copy.midiData,src.midiData);
+  assert.deepEqual(copy.musicalSettings,src.musicalSettings);
   assert.deepEqual(copy.songVersions,src.songVersions,'Archive must retain session, daily and automatic edit links');
   assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
   assert.deepEqual(afterRestore.longWavBinaries[0].blob||afterRestore.longWavBinaries[0].parts,afterRestore.longWavBinaries[1].blob||afterRestore.longWavBinaries[1].parts);
@@ -181,6 +187,28 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   const explicitCopy=afterExplicitCopy.projects.find(p=>p.projectId===another.projects[0].projectId);
   assert.deepEqual(explicitCopy.productionHistory.at(-1).archiveHashes,restoreEvent.archiveHashes);
   assert.notEqual(explicitCopy.productionHistory.at(-1).id,restoreEvent.id);
+
+  const beforeAutomaticWrite=await snapshot(page);
+  await page.evaluate(async()=>{
+   await app.refresh();
+   app.state.settings=app.normalizeSettings({backup:{automaticEnabled:true,intervalHours:1,maxCopies:1}});
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,...args){
+    const request=put.call(this,value,...args);
+    if(this.name===app.AUTO_BACKUP_STORE_NAME&&value.archive){
+     request.addEventListener('success',()=>{
+      const hold=()=>{this.get(value.backupId).onsuccess=hold};
+      hold();
+      window.automaticWriteHeld=true;
+     },{once:true});
+    }
+    return request;
+   };
+   void app.runAutoBackupCheck('2026-11-12T00:00:00Z');
+  });
+  await page.waitForFunction(()=>window.automaticWriteHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),beforeAutomaticWrite,'interrupted automatic Archive publication must roll back the backup record and bytes');
 
   const retained=await page.evaluate(async()=>{
    await app.refresh();
@@ -321,14 +349,14 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
      app.setRepository(other);
      return write(...args);
     };
-    const aborted=await app.restorePreviewedArchive();
+    const aborted=await app.restorePreviewedArchive(true);
     if(aborted.ok||JSON.stringify(await repo.list())!==JSON.stringify(before))throw Error('stale Archive generation committed');
     repo.restoreLongArchive=write;
     app.setRepository(repo);
     await app.loadAutoBackups();
     if(!(await app.restoreAutoBackup('archive-generation'))?.ok)throw Error('generation retry preview failed');
     app.setArchiveRestoreSettings(restoreSettings);
-    const restored=await app.restorePreviewedArchive();
+    const restored=await app.restorePreviewedArchive(true);
     if(!restored.ok||!restored.committed||restored.projects.length!==1)throw Error('Archive generation retry failed');
     const persistedSettings=await repo.getSettings();
     if((persistedSettings.acceptanceMarker==='destination')===restoreSettings)throw Error('Archive settings choice was ignored');
@@ -336,6 +364,8 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
     const wav=await app.pcmLoadLongWav(project.projectId,project.longWavAssets[0].id);
     const sourceWav=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
     if(JSON.stringify(Array.from(new Uint8Array(await wav.arrayBuffer())))!==JSON.stringify(Array.from(new Uint8Array(await sourceWav.arrayBuffer()))))throw Error('Archive generation WAV mismatch');
+    if(JSON.stringify(project.midiData)!==JSON.stringify(source.midiData)||
+      JSON.stringify(project.musicalSettings)!==JSON.stringify(source.musicalSettings))throw Error('Archive generation song mismatch');
     const event=project.productionHistory.at(-1);
     const digest=await crypto.subtle.digest('SHA-256',new Uint8Array(bytes));
     const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -348,6 +378,109 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   const generationState=await snapshot(page);
   await stop();page=await open();
   assert.deepEqual(await snapshot(page),generationState,'restored generations and histories must survive restart');
+
+  const repeatedGenerations=await page.evaluate(async()=>{
+   await app.refresh();
+   await app.loadAutoBackups();
+   const confirmations=[];
+   window.confirm=message=>{confirmations.push(message);return confirmations.length===1};
+   const json=await app.restoreAutoBackup('json-generation');
+   window.confirm=()=>true;
+   const archive=await app.restoreAutoBackup('archive-generation');
+   if(!archive.ok)throw Error(archive.error);
+   return {
+    jsonError:json.message,
+    jsonConfirmations:confirmations.length,
+    archivePriorCopies:archive.preview.priorRestores.length,
+    archiveError:(await app.restorePreviewedArchive()).error
+   };
+  });
+  assert.deepEqual(repeatedGenerations,{
+   jsonError:'json-backup-already-restored',
+   jsonConfirmations:2,
+   archivePriorCopies:4,
+   archiveError:'archive-already-restored'
+  });
+  assert.deepEqual(await snapshot(page),generationState,'retrying either automatic backup must not duplicate songs, binaries, or history');
+
+
+  async function selectAutomaticArchive(page){
+   await page.evaluate(async id=>{
+    await app.refresh();
+    await app.loadAutoBackups();
+    window.confirm=()=>true;
+    const result=await app.restoreAutoBackup(id);
+    if(!result.ok)throw Error(result.error);
+    app.setArchiveRestoreSettings(false);
+   },retained.created);
+  }
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const add=IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add=function(value,...args){
+    const request=add.call(this,value,...args);
+    if(this.name===app.STORE_NAME)request.addEventListener('success',()=>{
+     const hold=()=>{this.get(value.projectId).onsuccess=hold};
+     hold();
+     window.automaticRestoreHeld=true;
+    },{once:true});
+    return request;
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),generationState,'automatic restore must roll back every store before commit');
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const write=repo.restoreLongArchive;
+   repo.restoreLongArchive=async(...args)=>{
+    await write(...args);
+    window.automaticRestoreCommitted=args[0].map(project=>project.projectId);
+    await new Promise(()=>{});
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreCommitted?.length>0);
+  const automaticIds=await page.evaluate(()=>window.automaticRestoreCommitted);
+  await stop();page=await open();
+  const automaticResult=await snapshot(page);
+  assert.equal(automaticResult.projects.length,generationState.projects.length+automaticIds.length);
+  assert.deepEqual(automaticResult.settings,generationState.settings);
+  const automaticArchiveHash=createHash('sha256').update(Buffer.from(retained.bytes)).digest('hex');
+  for(const id of automaticIds){
+   const project=automaticResult.projects.find(row=>row.projectId===id);
+   const receipt=project.productionHistory.at(-1);
+   const original=generationState.projects.find(row=>row.projectId===receipt.sourceProjectId);
+   assert.equal(receipt.type,'archive-restore');
+   assert.equal(receipt.projectId,id);
+   assert.equal(receipt.sourceRevision,original.revision);
+   assert.deepEqual(receipt.archiveHashes,[automaticArchiveHash]);
+   assert.deepEqual(project.midiData,original.midiData);
+   assert.deepEqual(project.musicalSettings,original.musicalSettings);
+   assert.deepEqual(project.songVersions,original.songVersions);
+  }
+  const comparedWavs=await page.evaluate(async ids=>{
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   let compared=0;
+   for(const id of ids){
+    const project=await repo.get(id);
+    const original=await repo.get(project.productionHistory.at(-1).sourceProjectId);
+    for(const [index,asset] of project.longWavAssets.entries()){
+     const newWav=await app.pcmLoadLongWav(id,asset.id);
+     const oldWav=await app.pcmLoadLongWav(original.projectId,original.longWavAssets[index].id);
+     if(JSON.stringify(await hash(newWav))!==JSON.stringify(await hash(oldWav)))throw Error('automatic restore WAV hash mismatch');
+     compared++;
+    }
+   }
+   return compared;
+  },automaticIds);
+  assert.ok(comparedWavs>0);
+  await selectAutomaticArchive(page);
+  assert.equal((await page.evaluate(()=>app.restorePreviewedArchive())).error,'archive-already-restored');
+  assert.deepEqual(await snapshot(page),automaticResult,'automatic restore retry after SIGKILL must leave every store unchanged');
 
   // Interrupt split-take recovery after take 1 is durable, before the
   // application starts take 2. Restart must resume at the stored PCM offset.
