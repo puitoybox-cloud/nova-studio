@@ -321,14 +321,14 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
      app.setRepository(other);
      return write(...args);
     };
-    const aborted=await app.restorePreviewedArchive();
+    const aborted=await app.restorePreviewedArchive(true);
     if(aborted.ok||JSON.stringify(await repo.list())!==JSON.stringify(before))throw Error('stale Archive generation committed');
     repo.restoreLongArchive=write;
     app.setRepository(repo);
     await app.loadAutoBackups();
     if(!(await app.restoreAutoBackup('archive-generation'))?.ok)throw Error('generation retry preview failed');
     app.setArchiveRestoreSettings(restoreSettings);
-    const restored=await app.restorePreviewedArchive();
+    const restored=await app.restorePreviewedArchive(true);
     if(!restored.ok||!restored.committed||restored.projects.length!==1)throw Error('Archive generation retry failed');
     const persistedSettings=await repo.getSettings();
     if((persistedSettings.acceptanceMarker==='destination')===restoreSettings)throw Error('Archive settings choice was ignored');
@@ -348,6 +348,31 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   const generationState=await snapshot(page);
   await stop();page=await open();
   assert.deepEqual(await snapshot(page),generationState,'restored generations and histories must survive restart');
+
+  const repeatedGenerations=await page.evaluate(async()=>{
+   await app.refresh();
+   await app.loadAutoBackups();
+   const confirmations=[];
+   window.confirm=message=>{confirmations.push(message);return confirmations.length===1};
+   const json=await app.restoreAutoBackup('json-generation');
+   window.confirm=()=>true;
+   const archive=await app.restoreAutoBackup('archive-generation');
+   if(!archive.ok)throw Error(archive.error);
+   return {
+    jsonError:json.message,
+    jsonConfirmations:confirmations.length,
+    archivePriorCopies:archive.preview.priorRestores.length,
+    archiveError:(await app.restorePreviewedArchive()).error
+   };
+  });
+  assert.deepEqual(repeatedGenerations,{
+   jsonError:'json-backup-already-restored',
+   jsonConfirmations:2,
+   archivePriorCopies:4,
+   archiveError:'archive-already-restored'
+  });
+  assert.deepEqual(await snapshot(page),generationState,'retrying either automatic backup must not duplicate songs, binaries, or history');
+
 
   // Interrupt split-take recovery after take 1 is durable, before the
   // application starts take 2. Restart must resume at the stored PCM offset.
