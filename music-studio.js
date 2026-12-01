@@ -15,7 +15,7 @@
   const FORMAT='music-studio-project';
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
-  const ASSET_VERSION='1.4.261';
+  const ASSET_VERSION='1.4.264';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -914,6 +914,8 @@
     });
   }
   function requestPaint(){
+    // Native details toggle events are queued and can be lost when this paint replaces the panel.
+    for(const panel of root.document?.querySelectorAll?.('details[data-editor-panel]')||[])rememberEditorPanel(panel);
     const focused=capturePaintFocus(),disclosureRoute=currentRoute(),disclosures=new Map(paintDisclosures().map(({key,detail})=>[key,detail.open]));
     const logicPanel=root.document?.querySelector?.('[data-logic-instrument-project]');
     const logicFields=logicPanel&&Array.from(logicPanel.querySelectorAll('input[id],select[id],textarea[id]'),field=>[field.id,field.value]);
@@ -4676,8 +4678,8 @@
   }
   function restoreEditorPitchScroll(){if(state.midiEditor?.coordinatedTimeline&&root.requestAnimationFrame){state.editorViewRestoring=true;root.requestAnimationFrame(()=>root.requestAnimationFrame(()=>{state.editorViewRestoring=false}))}
     const view=state.midiEditor?.view,viewport=root.document?.querySelector?.('.music-piano-viewport'),pianoScroll=root.document?.querySelector?.('.music-piano-scroll'),headerScroll=root.document?.querySelector?.('.music-piano-header-scroll'),scrollbar=root.document?.querySelector?.('.music-piano-scrollbar');
-    if(viewport&&viewport.dataset.scrollReady!=='true'){viewport.scrollTop=Number(viewport.dataset.initialScrollTop)||0;viewport.scrollLeft=0;alignEditorPitchBottomToC(viewport);viewport.dataset.scrollReady='true';root.requestAnimationFrame?.(()=>alignEditorPitchBottomToC(viewport))}
-    if(pianoScroll){if(pianoScroll.dataset.scrollReady!=='true'){pianoScroll.scrollLeft=Math.max(0,Number(view?.pitchScrollLeft)||0);pianoScroll.dataset.scrollReady='true'}syncEditorPianoPosition(pianoScroll);pianoScroll.onscroll=()=>{syncEditorPianoPosition(pianoScroll);editorRememberPitchScroll(pianoScroll,'horizontal')};if(scrollbar)scrollbar.onscroll=()=>{if(Math.abs(pianoScroll.scrollLeft-scrollbar.scrollLeft)>.5){pianoScroll.scrollLeft=scrollbar.scrollLeft;syncEditorPianoPosition(pianoScroll);editorRememberPitchScroll(pianoScroll,'horizontal')}}}
+    if(viewport&&viewport.dataset.scrollReady!=='true'){viewport.scrollTop=Number(viewport.dataset.initialScrollTop)||0;viewport.scrollLeft=0;const align=()=>{alignEditorPitchBottomToC(viewport);viewport.dataset.restoredPitchTop=String(viewport.scrollTop)};align();viewport.dataset.scrollReady='true';root.requestAnimationFrame?.(align)}
+    if(pianoScroll){if(pianoScroll.dataset.scrollReady!=='true'){pianoScroll.scrollLeft=Math.max(0,Number(view?.pitchScrollLeft)||0);pianoScroll.dataset.restoredPitchLeft=String(pianoScroll.scrollLeft);pianoScroll.dataset.scrollReady='true'}syncEditorPianoPosition(pianoScroll);pianoScroll.onscroll=()=>{syncEditorPianoPosition(pianoScroll);editorRememberPitchScroll(pianoScroll,'horizontal')};if(scrollbar)scrollbar.onscroll=()=>{if(Math.abs(pianoScroll.scrollLeft-scrollbar.scrollLeft)>.5){pianoScroll.scrollLeft=scrollbar.scrollLeft;syncEditorPianoPosition(pianoScroll);editorRememberPitchScroll(pianoScroll,'horizontal')}}}
     const menu=root.document?.querySelector?.('.music-correction-menu'),cleanupMenu=root.document?.querySelector?.('.music-cleanup-menu'),editorMenus=[...(root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu')||[])];
     for(const editorMenu of editorMenus)editorMenu.ontoggle=()=>editorHandlePopupToggle(editorMenu);
     if(menu&&view){
@@ -5196,7 +5198,11 @@
   function editorAddMeasures(){root.MusicStudioEditor.extendTimelineMeasures(state.midiEditor,4);scheduleMidiEditorSave();repaintEditor()}
   function editorRemoveMeasures(){const result=root.MusicStudioEditor.removeTimelineMeasures(state.midiEditor,1);if(!result.ok)return notice(result.reason==='notes'?'削除する小節にノートがあります。':'これ以上小節を減らせません。','info');scheduleMidiEditorSave();notice('1小節削除しました。','success');return result}
   function editorFitPitchRange(){const notes=root.MusicStudioEditor.currentTrack(state.midiEditor)?.notes||[],view=state.midiEditor.view||(state.midiEditor.view={zoom:1});view.pitchMin=notes.length?Math.max(0,Math.min(...notes.map(note=>note.pitch))-3):48;view.pitchMax=notes.length?Math.min(127,Math.max(...notes.map(note=>note.pitch))+3):72;view.pitchScrollTop=null;persistEditorView();requestPaint()}
-  function editorRememberPitchScroll(element,axis='both'){if(state.midiEditor?.coordinatedTimeline&&state.editorViewRestoring)return;if(state.midiEditor?.view&&element){const horizontal=axis==='horizontal'||element.classList?.contains?.('music-piano-scroll'),vertical=axis==='vertical'||element.classList?.contains?.('music-piano-viewport');if(horizontal||!vertical&&axis==='both')state.midiEditor.view.pitchScrollLeft=element.scrollLeft;if(vertical||!horizontal&&axis==='both')state.midiEditor.view.pitchScrollTop=element.scrollTop;persistEditorView(300)}}
+  function editorRememberPitchScroll(element,axis='both'){if(state.midiEditor?.coordinatedTimeline&&state.editorViewRestoring)return;if(state.midiEditor?.view&&element){const horizontal=axis==='horizontal'||element.classList?.contains?.('music-piano-scroll'),vertical=axis==='vertical'||element.classList?.contains?.('music-piano-viewport');// A queued scroll event may arrive after the restoration frames.
+      if(vertical&&element.dataset?.restoredPitchTop===String(element.scrollTop))return;
+      if(horizontal&&element.dataset?.restoredPitchLeft===String(element.scrollLeft))return;
+      if(element.dataset){delete element.dataset.restoredPitchTop;delete element.dataset.restoredPitchLeft}
+      if(horizontal||!vertical&&axis==='both')state.midiEditor.view.pitchScrollLeft=element.scrollLeft;if(vertical||!horizontal&&axis==='both')state.midiEditor.view.pitchScrollTop=element.scrollTop;persistEditorView(300)}}
   function editorHandleShortcut(event){
     if(event?.key==='Escape'&&!event.isComposing){const nested=event.target?.closest?.('details[open]');if(nested&&!nested.matches?.('.music-editor-menu'))return vocalDisclosureKey(event,nested);const menu=event.target?.closest?.('.music-editor-menu[open]');if(menu){event.preventDefault?.();event.stopPropagation?.();return editorClosePopup(event.target)}}
     const session=state.midiEditor,rawTarget=event?.target,target=rawTarget?.nodeType===3?rawTarget.parentElement:rawTarget,inputFocused=target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');if(!session||!isMidiEditorRoute(currentRoute())||event?.isComposing||event?.repeat||inputFocused)return false;
@@ -5225,10 +5231,26 @@
     else if(!meta&&!option&&!shift&&['1','2','3','4'].includes(key))action=()=>editorSetSnap({'1':'1/4','2':'1/8','3':'1/16','4':'1/32'}[key]);
     if(!action)return false;if(space)event.preventDefault?.();action();return true
   }
-  function editorCloseMidiMenuOnOutsidePointer(event){const menu=root.document?.querySelector?.('.music-midi-input-menu[open]');if(menu&&!event?.target?.closest?.('.music-midi-input-menu'))menu.open=false}
+  function editorCloseMenus(except=null){
+    const menus=Array.from(root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu[open]')||[]);
+    for(const menu of menus)if(menu!==except)menu.open=false;
+    return menus.filter(menu=>menu!==except).length;
+  }
+  function editorMenuToggled(menu){
+    if(!menu?.open||!menu.matches?.('.music-editor-topbar > .music-editor-menu'))return false;
+    editorCloseMenus(menu);return true;
+  }
+  function editorCloseMenusOnOutsidePointer(event){
+    const target=event?.target?.nodeType===3?event.target.parentElement:event?.target;
+    const midiInput=root.document?.querySelector?.('.music-midi-input-menu[open]');
+    if(midiInput&&!target?.closest?.('.music-midi-input-menu'))midiInput.open=false;
+    const inside=target?.closest?.('.music-editor-topbar > .music-editor-menu');
+    editorCloseMenus(inside||null);
+  }
+  function editorObserveMenuToggle(event){editorMenuToggled(event?.target)}
   let shortcutListening=false;
   function dispatchEditorShortcut(event){return root.MusicStudio?.editorHandleShortcut?.(event)??editorHandleShortcut(event)}
-  function syncShortcutListener(route=currentRoute()){const shouldListen=isMidiEditorRoute(route);if(shouldListen&&!shortcutListening){root.addEventListener?.('keydown',dispatchEditorShortcut,true);root.addEventListener?.('pointerdown',editorCloseMidiMenuOnOutsidePointer,true);shortcutListening=true}else if(!shouldListen&&shortcutListening){root.removeEventListener?.('keydown',dispatchEditorShortcut,true);root.removeEventListener?.('pointerdown',editorCloseMidiMenuOnOutsidePointer,true);shortcutListening=false}return shortcutListening}
+  function syncShortcutListener(route=currentRoute()){const shouldListen=isMidiEditorRoute(route);if(shouldListen&&!shortcutListening){root.addEventListener?.('keydown',dispatchEditorShortcut,true);root.addEventListener?.('pointerdown',editorCloseMenusOnOutsidePointer,true);root.addEventListener?.('toggle',editorObserveMenuToggle,true);shortcutListening=true}else if(!shouldListen&&shortcutListening){editorCloseMenus();root.removeEventListener?.('keydown',dispatchEditorShortcut,true);root.removeEventListener?.('pointerdown',editorCloseMenusOnOutsidePointer,true);root.removeEventListener?.('toggle',editorObserveMenuToggle,true);shortcutListening=false}return shortcutListening}
   function editorStartNoteDrag(event,id){
     if(event?.button!=null&&event.button!==0)return;event?.preventDefault?.();const session=state.midiEditor,core=root.MusicStudioEditor,additive=Boolean(event?.shiftKey||event?.metaKey||event?.ctrlKey||state.midiMultiSelect),originalSelectedIds=[...core.selectedIds(session)],already=originalSelectedIds.includes(id);if(!already)core.selectNote(session,id,{toggle:additive});editorSyncDragSelection();
     const target=event.currentTarget,roll=target?.closest?.('.music-piano-roll'),rect=roll?.getBoundingClientRect?.();if(!target||!rect)return repaintEditor();const totalTicks=Number(roll.dataset.totalTicks)||1,pitchSpan=(Number(roll.dataset.pitchMax)||127)-(Number(roll.dataset.pitchMin)||0)+1,startX=event.clientX,startY=event.clientY,step=editorSnapTicks(session),dragElements=[...(roll.querySelectorAll?.('.music-midi-note.is-selected')||[])];if(!dragElements.includes(target))dragElements.push(target);let moved=false,lastTick=0,lastPitch=0,previewPitchDelta=null;
@@ -6914,6 +6936,8 @@
   api.editorDraftExternalTrackAssignment=editorDraftExternalTrackAssignment;
   api.editorApplyExternalTrackAssignments=editorApplyExternalTrackAssignments;
   api.editorCancelExternalTrackAssignments=editorCancelExternalTrackAssignments;
+  api.editorCloseMenus=editorCloseMenus;
+  api.editorMenuToggled=editorMenuToggled;
   api.openFirstSongWindow=openFirstSongWindow;
   api.editorPanelOpen=editorPanelOpen;
   api.rememberEditorPanel=rememberEditorPanel;
