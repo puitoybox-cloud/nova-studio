@@ -63,3 +63,5 @@ WAV素材の全体・範囲をそれぞれ追加検証した。IndexedDB書き�
 - Checkpoint採用・Undo・Redoはそれぞれ独立に書き込み中とcommit直後にSIGKILLした。再起動後にロールバック／保存済み曲の内容、履歴カーソル、receipt ID、紐づく操作IDを照合した。この検証は制作メモを対象とし、音源を含む採用や複数操作が並ぶ場合の再試行は残る。
 
 検証は [実Chromium試験](../../scripts/music-delete-crash-browser.cjs) に含む。MS22-A04とMS30-A02は引き続きopen。
+
+Comp WAVは復旧済みの2テイクをクロスフェードした出力で検証した。書き込み途中のSIGKILLでは、音源と編集履歴を含む全ストアが保存前の状態に戻った。commit直後に終了した場合は、同じCompを直後に再試行すると保存済み音源と編集履歴IDを保持した。再選択した音源のSHA-256は保存前にレンダーしたCompと一致した。

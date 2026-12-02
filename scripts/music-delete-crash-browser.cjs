@@ -685,6 +685,66 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.ok(split.editIds.includes(event.editId));
   }
 
+  const compId='split-recovery';
+  const compPreviewHash=await page.evaluate(async id=>{
+   const project=await repo.get(id);
+   const segments=project.longWavAssets.slice(0,2).map(asset=>({hashes:asset.hashes,first:12,end:120}));
+   const result=await app.vocalCompEdit(id,{segments,crossfadeMs:3});
+   if(!result.ok)throw Error(result.error);
+   const render=await app.vocalCompRender(id);
+   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await render.blob.arrayBuffer())));
+  },compId);
+  const compBefore=await snapshot(page);
+  async function interruptComp(page,hold){
+   await page.evaluate(async ({id,hold})=>{
+    await app.refresh();
+    if(hold==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(value?.projectId===id&&value.longWavAssets?.at(-1)?.compProvenance){
+       const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+       request.addEventListener('success',()=>{window.compHeld=true;keepAlive()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.putLongWav;
+     repo.putLongWav=async(...args)=>{
+      await write(...args);
+      window.compHeld=true;
+      await new Promise(()=>{});
+     };
+    }
+    void app.vocalCompSave(id);
+   },{id:compId,hold});
+   await page.waitForFunction(()=>window.compHeld===true);
+   await stop();
+   return open();
+  }
+  page=await interruptComp(page,'before');
+  assert.deepEqual(await snapshot(page),compBefore,'interrupted Comp must leave every store unchanged');
+  page=await interruptComp(page,'after');
+  const compCommitted=await snapshot(page);
+  const compRetry=await page.evaluate(async id=>{
+   await app.refresh();
+   const project=await repo.get(id);
+   const retry=await app.vocalCompSave(id);
+   if(!retry.ok)throw Error(retry.error);
+   const wav=await app.pcmLoadLongWav(id,retry.assetId);
+   return {
+    alreadySaved:retry.alreadySaved,sameAsset:retry.assetId===project.longWavAssets.at(-1).id,
+    priorEditId:project.songVersions.edits.at(-1).id,retryEditId:retry.project.songVersions.edits.at(-1).id,
+    hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await wav.arrayBuffer())))
+   };
+  },compId);
+  assert.equal(compRetry.alreadySaved,true);
+  assert.equal(compRetry.sameAsset,true);
+  assert.ok(compRetry.priorEditId);
+  assert.equal(compRetry.retryEditId,compRetry.priorEditId);
+  assert.deepEqual(compRetry.hash,compPreviewHash);
+  assert.deepEqual(await snapshot(page),compCommitted,'retrying Comp must preserve every stored record');
+
   // Exercise the public recording rescue and deletion actions against the
   // same persistent databases, using real successful IndexedDB requests.
   const rescue = await page.evaluate(async () => {
