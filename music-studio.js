@@ -1037,7 +1037,23 @@
     if(!Number.isSafeInteger(input.fromNote)||!Number.isSafeInteger(input.toNote)||input.fromNote<1||input.toNote<input.fromNote||input.toNote>notes.length)throw Error('invalid-lyrics-note-range');
     const selected=notes.slice(input.fromNote-1,input.toNote);
     if(selected.length>4096)throw Error('lyrics-range-too-large');
-    let previousEnd=0;for(let index=0;index<notes.length;index++){const note=notes[index];if(index>=input.fromNote-1&&index<input.toNote&&(previousEnd>note.startTick||(notes[index+1]&&notes[index+1].startTick<note.startTick+note.durationTicks)))throw Error('lyrics-monophonic-range-required');previousEnd=Math.max(previousEnd,note.startTick+note.durationTicks)}
+    let previousEnd=0,previousIndex=-1;
+    for(let index=0;index<input.toNote;index++){
+      const note=notes[index],end=note.startTick+note.durationTicks;
+      if(index>=input.fromNote-1){
+        const overlap=previousEnd>note.startTick?previousIndex:
+          notes[index+1]?.startTick<end?index+1:-1;
+        if(overlap>=0){
+          const error=Error('lyrics-monophonic-range-required');
+          error.overlappingNotes=[index,overlap].sort((a,b)=>a-b).map(i=>({
+            number:i+1,pitch:notes[i].pitch,startTick:notes[i].startTick,
+            endTick:notes[i].startTick+notes[i].durationTicks
+          }));
+          throw error;
+        }
+      }
+      if(end>previousEnd){previousEnd=end;previousIndex=index;}
+    }
     if(typeof input.text!=='string'||!input.text.trim()||input.text.length>10000||typeof input.reading!=='string'||input.reading.length>10000)throw Error('lyrics-text-required');
     const tokens=input.reading.trim().split(/\s+/u).filter(Boolean);if(tokens.length!==selected.length||tokens.some(t=>t.length>64))throw Error(`lyrics-token-note-count-mismatch（読み ${tokens.length}枠、音符 ${selected.length}個）`);
     if(tokens[0]==='~')throw Error('lyrics-extension-needs-syllable');
@@ -1697,7 +1713,11 @@
   }
   function lyricsErrorMessage(error){
     if(error.message==='local-generation-assets-not-configured')return 'ローカル文章モデルが未設定です。日本語プランナーモデルを導入し、モデル付きの起動構成で開き直してください。';
-    if(error.message==='lyrics-monophonic-range-required')return '選択範囲の旋律に、同時に鳴る音符があります。MIDI画面で音符の長さや位置を整え、単旋律にしてから再試行してください。';
+    if(error.message==='lyrics-monophonic-range-required'){
+      const pair=error.overlappingNotes?.map(note=>
+        `音符 ${note.number}（MIDI音高 ${note.pitch}、${note.startTick}〜${note.endTick} tick）`).join(' と ');
+      return `${pair?pair+' が重なっています。':'選択範囲の旋律に、同時に鳴る音符があります。'}MIDI画面で音符の長さや位置を整え、再試行してください。`;
+    }
     return error.message;
   }
   function readLyricsInput(){const f=root.document?.querySelector('#musicLyricsForm');if(!f)throw Error('lyrics-form-required');return{trackId:f.elements.trackId.value,fromNote:Number(f.elements.fromNote.value),toNote:Number(f.elements.toNote.value),text:f.elements.text.value,reading:f.elements.reading.value}}

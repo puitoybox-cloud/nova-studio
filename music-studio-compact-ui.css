@@ -440,6 +440,10 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   padding-block: 4px;
   box-sizing: border-box;
 }
+.music-studio-shell.music-vocal-focused > :is(.music-workspace,.music-production-guide) > summary {
+  min-height: 44px;
+  align-content: center;
+}
 .music-studio-shell > :is(.music-workspace,.music-production-guide)[open] > summary {
   position: sticky;
   inset-block-start: 0;

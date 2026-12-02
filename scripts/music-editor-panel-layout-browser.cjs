@@ -162,7 +162,9 @@ async function check(viewport, touch = false) {
     page = session.page;
     await page.goto(route);
     await page.locator('.music-piano-viewport').waitFor();
-    assert.deepEqual(await page.locator('[data-editor-panel]').evaluateAll(panels => panels.map(panel => panel.open)), [false, false]);
+    assert.deepEqual(await page.locator('[data-editor-panel]').evaluateAll(panels =>
+      Object.fromEntries(panels.map(panel => [panel.dataset.editorPanel, panel.open]))),
+    { assistant: false, tools: false, workspace: false, 'screen-guide': false });
     const pitches = await page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note => note.pitch));
     assert.equal(pitches.length, touch ? 2 : 3);
     if (!touch) assert.ok(pitches.includes(58));

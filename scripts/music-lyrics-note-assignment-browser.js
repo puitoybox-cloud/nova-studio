@@ -9,6 +9,26 @@ assert.match(await page.locator('[data-lyrics-fit]').textContent(),/歌詞 1文�
 await page.getByRole('button',{name:'末尾の読みを残りの音符へ伸ばす',exact:true}).click();
 assert.equal(await page.locator('[name=reading]').inputValue(),'き み ~');
 assert.match(await page.locator('[data-lyrics-fit]').textContent(),/読み 2枠 ＋ 伸ばす 1枠/);await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();assert.equal(await page.evaluate(async()=>(await __lyricsRepo.get('lyrics-browser')).syllableAssignments.length),0);await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).click();await page.waitForFunction(()=>MusicStudio.lyricsEditor.message.includes('保存しました'));assert.equal(await page.evaluate(async()=>(await __lyricsRepo.get('lyrics-browser')).syllableAssignments[0].assignments.length),3);await page.reload();await page.waitForSelector('#musicLyricsForm');assert.match(await page.locator('main').innerText(),/君/);
+await page.evaluate(async()=>{
+ const repo=MusicStudio.indexedDbRepository();
+ const project=await repo.get('lyrics-browser');
+ const overlap=MusicStudio.makeProject({projectId:'lyrics-overlap',projectName:'Overlap',midiData:project.midiData});
+ overlap.midiData.tracks[0].notes[0].durationTicks=600;
+ await repo.put(overlap);
+ MusicStudio.state.projects.push(overlap);
+ MusicStudio.openLyricsAssignment(overlap.projectId);
+});
+await page.waitForFunction(()=>MusicStudio.lyricsEditor.projectId==='lyrics-overlap');
+await page.selectOption('[name=trackId]','lead');
+await page.fill('[name=fromNote]','2');
+await page.fill('[name=toNote]','2');
+await page.fill('[name=text]','君');
+await page.fill('[name=reading]','き');
+await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();
+await page.getByText(/音符 1（MIDI音高 60、0〜600 tick） と 音符 2（MIDI音高 64、480〜960 tick） が重なっています/).waitFor();
+assert.equal(await page.evaluate(async()=>(await MusicStudio.indexedDbRepository().get('lyrics-overlap')).syllableAssignments.length),0);
+await page.evaluate(()=>{MusicStudio.cancelLyricsAssignment();MusicStudio.openLyricsAssignment('lyrics-browser')});
+await page.waitForFunction(()=>MusicStudio.lyricsEditor.projectId==='lyrics-browser');
 const original=await page.evaluate(async()=>{
  const saved=await MusicStudio.indexedDbRepository().get('lyrics-browser');
  return {id:saved.syllableAssignments[0].id,midi:saved.midiData};
