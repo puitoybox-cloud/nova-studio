@@ -1290,6 +1290,12 @@ test('Bass Piano Roll identifies track range pitch and program without leaking t
   const session=app.state.midiEditor,core=window.MusicStudioEditor;session.playheadTick=137;app.editorAddNote();const note=core.selectedNotes(session)[0];assert.deepEqual([note.pitch,note.startTick,note.durationTicks,note.velocity],[36,137,120,100]);assert.equal(core.currentTrack(session).channel,2);assert.equal(core.currentTrack(session).program,32);
   html=app.renderRoute(`music-studio/midi-editor/${project.projectId}`);assert.match(html,/C2 · Note 36　V100/);assert.match(html,/C2 \/ Velocity 100 \/ Note 36 \/ 137 tick/);
   for(const part of ['melody','drums']){app.editorSelectPart(part);html=app.renderRoute(`music-studio/midi-editor/${project.projectId}`);assert.doesNotMatch(html,/music-bass-track-status|music-bass-range-guide|music-bass-workflow|Bass guide E1–G3/)}
+  app.editorSelectPart('bass');
+  session.midiData.tracks.push({id:'generated-piano',name:'ピアノ',roleAssignment:'piano',trackType:'midi-melodic',program:0,channel:3,notes:[]});
+  assert.equal(core.selectTrackById(session,'generated-piano'),true);
+  html=app.renderRoute(`music-studio/midi-editor/${project.projectId}`);
+  assert.match(html,/ピアノタイムライン/);
+  assert.doesNotMatch(html,/music-bass-track-status|music-bass-range-guide|music-bass-workflow/);
   app.editorSelectPart('melody');html=app.renderRoute(`music-studio/midi-editor/${project.projectId}`);assert.match(html,/Melody Correction（メロディ補正）/);
 });
 test('an edit during immediate save is serialized and the final state is persisted',async()=>{

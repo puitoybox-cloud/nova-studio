@@ -383,3 +383,23 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   color: #ecf4ff;
   border-color: #526985;
 }
+
+/* Focused Lyrics and Vocal inputs use the same dark surface as their panels. */
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(form,fieldset,details) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]) {
+  color-scheme: dark;
+  color: #ecf4ff;
+  background: #081421;
+  border: 1px solid #526985;
+  border-radius: 8px;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(input,textarea)::placeholder {
+  color: #aebdd0;
+  opacity: 1;
+}
