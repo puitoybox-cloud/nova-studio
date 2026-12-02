@@ -1,0 +1,330 @@
+{
+  "date": "2026-11-30 JST",
+  "passed": 12,
+  "failed": 0,
+  "acceptedCases": [
+    "WAV tempo candidates include known musical pulse without changing project tempo",
+    "A consistent triple or quadruple accent yields a meter candidate without altering MIDI",
+    "A supported faster pulse stays above its half-time alias",
+    "Approximate meter transitions and sustained section contrast are visible without changing the stored project"
+  ],
+  "sourceHashes": {
+    "scripts/music-wav-tempo-browser.cjs": "4052440e114d3dc82f3ae3102eb1bba5bff856434e4ee087ac598dac72f2b6cf"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "05881f73a3ecacc1ed7d8161ca5161f2d3dd81d8af3659818c1cb594568f4619",
+    "music-studio.js": "a9752328776c1011b1b33e63d538de193f26f854691841f28fa233397aa066ed",
+    "music-studio-ai-composition.js": "395e34735de7881e5e93d3fe94cd947e4a2e3cf23f7639a1c03eff50c4fc5b9b",
+    "music-studio-ai-assistant-panel.js": "d76573bc0b35b741ccc0a7b51b964d80e20f38ee0951fda65275b4af95ac4096"
+  },
+  "observed": [
+    {
+      "name": "pulse-72.wav",
+      "bpm": 72,
+      "sha256": "21a66217ff7845553ed0041c435eb1ef5a6ba47af9772f5bddbd15cfb112c122",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 72,
+            "score": 0.7302642861518645
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.6798420679668593,
+            "bpm": 72
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-96.wav",
+      "bpm": 96,
+      "sha256": "1dffa8033072d1bc5c26733094e196d58133576acd58ab2ecace197d369144d8",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 96.2,
+            "score": 0.6388090464660976
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.860044310427667,
+            "bpm": 96.2
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-132.wav",
+      "bpm": 132,
+      "sha256": "40c12cc965ff1ea91e2dd8871b93d0728708ba7b593a4d7853c74866851278ac",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 132.5,
+            "score": 0.7022626786562369
+          },
+          {
+            "bpm": 65.9,
+            "score": 0.7605070093486603
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.2739226222092943,
+            "bpm": 132.5
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-158.wav",
+      "bpm": 158,
+      "sha256": "8235bcedec37f3445cc86912698d7526c68753b1bbced4f0b25bbf1cab7a75ab",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 157.7,
+            "score": 0.8618436815627661
+          },
+          {
+            "bpm": 78.9,
+            "score": 0.7526747482948053
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.9132063542913371,
+            "bpm": 157.7
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "waltz-96.wav",
+      "bpm": 96,
+      "meter": "3/4",
+      "sha256": "b0d2d221512a5851fd94e030ee7d1da8dbae00f37716c0efbfa20732bf57baef",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 96.3,
+            "score": 0.6046131499962466
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "3/4",
+            "score": 1.051300583534387,
+            "bpm": 96.3
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "quadruple-120.wav",
+      "bpm": 120,
+      "meter": "4/4",
+      "sha256": "37ba9e47c832b2ad59bdd5fbe888218cd8c919f6c3ca7ca4a0a1aad7e0db8982",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.8310264881315386
+          },
+          {
+            "bpm": 60,
+            "score": 0.9375748154894156
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 1.1222535331747838,
+            "bpm": 120
+          },
+          {
+            "meter": "3/4",
+            "score": 0.1549990178734555,
+            "bpm": 60
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "half-time-144.wav",
+      "bpm": 144,
+      "expectedTop": true,
+      "sha256": "3f8011b9f99c840e54370f826ded176fa610d1e37b26ae709168d53ac146b3ea",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 143.4,
+            "score": 0.9072641340142559
+          },
+          {
+            "bpm": 72.1,
+            "score": 0.9660342908044941
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 20,
+        "sections": [],
+        "meters": [],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "meter-switch.wav",
+      "bpm": 120,
+      "expectedMeterChangeSeconds": 16,
+      "sha256": "4fd7c82d019b4e509186261feeda6f1761356e7d6c78a38607e70d169aae59e6",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.8270087790061169
+          },
+          {
+            "bpm": 60,
+            "score": 0.8951900985715027
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 34,
+        "sections": [],
+        "meters": [],
+        "meterChanges": [
+          {
+            "seconds": 16.3,
+            "from": "4/4",
+            "to": "3/4",
+            "bpm": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "section-switch.wav",
+      "bpm": 120,
+      "expectedSectionSeconds": 10,
+      "sha256": "30a11432b190aa694846be41bd63fd09b9a6a5fdb2ecc159d0bd9635b58305b2",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.6624356597364949
+          },
+          {
+            "bpm": 60,
+            "score": 0.773655971907882
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [
+          {
+            "seconds": 10
+          }
+        ],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 1.1098112291814153,
+            "bpm": 120
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "silent.wav",
+      "reason": "no-pulse",
+      "sha256": "f24029e05d10c95e43a210695d1539d21b2c07e7df6269ba099ac7f400559874",
+      "result": {
+        "candidates": [],
+        "reason": "no-pulse",
+        "seconds": 10,
+        "sections": []
+      }
+    },
+    {
+      "name": "short.wav",
+      "reason": "short",
+      "sha256": "426b13e2b6e4a696df8106797a802224c37b0ff715d06ae63a3c782434426f65",
+      "result": {
+        "candidates": [],
+        "reason": "short",
+        "seconds": 4
+      }
+    },
+    {
+      "name": "Hikari-no-Mukou-e-Revision-4.wav",
+      "bpm": 128,
+      "meter": "4/4",
+      "reference": true,
+      "sha256": "7beaccd8ff84be18c8d488ae7e3b6f742c449290ec0f8a5e29f5d685931dc388",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 127.8,
+            "score": 0.6830975812458553
+          },
+          {
+            "bpm": 63.9,
+            "score": 0.6464916121487272
+          },
+          {
+            "bpm": 85.5,
+            "score": 0.46233678966232933
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 75.8,
+        "sections": [
+          {
+            "seconds": 8
+          }
+        ],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.21131995949686325,
+            "bpm": 63.9
+          }
+        ],
+        "meterChanges": []
+      }
+    }
+  ]
+}
