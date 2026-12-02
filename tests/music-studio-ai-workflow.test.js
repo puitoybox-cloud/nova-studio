@@ -101,3 +101,16 @@ test('new song proposals avoid excluded settings from the model and form default
   assert.equal(corrected.bpm,96);
   assert.equal(corrected.key,'Dm');
 });
+
+test('a Japanese chorus-only brief creates one eight-bar section at the requested tempo and key',()=>{
+  const {ai}=setup();
+  const input={bpm:120,bars:16,numerator:4,denominator:4};
+  const plan=ai.suggestNewSong(input,'170 BPM、Cメジャー。明るいアニメOPのサビだけを8小節','');
+  assert.equal(plan.bars,8);
+  assert.equal(plan.bpm,170);
+  assert.equal(plan.key,'C');
+  assert.deepEqual(plain(plan.sections),[{id:'chorus',label:'サビ',startMeasure:1,endMeasure:8,adopted:false}]);
+  const {midiData}=ai.confirmNewSongPlan(plan);
+  assert.equal(midiData.totalTick,15360);
+  assert.deepEqual(plain(midiData.tracks.filter(t=>['piano','bass'].includes(t.id)).map(t=>[t.id,t.program])),[['piano',0],['bass',32]]);
+});

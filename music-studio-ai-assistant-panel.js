@@ -1104,6 +1104,17 @@
       `SkyTNT ${generated.revision} / 候補 ${generated.variant} / ${generated.bars}小節 / ${generated.phrases.map(p=>`${p.first}–${p.last}: ${p.chords} (seed ${p.seed})`).join(' / ')}`].filter(Boolean).join('\n');
     return made;
   }
+  function generatedLeadNotes(notes){
+    const sorted=[...notes].sort((a,b)=>a.startTick-b.startTick||b.velocity-a.velocity||b.pitch-a.pitch);
+    const lead=[];
+    for(const note of sorted){
+      const previous=lead.at(-1);
+      if(previous?.startTick===note.startTick)continue;
+      if(previous)previous.durationTicks=Math.min(previous.durationTicks,note.startTick-previous.startTick);
+      lead.push({...note});
+    }
+    return lead;
+  }
   async function generateSong(id){
     const p=project(id),record=stateFor(p),session=app().state.midiEditor,plan=record.state.newSongPreview;
     if(!plan||record.songGenerating||record.creatingSong||session?.projectId!==id)return;
@@ -1127,11 +1138,12 @@
       if(plan.bars>192||midi.totalTick*60/(midi.ppq*plan.bpm)>480)throw Error('全曲生成は192小節・8分までです。');
       const sections=plan.sections.length?plan.sections:[{id:'song',label:'全曲',startMeasure:1,endMeasure:plan.bars}];
       const harmony=sections.flatMap(section=>{
-        const degrees=section.id==='pre'||section.id==='bridge'?[4,6,2,5]:key.mode==='minor'?[1,6,3,7]:[1,5,6,4];
+        const degrees=section.id==='chorus'&&section.endMeasure-section.startMeasure===7&&key.mode!=='minor'?[1,5,6,4,1,4,2,5]:section.id==='pre'||section.id==='bridge'?[4,6,2,5]:key.mode==='minor'?[1,6,3,7]:[1,5,6,4];
         const progression=model.chordsForKey(key.label,degrees);
         return Array.from({length:section.endMeasure-section.startMeasure+1},(_,n)=>progression[n%progression.length]);
       });
-      const variants=['A','B','C'];
+      const chorusOnly=sections.length===1&&sections[0].id==='chorus';
+      const variants=chorusOnly?['A','B','C','D','E']:['A','B','C'];
       const takes=variants.map(variant=>({variant,notes:{melody:[]},bars:plan.bars,chords:harmony.slice(0,4).join(' '),sections,phrases:[]}));
       const motifs=new Map();
       const requestId=()=>root.crypto.randomUUID();
@@ -1142,35 +1154,40 @@
           if(record.songCancelled)return;
           if(!current())throw Error('作曲入力が変更されました。再Previewしてください。');
           const last=Math.min(first+7,section.endMeasure),startTick=(first-1)*ticksPerBar,endTick=last*ticksPerBar;
-          const maxTicks=endTick-startTick,id=requestId();
-          record.songRequestId=id;
+          const maxTicks=endTick-startTick;
           const sourceNotes=(motifs.get(section.id==='final'?'chorus':section.id==='verse2'?'verse':'previous')||[])
             .filter(note=>note.startTick+note.durationTicks<=maxTicks);
           const chords=harmony.slice(first-1,last).join(' ');
           record.message=`SkyTNT生成中：${section.label} ${first}〜${last}小節 / ${plan.bars}小節`;
           refresh(p.projectId);
-          const result=await app().localGenerationRequest('compose',{requestId:id,seed:72+first*19,events:64,max_ticks:maxTicks,
-            bpm:plan.bpm,key:key.label,...plan.signature,pitch_min:57,pitch_max:77,description,chords,...(['ballad','pop'].includes(plan.genre)?{genre:plan.genre}:{}),
-            ...(sourceNotes.length?{sourceNotes}:{})});
-          record.songRequestId=null;
-          if(record.songCancelled)return;
-          if(!current())throw Error('作曲入力が変更されました。再Previewしてください。');
-          if(result.model!=='skytnt/midi-model-tv2o-medium'||result.synthetic!==false||
-            result.candidates?.map(candidate=>candidate.variant).join('')!=='ABC')throw Error('invalid-model-result');
-          if(sourceNotes.length&&result.sourceConditioning?.method!=='source-prefix-then-rebase-continuation')throw Error('source-conditioned-result-required');
-          const range={startMeasure:first,endMeasure:last,startTick,endTick};
-          for(const [index,candidate] of result.candidates.entries()){
-            const take=takes[index],bytes=Uint8Array.from(root.atob(candidate.midiBase64),char=>char.charCodeAt(0));
-            const phrase=model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes;
-            const offset=phrase[0].startTick;
-            if(index===0){
-              const motif=phrase.slice(0,6).map(note=>({...note,startTick:note.startTick-offset}));
-              motifs.set('previous',motif);
-              if(first===section.startMeasure)motifs.set(section.id,motif);
+          for(let batch=0;batch<(chorusOnly?2:1);batch++){
+            const id=requestId();
+            record.songRequestId=id;
+            const result=await app().localGenerationRequest('compose',{requestId:id,seed:72+first*19+batch*1009,events:64,max_ticks:maxTicks,
+              bpm:plan.bpm,key:key.label,...plan.signature,pitch_min:57,pitch_max:77,description,chords,...(['ballad','pop'].includes(plan.genre)?{genre:plan.genre}:{}),
+              ...(sourceNotes.length?{sourceNotes}:{})});
+            record.songRequestId=null;
+            if(record.songCancelled)return;
+            if(!current())throw Error('作曲入力が変更されました。再Previewしてください。');
+            if(result.model!=='skytnt/midi-model-tv2o-medium'||result.synthetic!==false||
+              result.candidates?.map(candidate=>candidate.variant).join('')!=='ABC')throw Error('invalid-model-result');
+            if(sourceNotes.length&&result.sourceConditioning?.method!=='source-prefix-then-rebase-continuation')throw Error('source-conditioned-result-required');
+            const range={startMeasure:first,endMeasure:last,startTick,endTick};
+            for(const [index,candidate] of result.candidates.entries()){
+              const take=takes[batch*3+index];
+              if(!take)break;
+              const bytes=Uint8Array.from(root.atob(candidate.midiBase64),char=>char.charCodeAt(0));
+              const phrase=generatedLeadNotes(model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes);
+              const offset=phrase[0].startTick;
+              if(batch===0&&index===0){
+                const motif=phrase.slice(0,6).map(note=>({...note,startTick:note.startTick-offset}));
+                motifs.set('previous',motif);
+                if(first===section.startMeasure)motifs.set(section.id,motif);
+              }
+              take.notes.melody.push(...phrase.map(note=>({...note,startTick:note.startTick+startTick})));
+              take.revision=result.revision;
+              take.phrases.push({first,last,seed:candidate.seed,chords,conditioned:sourceNotes.length>0});
             }
-            take.notes.melody.push(...phrase.map(note=>({...note,startTick:note.startTick+startTick})));
-            take.revision=result.revision;
-            take.phrases.push({first,last,seed:candidate.seed,chords,conditioned:sourceNotes.length>0});
           }
         }
       }
@@ -1180,7 +1197,7 @@
           const {startMeasure,endMeasure,id}=section;
           const range={startMeasure,endMeasure,startTick:(startMeasure-1)*ticksPerBar,endTick:endMeasure*ticksPerBar};
           const density=['intro','outro','verse'].includes(id)?'sparse':['chorus','final'].includes(id)?'rich':'normal';
-          const arrangement={variant:take.variant,ensemble:{chords:harmony.slice(startMeasure-1,endMeasure).join(' '),section:{range,density}}};
+          const arrangement={variant:take.variant==='D'?'B':take.variant==='E'?'C':take.variant,ensemble:{chords:harmony.slice(startMeasure-1,endMeasure).join(' '),section:{range,density}}};
           for(const {roleAssignment:role} of midi.tracks){
             if(role==='drums'){
               const notes=Array.from({length:endMeasure-startMeasure+1},(_,n)=>model.drumPerformance(arrangement,score,core(),startMeasure+n)).flat();
@@ -1190,7 +1207,8 @@
               for(let first=startMeasure;first<=endMeasure;first+=8){
                 const last=Math.min(endMeasure,first+7),span={startMeasure:first,endMeasure:last,startTick:(first-1)*ticksPerBar,endTick:last*ticksPerBar};
                 const part={...arrangement,ensemble:{...arrangement.ensemble,chords:harmony.slice(first-1,last).join(' ')}};
-                (take.notes[role]||=[]).push(...model.chordEnsembleNotes(part,{range:span},score,core(),role));
+                const notes=model.chordEnsembleNotes(part,{range:span},score,core(),role);
+                (take.notes[role]||=[]).push(...notes.map(note=>({...note,startTick:note.startTick+span.startTick})));
               }
             }
           }

@@ -80,8 +80,10 @@
     const key=explicitKey?keyOf(explicitKey):[proposedKey,dark?'Am':'C',dark?'Dm':'G',dark?'Em':'F']
       .find(value=>!excludedKeys.has(value));
     if(bpm===undefined||key===undefined)throw Error('指定された除外条件に合うテンポまたは調を提案できません。');
-    const bars=integer(input.bars,1,10000,16);
-    const form=bars>=32?[
+    const chorusOnly=/(?:サビ|chorus)\s*(?:だけ|のみ|only)/i.test(instruction)||/\bonly\s+(?:the\s+)?chorus\b/i.test(instruction);
+    const chorusBars=chorusOnly&&instruction.match(/(?:サビ|chorus)\s*(?:だけ|のみ|only)\s*(?:を|で)?\s*(\d{1,4})\s*小節|(\d{1,4})\s*小節(?:の)?\s*サビ(?:だけ|のみ)/i);
+    const bars=integer(chorusBars?.[1]||chorusBars?.[2]||input.bars,1,10000,16);
+    const form=chorusOnly?[['chorus','サビ',1]]:bars>=32?[
       ['intro','イントロ',.0625],['verse','Aメロ',.1875],['pre','Bメロ',.25],['chorus','サビ',.375],
       ['verse2','2番',.625],['bridge','間奏',.75],['final','ラスサビ',.9375],['outro','アウトロ',1]
     ]:bars<4?[['verse','Aメロ',1]]:bars<12?[['verse','Aメロ',.5],['chorus','サビ',1]]:[
@@ -96,7 +98,7 @@
     });
     const roles=/ピアノ(だけ|のみ)/.test(instruction)?['melody','piano']:slow?['melody','piano','bass','strings']:['melody','piano','bass','drums'];
     const names={melody:'メロディー',piano:'ピアノ',bass:'ベース',strings:'ストリングス',drums:'ドラム'};
-    return newSongPlan({...input,bpm,key,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
+    return newSongPlan({...input,bpm,key,bars,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
   }
   function tracksForNewSong(tracks){
     const programs=new Map([['piano',0],['bass',32],['strings',48]]);
