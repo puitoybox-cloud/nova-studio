@@ -4468,10 +4468,10 @@
         assets.push({id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes,midiRender:{sourceRevision:source.revision,trackIds:[trackId],stemTrackId:trackId},logicReturn:{batchId,trackId,startFrame:0,bitDepth:bits,encoding}});
         links.push({kind:'audio-return',batchId,sourceProjectId:id,sourceRevision:source.revision,trackId,trackName:track.name||trackId,part:track.part||null,role:track.role||track.part||null,fileName:file.name,assetId,size:blob.size,frames,sampleRate,channels,bitDepth:bits,encoding,startFrame:0,originalRetained:true});
       }
-      await archiveCapacity(total+pcmJsonBytes(source),guard);guard();pcmEditor.busy=false;ownsBusy=false;
       const projectId=generated?uuid():await logicReturnIdentity(source,'stems',assets,guard);
       const recover=()=>recoverLogicReturn(target,projectId,source,assets,guard);
       if(!generated){const existing=await recover();if(existing)return existing}
+      await archiveCapacity(total+pcmJsonBytes(source),guard);guard();pcmEditor.busy=false;ownsBusy=false;
       const result=await versionCommit(id,p=>{
         guard();const timestamp=now(),next={...clone(p),projectId,projectName:(p.projectName+(generated?'（AI分離Stem）':'（Logic Stem戻り）')).slice(0,200),revision:1,createdAt:timestamp,updatedAt:timestamp};
         if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,projectId,1);versionRebind(next,generated?'（AI分離Stem）':'（Logic Stem戻り）');

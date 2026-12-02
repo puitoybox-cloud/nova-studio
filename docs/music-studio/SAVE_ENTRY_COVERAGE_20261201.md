@@ -56,3 +56,10 @@ MS22-A04・MS30-A02の状態はopen。上記以外の通常保存、書き出し
 [実Chromium試験](../../scripts/music-delete-crash-browser.cjs)。MS22-A04とMS30-A02は引き続きopen。
 
 WAV素材の全体・範囲をそれぞれ追加検証した。IndexedDB書き込み中のSIGKILLで元曲、素材レコードと音声がすべてロールバックする。commit直後のSIGKILL後は、同じ元音声・素材名・説明・範囲を再指定した場合に、保存済みの素材と履歴IDを再利用する。元の全体WAVと保存素材のSHA-256、範囲素材と元の選択範囲のPCMサンプルを照合した。
+
+## PR #727の後続検証（2026-12-02 JST）
+
+- Logicの2本同時Stem返送は、IndexedDB書き込み中のSIGKILLで全ストアが元に戻ることを確認した。commit直後のSIGKILL後は、選択順を逆にし、追加書き込みに必要な空き容量がない条件でも、既存の返送を再利用する。返送元の曲・リビジョン、2つのトラックと音源ID、共通のバッチID、各入力WAVのSHA-256、再選択前後のIndexedDB全ストアを照合した。
+- Checkpoint採用・Undo・Redoはそれぞれ独立に書き込み中とcommit直後にSIGKILLした。再起動後にロールバック／保存済み曲の内容、履歴カーソル、receipt ID、紐づく操作IDを照合した。この検証は制作メモを対象とし、音源を含む採用や複数操作が並ぶ場合の再試行は残る。
+
+検証は [実Chromium試験](../../scripts/music-delete-crash-browser.cjs) に含む。MS22-A04とMS30-A02は引き続きopen。
