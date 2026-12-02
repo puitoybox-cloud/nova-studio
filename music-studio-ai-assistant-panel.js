@@ -1137,13 +1137,17 @@
       const model=composition(),key=model.parseKey(plan.key||'C'),ticksPerBar=midi.totalTick/plan.bars;
       if(plan.bars>192||midi.totalTick*60/(midi.ppq*plan.bpm)>480)throw Error('全曲生成は192小節・8分までです。');
       const sections=plan.sections.length?plan.sections:[{id:'song',label:'全曲',startMeasure:1,endMeasure:plan.bars}];
+      const preChorus=sections.length===2&&sections[0].id==='pre'&&sections[1].id==='chorus';
+      const chorusOnly=sections.length===1&&sections[0].id==='chorus';
+      const fiveCandidates=chorusOnly||preChorus;
       const harmony=sections.flatMap(section=>{
         const degrees=section.id==='chorus'&&section.endMeasure-section.startMeasure===7&&key.mode!=='minor'?[1,5,6,4,1,4,2,5]:section.id==='pre'||section.id==='bridge'?[4,6,2,5]:key.mode==='minor'?[1,6,3,7]:[1,5,6,4];
-        const progression=model.chordsForKey(key.label,degrees);
+        const majorChorus=preChorus&&section.id==='chorus'&&section.endMeasure-section.startMeasure===15&&key.mode!=='minor';
+        const progression=model.chordsForKey(key.label,majorChorus?
+          [1,5,6,4,1,4,2,5,1,5,6,3,4,2,5,1]:degrees);
         return Array.from({length:section.endMeasure-section.startMeasure+1},(_,n)=>progression[n%progression.length]);
       });
-      const chorusOnly=sections.length===1&&sections[0].id==='chorus';
-      const variants=chorusOnly?['A','B','C','D','E']:['A','B','C'];
+      const variants=fiveCandidates?['A','B','C','D','E']:['A','B','C'];
       const takes=variants.map(variant=>({variant,notes:{melody:[]},bars:plan.bars,chords:harmony.slice(0,4).join(' '),sections,phrases:[]}));
       const motifs=new Map();
       const requestId=()=>root.crypto.randomUUID();
@@ -1158,9 +1162,9 @@
           const sourceNotes=(motifs.get(section.id==='final'?'chorus':section.id==='verse2'?'verse':'previous')||[])
             .filter(note=>note.startTick+note.durationTicks<=maxTicks);
           const chords=harmony.slice(first-1,last).join(' ');
-          const batchCount=chorusOnly?2:1;
+          const batchCount=fiveCandidates?2:1;
           for(let batch=0;batch<batchCount;batch++){
-            record.message=`SkyTNT生成中：${section.label} ${first}〜${last}小節 / ${plan.bars}小節${chorusOnly?` · 候補 ${batch===0?'A〜C':'D〜E'}`:''}`;
+            record.message=`SkyTNT生成中：${section.label} ${first}〜${last}小節 / ${plan.bars}小節${fiveCandidates?` · 候補 ${batch===0?'A〜C':'D〜E'}`:''}`;
             refresh(p.projectId);
             const id=requestId();
             record.songRequestId=id;
@@ -1185,7 +1189,9 @@
                 motifs.set('previous',motif);
                 if(first===section.startMeasure)motifs.set(section.id,motif);
               }
-              take.notes.melody.push(...phrase.map(note=>({...note,startTick:note.startTick+startTick})));
+              take.notes.melody.push(...phrase.map(note=>({...note,startTick:note.startTick+startTick,
+                velocity:preChorus?Math.min(127,Math.max(1,note.velocity+
+                  (section.id==='pre'?-9:first===section.startMeasure?5:10))):note.velocity})));
               take.revision=result.revision;
               take.phrases.push({first,last,seed:candidate.seed,chords,conditioned:sourceNotes.length>0});
             }
@@ -1202,7 +1208,8 @@
           for(const {roleAssignment:role} of midi.tracks){
             if(role==='drums'){
               const notes=Array.from({length:endMeasure-startMeasure+1},(_,n)=>model.drumPerformance(arrangement,score,core(),startMeasure+n)).flat();
-              (take.notes[role]||=[]).push(...notes);
+              (take.notes[role]||=[]).push(...notes.map(note=>preChorus&&id==='pre'?
+                {...note,velocity:Math.max(1,note.velocity-12)}:note));
             }else if(['piano','bass','strings'].includes(role)){
               // The existing voicer accepts 256 characters per progression.
               for(let first=startMeasure;first<=endMeasure;first+=8){

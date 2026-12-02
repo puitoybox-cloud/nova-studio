@@ -183,7 +183,7 @@ jobs:
             ${{ runner.temp }}/music-instrumental-song.json
             ${{ runner.temp }}/Hikari-no-Mukou-e-Master.wav
             ${{ runner.temp }}/music-complete-song-host.log
-  chorus-listening-candidates:
+  anime-op-listening-candidates:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -203,12 +203,12 @@ jobs:
       - run: python -m pip install -r tools/music-local-generation/requirements.txt
       - run: python tools/music-local-generation/prepare.py "$RUNNER_TEMP/nova-generation-assets"
       - run: npm install --prefix "$RUNNER_TEMP/nova-chorus-browser" playwright
-      - name: Generate, audition, save, reopen and export the selected chorus
+      - name: Generate, audition, save, reopen and export the selected anime OP excerpt
         env:
           NODE_PATH: ${{ runner.temp }}/nova-chorus-browser/node_modules
           CHROME_EXECUTABLE: /usr/bin/google-chrome
           NOVA_FULL_SONG_OUTPUT: ${{ runner.temp }}/chorus
-          SONG: '{"title":"Anime OP Chorus ${{ matrix.variant }}","bars":8,"genre":"pop","brief":"170 BPM、Cメジャー。明るくワクワクする疾走感のあるアニメOPのサビだけを8小節","lyrics":"","variant":"${{ matrix.variant }}"}'
+          SONG: '{"title":"Anime OP 24 Bars ${{ matrix.variant }}","bars":24,"preChorus":true,"genre":"pop","brief":"170 BPM、Cメジャー。明るくワクワクする疾走感のあるアニメOP。Bメロ8小節＋サビ16小節","lyrics":"","variant":"${{ matrix.variant }}"}'
         run: |
           mkdir -p "$NOVA_FULL_SONG_OUTPUT"
           python tools/music-local-generation/serve.py --port 8778 \
@@ -221,7 +221,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: music-studio-chorus-${{ matrix.variant }}
+          name: music-studio-anime-op-24-${{ matrix.variant }}
           path: ${{ runner.temp }}/chorus/
           if-no-files-found: error
   intel-mac-generation:

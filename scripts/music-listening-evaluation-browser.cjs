@@ -42,7 +42,8 @@ async function open(){
   const record=panel._states.get(source.projectId);
   if(record.songCandidates?.length!==(spec.variant?5:3))throw Error(record.message);
   const {sections,phrases}=record.songCandidates[0];
-  if((spec.variant ? sections.length!==1||sections[0].id!=='chorus'||sections[0].startMeasure!==1
+  if((spec.preChorus ? JSON.stringify(sections.map(s=>[s.id,s.startMeasure,s.endMeasure]))!==JSON.stringify([['pre',1,8],['chorus',9,24]])
+    :spec.variant ? sections.length!==1||sections[0].id!=='chorus'||sections[0].startMeasure!==1
     : !['intro','verse','pre','chorus','outro'].every(id=>sections.some(s=>s.id===id))) || phrases.at(-1).last!==spec.bars)
     throw Error('wrong structure: '+JSON.stringify(sections));
   for(const t of record.songCandidates){

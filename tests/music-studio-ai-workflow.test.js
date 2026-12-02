@@ -114,3 +114,13 @@ test('a Japanese chorus-only brief creates one eight-bar section at the requeste
   assert.equal(midiData.totalTick,15360);
   assert.deepEqual(plain(midiData.tracks.filter(t=>['piano','bass'].includes(t.id)).map(t=>[t.id,t.program])),[['piano',0],['bass',32]]);
 });
+
+test('a Japanese brief uses the requested B section and chorus lengths',()=>{
+  const {ai}=setup();
+  const plan=ai.suggestNewSong({bpm:120,bars:16,numerator:4,denominator:4},
+    '170 BPM、Cメジャー。疾走感のあるアニメOP。Bメロ8小節＋サビ16小節','');
+  assert.equal(plan.bars,24);
+  assert.deepEqual(plain(plan.sections.map(s=>[s.id,s.startMeasure,s.endMeasure])),
+    [['pre',1,8],['chorus',9,24]]);
+  assert.equal(ai.confirmNewSongPlan(plan).midiData.totalTick,46080);
+});
