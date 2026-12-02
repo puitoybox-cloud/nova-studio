@@ -440,7 +440,8 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   padding-block: 4px;
   box-sizing: border-box;
 }
-.music-studio-shell.music-vocal-focused > :is(.music-workspace,.music-production-guide) > summary {
+.music-studio-shell:is(.music-vocal-focused,.music-lyrics-focused,.music-mix-focused,.music-master-focused,.music-long-master-focused,.music-export-focused)
+  > :is(.music-workspace,.music-production-guide) > summary {
   min-height: 44px;
   align-content: center;
 }

@@ -212,6 +212,7 @@
       "3d0b65f59d0149c7262b229f097bec112232e8a4"
     ],
     "scripts/music-lyrics-note-assignment-browser.js": [
+      "2d0b4b4c33896b845b812ffec95cafa2a868ff8f",
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f"
     ],
     "tests/music-studio-lyrics-note-assignment.test.js": [
