@@ -1,0 +1,272 @@
+{
+  "date": "2026-11-30 JST",
+  "purpose": "Local settings and explicit correction gate only",
+  "cases": 12,
+  "matchingSettings": 12,
+  "rows": [
+    {
+      "brief": "凪のピアノ曲。変ロ長調、BPM 82。",
+      "lyrics": "水面に灯りがともる",
+      "expected": {
+        "bpm": 82,
+        "key": "Bb"
+      },
+      "actual": {
+        "bpm": 82,
+        "key": "Bb",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 82,
+        "key": "A",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "街の灯を描く。ニ短調、テンポは96。",
+      "lyrics": "窓に残った星",
+      "expected": {
+        "bpm": 96,
+        "key": "Dm"
+      },
+      "actual": {
+        "bpm": 96,
+        "key": "Dm",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 96,
+        "key": "D",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "イ短調ではなくヘ長調。BPM 104。",
+      "lyrics": "明日の庭へ走ろう",
+      "expected": {
+        "bpm": 104,
+        "key": "F"
+      },
+      "actual": {
+        "bpm": 104,
+        "key": "F",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 104,
+        "key": "C",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "テンポは112ではなく、BPM 88。嬰ヘ短調。",
+      "lyrics": "白い息が夜へ溶ける",
+      "expected": {
+        "bpm": 88,
+        "key": "F#m"
+      },
+      "actual": {
+        "bpm": 88,
+        "key": "F#m",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 88,
+        "key": "B",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "変ホ長調。テンポは101。",
+      "lyrics": "坂道に鐘がひびく",
+      "expected": {
+        "bpm": 101,
+        "key": "Eb"
+      },
+      "actual": {
+        "bpm": 101,
+        "key": "Eb",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 101,
+        "key": "A",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "BPM 120は避け、BPM 74。ハ長調。",
+      "lyrics": "午後の机に便りを置く",
+      "expected": {
+        "bpm": 74,
+        "key": "C"
+      },
+      "actual": {
+        "bpm": 74,
+        "key": "C",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 74,
+        "key": "C",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "ト長調を避け、ホ短調で。テンポは90。",
+      "lyrics": "欠けた月を見上げる",
+      "expected": {
+        "bpm": 90,
+        "key": "Em"
+      },
+      "actual": {
+        "bpm": 90,
+        "key": "Em",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 90,
+        "key": "G",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "キーはD、長音階。テンポは125。",
+      "lyrics": "橋を渡る青い風",
+      "expected": {
+        "bpm": 125,
+        "key": "D"
+      },
+      "actual": {
+        "bpm": 125,
+        "key": "D",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 125,
+        "key": "D",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "短調の候補は選ばず、ロ長調。BPM 108。",
+      "lyrics": "静かな朝に口笛",
+      "expected": {
+        "bpm": 108,
+        "key": "B"
+      },
+      "actual": {
+        "bpm": 108,
+        "key": "B",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 108,
+        "key": "A",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "嬰ハ短調、ＢＰＭ ８３。",
+      "lyrics": "帰り道がまだ見えない",
+      "expected": {
+        "bpm": 83,
+        "key": "C#m"
+      },
+      "actual": {
+        "bpm": 83,
+        "key": "C#m",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 83,
+        "key": "B",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "速い案を取り消し、テンポは78。変イ長調。",
+      "lyrics": "消えそうな虹のそば",
+      "expected": {
+        "bpm": 78,
+        "key": "Ab"
+      },
+      "actual": {
+        "bpm": 78,
+        "key": "Ab",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 78,
+        "key": "A#",
+        "mood": "明るい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    },
+    {
+      "brief": "キーはGマイナーではなくイ長調。BPM 99。",
+      "lyrics": "届かなかった手紙を読む",
+      "expected": {
+        "bpm": 99,
+        "key": "A"
+      },
+      "actual": {
+        "bpm": 99,
+        "key": "A",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "rawModel": {
+        "bpm": 99,
+        "key": "C",
+        "mood": "優しい",
+        "genre": "pop"
+      },
+      "model": "gpt-3.5-turbo",
+      "match": true
+    }
+  ]
+}

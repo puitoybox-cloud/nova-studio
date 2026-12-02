@@ -1,0 +1,974 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),{spawn}=require('node:child_process'),{once}=require('node:events'),{createHash}=require('node:crypto'),{chromium}=require('playwright');
+const {waitForDevToolsPort}=require('./music-chromium-devtools-port.cjs');
+test('journal and backup deletions roll back on SIGKILL and commit completely on retry',{timeout:120000},async()=>{
+ let archivePrefix,archiveLength;
+ const source=fs.readFileSync('music-studio.js'),server=http.createServer((req,res)=>{
+  if(req.url==='/interrupted-archive.nova'){
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename=interrupted-archive.nova','Content-Length':archiveLength});
+   res.write(archivePrefix);
+   return; // Hold the remaining bytes until Chromium is killed.
+  }
+  res.writeHead(200,{'Content-Type':req.url==='/app.js'?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});res.end(req.url==='/app.js'?source:'<!doctype html><body>Delete recovery</body>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const origin='http://127.0.0.1:'+server.address().port,dir=fs.mkdtempSync('/tmp/nova-delete-crash-');let child,connection;
+ async function stop(){if(!child)return;if(child.exitCode!==null||child.signalCode!==null){child=null;return}const exit=once(child,'exit');process.kill(-child.pid,'SIGKILL');const result=await exit;assert.equal(result[1],'SIGKILL');child=null;connection=null}
+ async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'});assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
+ try{
+  let page=await open();
+  await page.evaluate(async()=>{const meta={id:'journal',owner:'song',next:0,consumed:0,frames:0,rate:48000,updatedAt:1,closed:false};await repo.createVocalJournal(meta);await repo.appendVocalJournal('journal',0,new Int16Array([11,-22,33]).buffer,{test:'bytes'});const m=await repo.getVocalJournal('journal');await repo.sealVocalJournal('journal',m);await repo.putAutoBackup({backupId:'protected',createdAt:'2026-11-05T00:00:00Z',snapshot:{sentinel:'retained'}})});
+  const expected=await page.evaluate(async()=>({meta:await repo.getVocalJournal('journal'),bytes:Array.from(new Uint8Array((await repo.getVocalJournalChunk('journal:0')).bytes)),backups:await repo.listAutoBackups()}));
+  for(const kind of ['journal','backup']){
+   await page.evaluate(kind=>{const original=IDBObjectStore.prototype.delete;IDBObjectStore.prototype.delete=function(key){const request=original.call(this,key),store=this;if(!window.deleteHeld){window.deleteHeld=true;const loop=()=>{const q=store.get(key);q.onsuccess=loop};loop()}return request};window.pendingDelete=kind==='journal'?repo.getVocalJournal('journal').then(m=>repo.deleteVocalJournal('journal',m)):repo.deleteAutoBackup('protected');},kind);
+   await page.waitForFunction(()=>window.deleteHeld===true);await stop();page=await open();
+   const actual=await page.evaluate(async()=>({meta:await repo.getVocalJournal('journal'),bytes:Array.from(new Uint8Array((await repo.getVocalJournalChunk('journal:0')).bytes)),backups:await repo.listAutoBackups()}));assert.deepEqual(actual,expected,kind+' interrupted transaction must restore exact metadata, bytes and backup');
+  }
+  // An in-transaction guard must abort before any journal chunk is deleted.
+  assert.equal(await page.evaluate(async()=>{const m=await repo.getVocalJournal('journal');try{await repo.deleteVocalJournal('journal',m,()=>{throw Error('repository-switched')});return false}catch(e){return e.message==='repository-switched'&&!!await repo.getVocalJournalChunk('journal:0')}}),true);
+  await page.evaluate(async()=>{await repo.deleteVocalJournal('journal',await repo.getVocalJournal('journal'));await repo.deleteAutoBackup('protected')});await stop();page=await open();
+  assert.deepEqual(await page.evaluate(async()=>({meta:await repo.getVocalJournal('journal')||null,chunk:await repo.getVocalJournalChunk('journal:0')||null,backups:await repo.listAutoBackups()})),{meta:null,chunk:null,backups:[]});
+
+  // Use a real FileSystemWritableFileStream. Replace only the OS picker with
+  // an OPFS handle so the test can choose a destination without a desktop.
+  const jsonName='manual-backup.json';
+  await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name,{create:true});
+   window.showSaveFilePicker=async()=>({
+    name, getFile:()=>handle.getFile(),
+    async createWritable(options){
+     const stream=await handle.createWritable(options);
+     return {
+      async write(blob){
+       await stream.write(blob.slice(0,Math.floor(blob.size/2)));
+       window.jsonWriteHeld=true;
+       await new Promise(()=>{});
+      },
+      close:()=>stream.close(),abort:()=>stream.abort()
+     };
+    }
+   });
+   void app.exportBackup(false,true);
+  },jsonName);
+  await page.waitForFunction(()=>window.jsonWriteHeld);
+  await stop();page=await open();
+  const jsonWrite=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const interruptedSize=(await handle.getFile()).size;
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   return {interruptedSize,result};
+  },jsonName);
+  assert.equal(jsonWrite.interruptedSize,0,'unclosed JSON write must leave no partial backup');
+  assert.equal(jsonWrite.result.completion,'file-written-verified');
+  await stop();page=await open();
+  const jsonRetry=await page.evaluate(async name=>{
+   await app.refresh();
+   const directory=await navigator.storage.getDirectory();
+   const handle=await directory.getFileHandle(name);
+   const before=await (await handle.getFile()).text();
+   window.showSaveFilePicker=async()=>handle;
+   const result=await app.exportBackup(false,true);
+   const after=await (await handle.getFile()).text();
+   return {result,valid:app.validateBackup(JSON.parse(before)).valid,unchanged:before===after};
+  },jsonName);
+  assert.deepEqual(jsonRetry,{result:{ok:false,error:'backup-destination-exists'},valid:true,unchanged:true});
+
+  // Check retained history identities through physical transaction rollback and
+  // process loss after commit, before the application's save promise resolves.
+  const historySong='special-save-crash';
+  await page.evaluate(async id=>{
+   await repo.put(app.makeProject({projectId:id,projectName:'Special save crash song'}));
+  },historySong);
+  const historyActions=[
+   ['session-start','productionSessionSave',['start','Test session'],'sessions'],
+   ['daily-save','productionDaySave',['2026-12-02','Test daily save'],'days'],
+   ['checkpoint-save','versionSave',['Working checkpoint'],'checkpoints'],
+   ['finished-checkpoint','versionSave',['Finished checkpoint',{kind:'finished'}],'checkpoints'],
+   ['session-finish','productionSessionSave',['finish','End test session'],'sessions'],
+   ['checkpoint-adopt','versionApply',[],'operations',''],
+   ['checkpoint-undo','versionUndoRedo',[-1],'operations','Notes after checkpoint'],
+   ['checkpoint-redo','versionUndoRedo',[1],'operations','']
+  ];
+  const history=page=>page.evaluate(id=>repo.get(id),historySong);
+  for(const [action,method,args,ledger,expectedNotes] of historyActions){
+   if(action==='checkpoint-adopt'){
+    await page.evaluate(async id=>{
+     const project=await repo.get(id);
+     await repo.compareAndPut({...project,productionNotes:'Notes after checkpoint',revision:project.revision+1},JSON.stringify(project));
+    },historySong);
+   }
+   const before=await history(page);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    if(method==='versionApply'){
+     const checkpoint=(await repo.get(id)).songVersions.checkpoints.at(-1);
+     const preview=app.versionPreview(id,checkpoint.id,['notes']);
+     if(!preview.ok)throw Error(preview.error);
+    }
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.projectId===id){
+      const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{
+       window.specialSaveHeld=true;
+       keepAlive();
+      },{once:true});
+     }
+     return request;
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveHeld);
+   await stop();page=await open();
+   assert.deepEqual(await history(page),before,`${action}: interrupted transaction must roll back`);
+   await page.evaluate(async ({id,method,args})=>{
+    await app.refresh();
+    if(method==='versionApply'){
+     const checkpoint=(await repo.get(id)).songVersions.checkpoints.at(-1);
+     const preview=app.versionPreview(id,checkpoint.id,['notes']);
+     if(!preview.ok)throw Error(preview.error);
+    }
+    const write=repo.compareAndPut.bind(repo);
+    repo.compareAndPut=async(...params)=>{
+     await write(...params);
+     window.specialSaveCommitted=true;
+     await new Promise(()=>{});
+    };
+    void app[method](id,...args);
+   },{id:historySong,method,args});
+   await page.waitForFunction(()=>window.specialSaveCommitted);
+   await stop();page=await open();
+   const after=await history(page);
+   const receipt=after.specialSaveReceipts.at(-1);
+   assert.equal(receipt.action,action);
+   assert.equal(after.specialSaveReceipts.length,(before.specialSaveReceipts?.length||0)+1);
+   assert.equal(new Set(after.specialSaveReceipts.map(item=>item.id)).size,after.specialSaveReceipts.length);
+   assert.equal(after.songVersions[ledger].filter(item=>item.id===receipt.entryId).length,1);
+   if(expectedNotes!==undefined){
+    assert.equal(after.productionNotes,expectedNotes);
+    assert.equal(after.songVersions.cursor,action==='checkpoint-undo'?0:1);
+    assert.equal(receipt.entryId,after.songVersions.path[0]);
+   }
+   assert.equal(receipt.sourceProjectId,historySong);
+   assert.equal(receipt.sourceRevision,before.revision);
+   assert.equal(receipt.revision,after.revision);
+   if(action==='session-start'||action==='session-finish'){
+    const retry=await page.evaluate(async ({id,method,args})=>{
+     await app.refresh();
+     return app[method](id,...args);
+    },{id:historySong,method,args});
+    assert.equal(retry.ok,false,`${action}: retry after commit must not add another history entry`);
+    assert.deepEqual(await history(page),after);
+   }
+  }
+  await page.evaluate(id=>repo.delete(id),historySong);
+
+  // Exercise the production Archive route against physical IndexedDB. Hold the
+  // real add transaction only after a request succeeds, then kill the process.
+  const archiveBytes=await page.evaluate(async()=>{
+   await repo.putSettings(app.defaultSettings('2026-11-12T00:00:00.000Z'));
+   const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive',bpm:92,key:'Dm',
+    midiData:{ppq:480,tempo:92,timeSignature:{numerator:4,denominator:4},tracks:[
+     {id:'archive-melody',channel:1,notes:[{pitch:62,startTick:0,durationTicks:480,velocity:88}]},
+     {id:'archive-bass',channel:2,notes:[{pitch:38,startTick:0,durationTicks:480,velocity:88}]}
+    ]}});await repo.put(p);app.state.projects=[p];
+   for(const [method,args] of [['productionSessionSave',[p.projectId,'start','Archive session']],['productionDaySave',[p.projectId,'2026-11-05','Archive day']]]){const r=await app[method](...args);if(!r.ok)throw Error(r.error)}
+   const b=new ArrayBuffer(244),v=new DataView(b),tag=(at,text)=>Array.from(text).forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+   tag(0,'RIFF');v.setUint32(4,236,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,200,true);for(let i=0;i<100;i++)v.setInt16(44+i*2,i*31-1500,true);
+   app.pcmOpen(p.projectId);const file=new Blob([b],{type:'audio/wav'});file.name='archive-source.wav';const r=await app.pcmImportLongFile(file,p.projectId);if(!r.ok)throw Error(r.error);
+   const bytes=new Int16Array([11,-22,33]).buffer,hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+   await repo.createVocalJournal({id:'archive-journal',format:'nova-vocal-journal-v1',owner:p.projectId,rate:48000,startTick:0,latencyMs:0,next:0,frames:0,consumed:0,updatedAt:1,closed:false});
+   await repo.appendVocalJournal('archive-journal',0,bytes,[hash]);await repo.sealVocalJournal('archive-journal',await repo.getVocalJournal('archive-journal'));
+   return Array.from(new Uint8Array(await (await app.createLongWavArchive()).arrayBuffer()));
+  });
+  async function snapshot(page){return page.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(app.DB_NAME);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+   async function encode(x){if(x instanceof Blob)return{blob:Array.from(new Uint8Array(await x.arrayBuffer())),type:x.type};if(x instanceof ArrayBuffer)return{bytes:Array.from(new Uint8Array(x))};if(ArrayBuffer.isView(x))return{bytes:Array.from(new Uint8Array(x.buffer,x.byteOffset,x.byteLength))};if(Array.isArray(x))return Promise.all(x.map(encode));if(x&&typeof x==='object')return Object.fromEntries(await Promise.all(Object.entries(x).map(async([k,v])=>[k,await encode(v)])));return x}
+   try{return Object.fromEntries(await Promise.all(Array.from(db.objectStoreNames).map(async name=>{const rows=await new Promise((resolve,reject)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});return[name,await encode(rows)]})))}finally{db.close()}
+  })}
+  const archiveBaseline=await snapshot(page);
+  await page.evaluate(()=>{
+   const read=repo.getLongWav.bind(repo);
+   repo.getLongWav=async(...args)=>{
+    const record=await read(...args);
+    window.archiveExportRead=true;
+    await new Promise(()=>{});
+    return record;
+   };
+   void app.exportLongWavArchive();
+  });
+  await page.waitForFunction(()=>window.archiveExportRead===true);
+  await stop();page=await open();
+  await page.evaluate(()=>app.refresh());
+  assert.deepEqual(await snapshot(page),archiveBaseline,'interrupted export must leave IndexedDB untouched');
+  const switched=await page.evaluate(async()=>{
+   const read=repo.getLongWav.bind(repo);
+   const other=app.memoryRepository();
+   repo.getLongWav=async(...args)=>{
+    const record=await read(...args);
+    app.setRepository(other);
+    return record;
+   };
+   try{return await app.exportLongWavArchive()}
+   finally{repo.getLongWav=read;app.setRepository(repo)}
+  });
+  assert.equal(switched.ok,false,'stale Archive must not reach the download');
+  await page.evaluate(()=>app.refresh());
+  const downloadDir=fs.mkdtempSync(dir+'/downloads-');
+  const cdp=await connection.newBrowserCDPSession();
+  await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:downloadDir,eventsEnabled:true});
+  archiveLength=archiveBytes.length;
+  archivePrefix=Buffer.from(archiveBytes.slice(0,Math.floor(archiveLength/2)));
+  // Blob URLs complete too quickly to hold at a known byte boundary. Route
+  // this export's link through a gated response with the exact Archive prefix.
+  await page.evaluate(()=>{
+   URL.createObjectURL=()=>location.origin+'/interrupted-archive.nova';
+   void app.exportLongWavArchive();
+  });
+  let partial;
+  const deadline=Date.now()+10000;
+  while(!partial&&Date.now()<deadline){
+   for(const name of fs.readdirSync(downloadDir)){
+    const bytes=fs.readFileSync(downloadDir+'/'+name);
+    if(bytes.length===archivePrefix.length)partial=bytes;
+   }
+   if(!partial)await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.deepEqual(partial,archivePrefix,'Chromium must write the exact prefix before SIGKILL');
+  assert.ok(partial.length<archiveLength);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),archiveBaseline,'killing Chromium during partial Archive file write must leave IndexedDB untouched');
+  await page.evaluate(()=>app.refresh());
+  const downloadReady=page.waitForEvent('download',{timeout:10000});
+  const exported=await page.evaluate(()=>app.exportLongWavArchive());
+  assert.equal(exported.ok,true,exported.error);
+  const download=await downloadReady;
+  const file=dir+'/retried.nova';
+  await download.saveAs(file);
+  const downloaded=fs.readFileSync(file);
+  assert.deepEqual(downloaded,Buffer.from(archiveBytes),'retried real Archive must match the original manifest and binary bytes');
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),archiveBaseline,'successful export must leave IndexedDB untouched across restart');
+
+  await page.evaluate(bytes=>{
+   const original=IDBObjectStore.prototype.add;IDBObjectStore.prototype.add=function(value,...args){const request=original.call(this,value,...args),store=this;if(store.name==='projects')request.addEventListener('success',()=>{const loop=()=>{const q=store.get(value.projectId);q.onsuccess=loop};loop();window.archiveHeld=true});return request};
+   window.pendingArchive=app.restoreLongWavArchive(new Blob([new Uint8Array(bytes)]));
+  },Array.from(downloaded));
+  await page.waitForFunction(()=>window.archiveHeld===true);await stop();page=await open();
+  assert.deepEqual(await snapshot(page),archiveBaseline,'Archive SIGKILL must roll back every store including WAV, journal, settings and history');
+  await page.evaluate(async bytes=>{
+   await app.refresh();
+   const write=repo.restoreLongArchive;
+   repo.restoreLongArchive=async(...args)=>{
+    await write(...args);
+    window.archiveCommittedId=args[0][0].projectId;
+    await new Promise(()=>{});
+   };
+   void app.restoreLongWavArchive(new Blob([new Uint8Array(bytes)]));
+  },Array.from(downloaded));
+  await page.waitForFunction(()=>Boolean(window.archiveCommittedId));
+  const restoredId=await page.evaluate(()=>window.archiveCommittedId);
+  await stop();page=await open();
+  const afterRestore=await snapshot(page);
+  assert.equal(afterRestore.projects.length,2);assert.equal(afterRestore.longWavBinaries.length,2);assert.equal(afterRestore.vocalJournals.length,2);assert.equal(afterRestore.vocalJournalChunks.length,2);
+  const src=afterRestore.projects.find(p=>p.projectId==='archive-source'),copy=afterRestore.projects.find(p=>p.projectId===restoredId);
+  const restoreEvent=copy.productionHistory.at(-1);
+  assert.equal(restoreEvent.type,'archive-restore');
+  assert.equal(restoreEvent.projectId,restoredId);
+  assert.equal(restoreEvent.sourceProjectId,src.projectId);
+  assert.equal(restoreEvent.sourceRevision,src.revision);
+  assert.deepEqual(restoreEvent.archiveHashes,[createHash('sha256').update(downloaded).digest('hex')]);
+  assert.equal(afterRestore.projects.flatMap(p=>p.productionHistory||[]).filter(e=>e.id===restoreEvent.id).length,1);
+  assert.equal(src.midiData.tracks[0].notes[0].pitch,62);
+  assert.deepEqual(copy.midiData,src.midiData);
+  assert.deepEqual(copy.musicalSettings,src.musicalSettings);
+  assert.deepEqual(copy.songVersions,src.songVersions,'Archive must retain session, daily and automatic edit links');
+  assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
+  assert.deepEqual(afterRestore.longWavBinaries[0].blob||afterRestore.longWavBinaries[0].parts,afterRestore.longWavBinaries[1].blob||afterRestore.longWavBinaries[1].parts);
+  await stop();page=await open();assert.deepEqual(await snapshot(page),afterRestore,'retried Archive must persist completely across SIGKILL');
+
+  const stalePreview=await page.evaluate(async bytes=>{
+   await app.refresh();
+   const file=new File([new Uint8Array(bytes)],'same-archive.nova');
+   const list=repo.list;
+   let preview;
+   try{
+    // Emulate a preview whose project list predates another tab's commit.
+    repo.list=async()=>(await list()).filter(project=>project.projectId==='archive-source');
+    preview=await app.previewLongWavArchive(file);
+   }finally{repo.list=list}
+   if(!preview.ok)throw Error(preview.error);
+   const retry=await app.restorePreviewedArchive();
+   return {priorCount:preview.preview.priorRestores.length,retry,refreshed:app.archiveTransfer.preview.priorRestores};
+  },Array.from(downloaded));
+  assert.equal(stalePreview.priorCount,0);
+  assert.equal(stalePreview.retry.error,'archive-already-restored');
+  assert.deepEqual(stalePreview.refreshed,[{projectId:restoredId,projectName:copy.projectName}]);
+  assert.deepEqual(await snapshot(page),afterRestore,'a stale preview must not commit a second copy or write additional WAV bytes');
+
+  const repeated=await page.evaluate(async bytes=>{
+   await app.refresh();
+   const file=new File([new Uint8Array(bytes)],'same-archive.nova');
+   const preview=await app.previewLongWavArchive(file);
+   if(!preview.ok)throw Error(preview.error);
+   const retry=await app.restorePreviewedArchive();
+   return {priorRestores:preview.preview.priorRestores,retry};
+  },Array.from(downloaded));
+  assert.deepEqual(repeated.priorRestores,[{projectId:restoredId,projectName:copy.projectName}]);
+  assert.equal(repeated.retry.error,'archive-already-restored');
+  assert.deepEqual(await snapshot(page),afterRestore,'reselecting after a lost completion must not duplicate the restored song');
+  const another=await page.evaluate(()=>app.restorePreviewedArchive(true));
+  assert.equal(another.ok,true,another.error);
+  assert.notEqual(another.projects[0].projectId,restoredId);
+  const afterExplicitCopy=await snapshot(page);
+  const explicitCopy=afterExplicitCopy.projects.find(p=>p.projectId===another.projects[0].projectId);
+  assert.deepEqual(explicitCopy.productionHistory.at(-1).archiveHashes,restoreEvent.archiveHashes);
+  assert.notEqual(explicitCopy.productionHistory.at(-1).id,restoreEvent.id);
+
+  const beforeAutomaticWrite=await snapshot(page);
+  await page.evaluate(async()=>{
+   await app.refresh();
+   app.state.settings=app.normalizeSettings({backup:{automaticEnabled:true,intervalHours:1,maxCopies:1}});
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,...args){
+    const request=put.call(this,value,...args);
+    if(this.name===app.AUTO_BACKUP_STORE_NAME&&value.archive){
+     request.addEventListener('success',()=>{
+      const hold=()=>{this.get(value.backupId).onsuccess=hold};
+      hold();
+      window.automaticWriteHeld=true;
+     },{once:true});
+    }
+    return request;
+   };
+   void app.runAutoBackupCheck('2026-11-12T00:00:00Z');
+  });
+  await page.waitForFunction(()=>window.automaticWriteHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),beforeAutomaticWrite,'interrupted automatic Archive publication must roll back the backup record and bytes');
+
+  const retained=await page.evaluate(async()=>{
+   await app.refresh();
+   app.state.settings=app.normalizeSettings({backup:{automaticEnabled:true,intervalHours:1,maxCopies:1}});
+   const prior={backupId:'previous-generation',createdAt:'2026-11-01T00:00:00Z',signature:'old',snapshot:{protected:true}};
+   await repo.putAutoBackup(prior);
+   const remove=IDBObjectStore.prototype.delete;
+   IDBObjectStore.prototype.delete=function(key){
+    const request=remove.call(this,key);
+    if(key===prior.backupId)request.addEventListener('success',()=>{app.state.settings.backup.maxCopies=2});
+    return request;
+   };
+   const receipt=await app.runAutoBackupCheck('2026-11-12T00:00:00Z');
+   if(!receipt.created||receipt.cleanupWarning!=='backup-state-conflict')throw Error(JSON.stringify(receipt));
+   const stored=await repo.getAutoBackup(receipt.backup.backupId);
+   if(JSON.stringify(await repo.getAutoBackup(prior.backupId))!==JSON.stringify(prior))throw Error('retention change did not abort deletion');
+   const bytes=async blob=>Array.from(new Uint8Array(await blob.arrayBuffer()));
+   const expected=await bytes(receipt.backup.archive);
+   if(JSON.stringify(await bytes(stored.archive))!==JSON.stringify(expected))throw Error('published backup differs from receipt');
+   return {prior,created:stored.backupId,bytes:expected};
+  });
+  await stop();page=await open();
+  const persisted=await page.evaluate(async ({prior,created})=>{
+   const copy=await repo.getAutoBackup(created);
+   return {prior:await repo.getAutoBackup(prior.backupId),created:copy.backupId,bytes:Array.from(new Uint8Array(await copy.archive.arrayBuffer()))};
+  },retained);
+  assert.deepEqual(persisted,retained,'both backup generations must survive restart after the retention conflict');
+  async function configurePruning(page){
+   await page.evaluate(async()=>{
+    await app.refresh();
+    app.state.settings=app.normalizeSettings({backup:{automaticEnabled:true,intervalHours:1,maxCopies:1}});
+   });
+  }
+  await configurePruning(page);
+  await page.evaluate(async()=>{
+   await repo.putAutoBackup({backupId:'older-generation',createdAt:'2026-10-31T00:00:00Z',snapshot:{older:true}});
+   const remove=IDBObjectStore.prototype.delete;
+   IDBObjectStore.prototype.delete=function(key){
+    const request=remove.call(this,key);
+    if(key==='older-generation')request.addEventListener('success',()=>{
+     const hold=()=>{this.get(key).onsuccess=hold};
+     hold();
+     window.pruningHeld=true;
+    });
+    return request;
+   };
+   void app.runAutoBackupCheck('2026-11-12T00:01:00Z');
+  });
+  await page.waitForFunction(()=>window.pruningHeld===true);
+  await stop();page=await open();
+  const ids=()=>page.evaluate(async()=>(await repo.listAutoBackups()).map(copy=>copy.backupId).sort());
+  assert.deepEqual(await ids(),[retained.created,'older-generation'].sort(),'earlier deletion committed, active deletion rolled back');
+  await configurePruning(page);
+  const cleanup=await page.evaluate(()=>app.runAutoBackupCheck('2026-11-12T00:02:00Z'));
+  assert.equal(cleanup.reason,'not-due');
+  assert.equal(cleanup.created,false);
+  assert.equal(cleanup.cleanupWarning,undefined);
+  await stop();page=await open();
+  assert.deepEqual(await ids(),[retained.created]);
+  const remaining=await page.evaluate(async id=>Array.from(new Uint8Array(await (await repo.getAutoBackup(id)).archive.arrayBuffer())),retained.created);
+  assert.deepEqual(remaining,retained.bytes);
+
+  const generations=await page.evaluate(async bytes=>{
+   await app.refresh();
+   window.confirm=()=>true;
+   const source=app.state.projects.find(project=>project.projectId==='archive-source');
+   await app.loadSettings();
+   const jsonSong=app.makeProject({projectId:'json-generation-song',projectName:'JSON generation'});
+   app.state.projects=[jsonSong];
+   const snapshot=app.backupObject();
+   await app.refresh();
+   await repo.putAutoBackup({backupId:'json-generation',createdAt:'2026-11-10T00:00:00Z',snapshot});
+   await repo.putAutoBackup({backupId:'archive-generation',createdAt:'2026-11-11T00:00:00Z',snapshot,archive:new Blob([new Uint8Array(bytes)])});
+   await app.loadAutoBackups();
+   const read=repo.getAutoBackup;
+   const other=app.memoryRepository();
+   repo.getAutoBackup=async id=>{
+    const record=await read(id);
+    app.setRepository(other);
+    return record;
+   };
+   await app.restoreAutoBackup('json-generation');
+   if((await other.list()).length||app.archiveTransfer.preview)throw Error('backup crossed storage switch');
+   repo.getAutoBackup=read;
+   app.setRepository(repo);
+   await app.loadAutoBackups();
+   const beforeJson=await repo.list(), settingsBeforeJson=await repo.getSettings();
+   const add=IDBObjectStore.prototype.add;
+   let switchedDuringWrite=false;
+   IDBObjectStore.prototype.add=function(value,...args){
+    const request=add.call(this,value,...args);
+    if(value.projectId===jsonSong.projectId)request.addEventListener('success',()=>{
+     switchedDuringWrite=true;
+     app.setRepository(other);
+    });
+    return request;
+   };
+   try{
+    const aborted=await app.restoreAutoBackup('json-generation');
+    if(!switchedDuringWrite||aborted?.committed||JSON.stringify(await repo.list())!==JSON.stringify(beforeJson)||
+      JSON.stringify(await repo.getSettings())!==JSON.stringify(settingsBeforeJson))throw Error('JSON switch did not roll back atomically');
+   }finally{IDBObjectStore.prototype.add=add}
+   app.setRepository(repo);
+   await app.loadAutoBackups();
+   const writeJson=repo.restoreMetadata;
+   let jsonWrites=0;
+   repo.restoreMetadata=async(...args)=>{
+    jsonWrites++;
+    await writeJson(...args);
+    app.setRepository(other);
+    throw Error('JSON notification lost after commit and destination switch');
+   };
+   const json=await app.restoreAutoBackup('json-generation');
+   repo.restoreMetadata=writeJson;
+   if(!json?.committed||!json.staleAfterCommit||jsonWrites!==1||json.added!==1||
+     (await other.list()).length||await other.getSettings())throw Error('JSON retry lost its commit or wrote to the new destination');
+   const jsonProject=await repo.get(jsonSong.projectId);
+   const event=jsonProject.productionHistory.at(-1);
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(snapshot)))),
+     byte=>byte.toString(16).padStart(2,'0')).join('');
+   if(event.type!=='json-restore'||event.sourceProjectId!==jsonSong.projectId||event.projectId!==jsonProject.projectId||
+     event.sourceRevision!==jsonSong.revision||event.jsonHashes.length!==1||event.jsonHashes[0]!==hash||
+     JSON.stringify(jsonProject.songVersions)!==JSON.stringify(jsonSong.songVersions)||
+     (await repo.list()).flatMap(project=>project.productionHistory||[]).filter(row=>row.id===event.id).length!==1)
+    throw Error('JSON generation provenance mismatch');
+   app.setRepository(repo);
+   await app.loadAutoBackups();
+   for(const restoreSettings of [false,true]){
+    const destinationSettings={...app.defaultSettings(),acceptanceMarker:'destination'};
+    await repo.putSettings(destinationSettings);
+    await app.loadSettings();
+    const preview=await app.restoreAutoBackup('archive-generation');
+    if(!preview?.ok)throw Error('generation preview failed');
+    app.setArchiveRestoreSettings(restoreSettings);
+    const write=repo.restoreLongArchive;
+    const before=await repo.list();
+    repo.restoreLongArchive=async(...args)=>{
+     app.setRepository(other);
+     return write(...args);
+    };
+    const aborted=await app.restorePreviewedArchive(true);
+    if(aborted.ok||JSON.stringify(await repo.list())!==JSON.stringify(before))throw Error('stale Archive generation committed');
+    repo.restoreLongArchive=write;
+    app.setRepository(repo);
+    await app.loadAutoBackups();
+    if(!(await app.restoreAutoBackup('archive-generation'))?.ok)throw Error('generation retry preview failed');
+    app.setArchiveRestoreSettings(restoreSettings);
+    const restored=await app.restorePreviewedArchive(true);
+    if(!restored.ok||!restored.committed||restored.projects.length!==1)throw Error('Archive generation retry failed');
+    const persistedSettings=await repo.getSettings();
+    if((persistedSettings.acceptanceMarker==='destination')===restoreSettings)throw Error('Archive settings choice was ignored');
+    const project=await repo.get(restored.projects[0].projectId);
+    const wav=await app.pcmLoadLongWav(project.projectId,project.longWavAssets[0].id);
+    const sourceWav=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
+    if(JSON.stringify(Array.from(new Uint8Array(await wav.arrayBuffer())))!==JSON.stringify(Array.from(new Uint8Array(await sourceWav.arrayBuffer()))))throw Error('Archive generation WAV mismatch');
+    if(JSON.stringify(project.midiData)!==JSON.stringify(source.midiData)||
+      JSON.stringify(project.musicalSettings)!==JSON.stringify(source.musicalSettings))throw Error('Archive generation song mismatch');
+    const event=project.productionHistory.at(-1);
+    const digest=await crypto.subtle.digest('SHA-256',new Uint8Array(bytes));
+    const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(event.sourceProjectId!==source.projectId||event.projectId!==project.projectId||event.archiveHashes[0]!==hash||
+      JSON.stringify(project.songVersions)!==JSON.stringify(source.songVersions))throw Error('Archive generation provenance mismatch');
+   }
+   return (await repo.listAutoBackups()).map(record=>record.backupId).sort();
+  },Array.from(downloaded));
+  assert.deepEqual(generations,[retained.created,'archive-generation','json-generation'].sort());
+  const generationState=await snapshot(page);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),generationState,'restored generations and histories must survive restart');
+
+  const repeatedGenerations=await page.evaluate(async()=>{
+   await app.refresh();
+   await app.loadAutoBackups();
+   const confirmations=[];
+   window.confirm=message=>{confirmations.push(message);return confirmations.length===1};
+   const json=await app.restoreAutoBackup('json-generation');
+   window.confirm=()=>true;
+   const archive=await app.restoreAutoBackup('archive-generation');
+   if(!archive.ok)throw Error(archive.error);
+   return {
+    jsonError:json.message,
+    jsonConfirmations:confirmations.length,
+    archivePriorCopies:archive.preview.priorRestores.length,
+    archiveError:(await app.restorePreviewedArchive()).error
+   };
+  });
+  assert.deepEqual(repeatedGenerations,{
+   jsonError:'json-backup-already-restored',
+   jsonConfirmations:2,
+   archivePriorCopies:4,
+   archiveError:'archive-already-restored'
+  });
+  assert.deepEqual(await snapshot(page),generationState,'retrying either automatic backup must not duplicate songs, binaries, or history');
+
+
+  async function selectAutomaticArchive(page){
+   await page.evaluate(async id=>{
+    await app.refresh();
+    await app.loadAutoBackups();
+    window.confirm=()=>true;
+    const result=await app.restoreAutoBackup(id);
+    if(!result.ok)throw Error(result.error);
+    app.setArchiveRestoreSettings(false);
+   },retained.created);
+  }
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const add=IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add=function(value,...args){
+    const request=add.call(this,value,...args);
+    if(this.name===app.STORE_NAME)request.addEventListener('success',()=>{
+     const hold=()=>{this.get(value.projectId).onsuccess=hold};
+     hold();
+     window.automaticRestoreHeld=true;
+    },{once:true});
+    return request;
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreHeld===true);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),generationState,'automatic restore must roll back every store before commit');
+
+  await selectAutomaticArchive(page);
+  await page.evaluate(()=>{
+   const write=repo.restoreLongArchive;
+   repo.restoreLongArchive=async(...args)=>{
+    await write(...args);
+    window.automaticRestoreCommitted=args[0].map(project=>project.projectId);
+    await new Promise(()=>{});
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.automaticRestoreCommitted?.length>0);
+  const automaticIds=await page.evaluate(()=>window.automaticRestoreCommitted);
+  await stop();page=await open();
+  const automaticResult=await snapshot(page);
+  assert.equal(automaticResult.projects.length,generationState.projects.length+automaticIds.length);
+  assert.deepEqual(automaticResult.settings,generationState.settings);
+  const automaticArchiveHash=createHash('sha256').update(Buffer.from(retained.bytes)).digest('hex');
+  for(const id of automaticIds){
+   const project=automaticResult.projects.find(row=>row.projectId===id);
+   const receipt=project.productionHistory.at(-1);
+   const original=generationState.projects.find(row=>row.projectId===receipt.sourceProjectId);
+   assert.equal(receipt.type,'archive-restore');
+   assert.equal(receipt.projectId,id);
+   assert.equal(receipt.sourceRevision,original.revision);
+   assert.deepEqual(receipt.archiveHashes,[automaticArchiveHash]);
+   assert.deepEqual(project.midiData,original.midiData);
+   assert.deepEqual(project.musicalSettings,original.musicalSettings);
+   assert.deepEqual(project.songVersions,original.songVersions);
+  }
+  const comparedWavs=await page.evaluate(async ids=>{
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   let compared=0;
+   for(const id of ids){
+    const project=await repo.get(id);
+    const original=await repo.get(project.productionHistory.at(-1).sourceProjectId);
+    for(const [index,asset] of project.longWavAssets.entries()){
+     const newWav=await app.pcmLoadLongWav(id,asset.id);
+     const oldWav=await app.pcmLoadLongWav(original.projectId,original.longWavAssets[index].id);
+     if(JSON.stringify(await hash(newWav))!==JSON.stringify(await hash(oldWav)))throw Error('automatic restore WAV hash mismatch');
+     compared++;
+    }
+   }
+   return compared;
+  },automaticIds);
+  assert.ok(comparedWavs>0);
+  await selectAutomaticArchive(page);
+  assert.equal((await page.evaluate(()=>app.restorePreviewedArchive())).error,'archive-already-restored');
+  assert.deepEqual(await snapshot(page),automaticResult,'automatic restore retry after SIGKILL must leave every store unchanged');
+
+  // Interrupt split-take recovery after take 1 is durable, before the
+  // application starts take 2. Restart must resume at the stored PCM offset.
+  await page.evaluate(async()=>{
+   const song=app.makeProject({projectId:'split-recovery',projectName:'Split recovery'});
+   await repo.put(song);
+   await app.refresh();
+   const id='split-journal',takeFrames=800;
+   const recordingPlan={format:'nova-vocal-recording-plan-v1',startTick:0,endTick:96,transportTick:0,
+    latencyMs:0,countInBeats:0,cycles:3,gapless:true,accompaniment:false};
+   const cycle={format:'nova-vocal-cycle-v1',groupId:'split-group',index:1,total:3,startTick:0,endTick:96,countInBeats:0};
+   await repo.createVocalJournal({id,owner:song.projectId,format:'nova-vocal-journal-v1',rate:8000,
+    startTick:0,latencyMs:0,next:0,frames:0,consumed:0,updatedAt:1,closed:false,takeFrames,recordingPlan,cycle});
+   const samples=Int16Array.from({length:2000},(_,i)=>i-1000);
+   const digest=await crypto.subtle.digest('SHA-256',samples);
+   const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   await repo.appendVocalJournal(id,0,samples.buffer,[hash]);
+   await repo.sealVocalJournal(id,await repo.getVocalJournal(id));
+   const write=repo.putLongWav;
+   repo.putLongWav=async(...args)=>{
+    await write(...args);
+    window.firstSplitCommitted=true;
+    await new Promise(()=>{});
+   };
+   void app.vocalRecoverJournal(id);
+  });
+  await page.waitForFunction(()=>window.firstSplitCommitted===true);
+  await stop();page=await open();
+  const split=await page.evaluate(async()=>{
+   await app.refresh();
+   const id='split-journal',songId='split-recovery';
+   const consumed=(await repo.getVocalJournal(id)).consumed;
+   const retried=await app.vocalRecoverJournal(id);
+   if(!retried.ok)throw Error(retried.error);
+   const song=await repo.get(songId);
+   const events=song.productionHistory.filter(event=>event.type==='recording-recovery');
+   const takes=await Promise.all(song.longWavAssets.map(async asset=>{
+    const wav=await app.pcmLoadLongWav(songId,asset.id);
+    const pcm=Array.from(new Int16Array(await wav.slice(44).arrayBuffer()));
+    const digest=await crypto.subtle.digest('SHA-256',await wav.arrayBuffer());
+    const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    return {assetId:asset.id,index:asset.vocalTake.cycle.index,pcm,hash};
+   }));
+   return {consumed,events,takes,editIds:song.songVersions.edits.map(edit=>edit.id),
+    journalRemoved:!(await repo.getVocalJournal(id)),repeatRejected:!(await app.vocalRecoverJournal(id)).ok};
+  });
+  assert.equal(split.consumed,800);
+  assert.equal(split.journalRemoved,true);
+  assert.equal(split.repeatRejected,true);
+  assert.deepEqual(split.takes.map(take=>take.index),[1,2,3]);
+  assert.deepEqual(split.events.map(event=>event.journalConsumed),[0,800,1600]);
+  assert.equal(new Set(split.events.map(event=>event.id)).size,3);
+  assert.deepEqual(split.takes.flatMap(take=>take.pcm),Array.from({length:2000},(_,i)=>i-1000));
+  for(const [index,event] of split.events.entries()){
+   assert.equal(event.journalId,'split-journal');
+   assert.equal(event.journalNext,1);
+   assert.equal(event.projectId,'split-recovery');
+   assert.equal(event.assetId,split.takes[index].assetId);
+   assert.equal(event.frames,split.takes[index].pcm.length);
+   assert.deepEqual(event.wavHashes,[split.takes[index].hash]);
+   assert.ok(split.editIds.includes(event.editId));
+  }
+
+  const compId='split-recovery';
+  const compPreviewHash=await page.evaluate(async id=>{
+   const project=await repo.get(id);
+   const segments=project.longWavAssets.slice(0,2).map(asset=>({hashes:asset.hashes,first:12,end:120}));
+   const result=await app.vocalCompEdit(id,{segments,crossfadeMs:3});
+   if(!result.ok)throw Error(result.error);
+   const render=await app.vocalCompRender(id);
+   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await render.blob.arrayBuffer())));
+  },compId);
+  const compBefore=await snapshot(page);
+  async function interruptComp(page,hold){
+   await page.evaluate(async ({id,hold})=>{
+    await app.refresh();
+    if(hold==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(value?.projectId===id&&value.longWavAssets?.at(-1)?.compProvenance){
+       const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+       request.addEventListener('success',()=>{window.compHeld=true;keepAlive()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.putLongWav;
+     repo.putLongWav=async(...args)=>{
+      await write(...args);
+      window.compHeld=true;
+      await new Promise(()=>{});
+     };
+    }
+    void app.vocalCompSave(id);
+   },{id:compId,hold});
+   await page.waitForFunction(()=>window.compHeld===true);
+   await stop();
+   return open();
+  }
+  page=await interruptComp(page,'before');
+  assert.deepEqual(await snapshot(page),compBefore,'interrupted Comp must leave every store unchanged');
+  page=await interruptComp(page,'after');
+  const compCommitted=await snapshot(page);
+  const compRetry=await page.evaluate(async id=>{
+   await app.refresh();
+   const project=await repo.get(id);
+   const retry=await app.vocalCompSave(id);
+   if(!retry.ok)throw Error(retry.error);
+   const wav=await app.pcmLoadLongWav(id,retry.assetId);
+   return {
+    alreadySaved:retry.alreadySaved,sameAsset:retry.assetId===project.longWavAssets.at(-1).id,
+    priorEditId:project.songVersions.edits.at(-1).id,retryEditId:retry.project.songVersions.edits.at(-1).id,
+    hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await wav.arrayBuffer())))
+   };
+  },compId);
+  assert.equal(compRetry.alreadySaved,true);
+  assert.equal(compRetry.sameAsset,true);
+  assert.ok(compRetry.priorEditId);
+  assert.equal(compRetry.retryEditId,compRetry.priorEditId);
+  assert.deepEqual(compRetry.hash,compPreviewHash);
+  assert.deepEqual(await snapshot(page),compCommitted,'retrying Comp must preserve every stored record');
+
+  // Exercise the public recording rescue and deletion actions against the
+  // same persistent databases, using real successful IndexedDB requests.
+  const rescue = await page.evaluate(async () => {
+   const journal = await repo.getVocalJournal('archive-journal');
+   if (!journal) throw Error('missing-original-archive-journal');
+   const exported = await app.vocalJournalAction(journal.id);
+   if (!exported.ok) throw Error(exported.error);
+   return Array.from(new Uint8Array(await exported.blob.arrayBuffer()));
+  });
+  const beforeRescue = await snapshot(page);
+  await page.evaluate(async bytes => {
+   await app.refresh();
+   const add = IDBObjectStore.prototype.add;
+   IDBObjectStore.prototype.add = function (...args) {
+    const request = add.apply(this, args);
+    if (this.name === 'vocalJournalChunks') {
+     request.addEventListener('success', () => {
+      const hold = () => this.count(request.result).addEventListener('success', hold, { once: true });
+      hold();
+      window.rescueChunkWritten = true;
+     }, { once: true });
+    }
+    return request;
+   };
+   void app.vocalImportRescue(new Blob([new Uint8Array(bytes)]), 'archive-source');
+  }, rescue);
+  await page.waitForFunction(() => window.rescueChunkWritten);
+  await stop();
+  page = await open();
+  assert.deepEqual(await snapshot(page), beforeRescue, 'rescue import must roll back journal and chunks');
+  const imported = await page.evaluate(async bytes => {
+   await app.refresh();
+   return app.vocalImportRescue(new Blob([new Uint8Array(bytes)]), 'archive-source');
+  }, rescue);
+  assert.equal(imported.ok, true, imported.error);
+  const beforeDelete = await snapshot(page);
+  const switchedDelete = await page.evaluate(async id => {
+   window.confirm = () => true;
+   const remove = IDBObjectStore.prototype.delete;
+   let hit = false;
+   IDBObjectStore.prototype.delete = function (...args) {
+    const request = remove.apply(this, args);
+    if (this.name === 'vocalJournals' && args[0] === id) {
+     request.addEventListener('success', () => {
+      hit = true;
+      app.setRepository(app.memoryRepository());
+      app.setRepository(repo);
+     }, { once: true });
+    }
+    return request;
+   };
+   try {
+    return { result: await app.vocalJournalAction(id, true), hit };
+   } finally {
+    IDBObjectStore.prototype.delete = remove;
+   }
+  }, imported.journalId);
+  assert.equal(switchedDelete.hit, true);
+  assert.equal(switchedDelete.result.error, 'vocal-journal-conflict');
+  assert.deepEqual(await snapshot(page), beforeDelete, 'switching away and back must roll back deletion');
+  await stop();
+  page = await open();
+  assert.deepEqual(await snapshot(page), beforeDelete, 'rolled-back deletion must stay rolled back after restart');
+  const restored = await page.evaluate(async id => {
+   await app.refresh();
+   const before = await repo.get('archive-source');
+   const result = await app.vocalRecoverJournal(id);
+   if (!result.ok) throw Error(result.error);
+   const song = await repo.get(before.projectId);
+   const wav = await app.pcmLoadLongWav(song.projectId, result.assetId);
+   const events = song.productionHistory.filter(event => event.journalId === id);
+   return {
+    pcm: Array.from(new Int16Array(await wav.slice(44).arrayBuffer())),
+    assetsAdded: song.longWavAssets.length - before.longWavAssets.length,
+    events,
+    sessionId: song.songVersions.edits.find(edit => edit.id === events[0]?.editId)?.sessionId,
+    expectedSessionId: before.songVersions.sessions[0].id,
+    sameDays: JSON.stringify(song.songVersions.days) === JSON.stringify(before.songVersions.days),
+    sourceRetained: Boolean(await repo.getVocalJournal('archive-journal')),
+    duplicateRejected: !(await app.vocalRecoverJournal(id)).ok
+   };
+  }, imported.journalId);
+  assert.deepEqual(restored.pcm, [11, -22, 33]);
+  assert.equal(restored.assetsAdded, 1);
+  assert.equal(restored.events.length, 1);
+  assert.equal(restored.sessionId, restored.expectedSessionId);
+  assert.equal(restored.sameDays, true);
+  assert.equal(restored.sourceRetained, true);
+  assert.equal(restored.duplicateRejected, true);
+
+  // Single WAV and explicitly mapped stems share the same atomic fork
+  // boundary. Use the archive fixture WAV as input without a mock recorder.
+  async function logicReturn({mode,hold}){
+   await app.refresh();
+   const source=await repo.get('archive-source');
+   const original=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
+   const file=new File([original],'logic-return.wav',{type:'audio/wav'});
+   const bassBytes=await original.arrayBuffer();
+   new DataView(bassBytes).setInt16(44,123,true);
+   const bass=new File([bassBytes],'logic-bass.wav',{type:'audio/wav'});
+   const entries=[{file,trackId:'archive-melody'}];
+   if(mode==='multi-stem'){
+    entries.push({file:bass,trackId:'archive-bass'});
+    if(!hold){
+     entries.reverse();
+     navigator.storage.estimate=async()=>({quota:1,usage:1});
+    }
+   }
+   if(hold==='before'){
+    const add=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(value){
+     const request=add.apply(this,arguments);
+     if(value?.projectId?.startsWith('logic-return-')){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.logicHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const fork=repo.compareAndFork;
+    repo.compareAndFork=async(...args)=>{
+     await fork(...args);
+     window.logicHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   const run=()=>mode==='wav'
+     ?app.logicImportAudioReturn(file,source.projectId)
+     :app.logicImportStemReturns(entries,source.projectId);
+   if(hold){void run();return}
+   const result=await run();
+   if(!result.ok)throw Error(result.error);
+   const expected=mode==='wav'?[{file,trackId:undefined}]:entries;
+   const links=result.project.integrations.logicPro;
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))).join(',');
+   const matches=[];
+   for(const entry of expected){
+    const link=links.find(link=>link.trackId===entry.trackId);
+    const saved=await app.pcmLoadLongWav(result.project.projectId,link.assetId);
+    matches.push({
+     assetId:link.assetId,batchId:link.batchId,
+     sourceMatches:link.sourceProjectId===source.projectId&&link.sourceRevision===source.revision,
+     hashMatches:await hash(saved)===await hash(entry.file)
+    });
+   }
+   return {alreadyImported:result.alreadyImported,linkCount:links.length,matches};
+  }
+  for(const mode of ['wav','stems','multi-stem']){
+   const baseline=await snapshot(page);
+   await page.evaluate(logicReturn,{mode,hold:'before'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),baseline,`${mode}: partial fork must roll back project and audio`);
+   await page.evaluate(logicReturn,{mode,hold:'after'});
+   await page.waitForFunction(()=>window.logicHeld===true);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const retried=await page.evaluate(logicReturn,{mode});
+   assert.equal(retried.alreadyImported,true);
+   assert.equal(retried.linkCount,mode==='multi-stem'?2:1);
+   assert.ok(retried.matches.every(match=>match.sourceMatches&&match.hashMatches));
+   assert.equal(new Set(retried.matches.map(match=>match.assetId)).size,retried.linkCount);
+   if(mode==='multi-stem'){
+    assert.ok(retried.matches[0].batchId);
+    assert.equal(retried.matches[0].batchId,retried.matches[1].batchId);
+   }
+   assert.deepEqual(await snapshot(page),committed,`${mode}: reselecting the same material must reuse its project and asset`);
+  }
+
+  async function captureMaterial({range,hold}){
+   await app.refresh();
+   const saved=await repo.get('archive-source'),asset=saved.longWavAssets[0];
+   const params={assetId:asset.id,name:range?'Wave range':'Wave whole',
+    ...(range?{startFrame:9,endFrame:27}:{})};
+   if(hold==='before'){
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(value?.productionHistory?.at(-1)?.type==='audio-material-capture'){
+      const keepAlive=()=>{this.get(value.projectId).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.materialHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const write=repo.putLongWav;
+    repo.putLongWav=async(...args)=>{
+     await write(...args);
+     window.materialHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   if(hold){void app.materialCaptureAudio(saved.projectId,params);return}
+   const result=await app.materialCaptureAudio(saved.projectId,params);
+   if(!result.ok)throw Error(result.error);
+   const project=await repo.get(saved.projectId);
+   const event=project.productionHistory.at(-1);
+   const original=await app.pcmLoadLongWav(saved.projectId,asset.id);
+   const bytes=await app.pcmLoadLongWav(saved.projectId,event.assetId);
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+   const sampleMatch=JSON.stringify(Array.from(new Int16Array(await bytes.slice(44).arrayBuffer())))===
+    JSON.stringify(Array.from(new Int16Array(await original.slice(44).arrayBuffer())).slice(event.startFrame,event.endFrame));
+   return {result,event,sampleMatch,
+    wholeHashMatch:range?null:JSON.stringify(await hash(original))===JSON.stringify(await hash(bytes)),
+    historyMatches:project.productionHistory.filter(row=>row.id===event.id&&row.assetId===event.assetId).length};
+  }
+  for(const range of [false,true]){
+   const before=await snapshot(page);
+   await page.evaluate(captureMaterial,{range,hold:'before'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   assert.deepEqual(await snapshot(page),before,'WAV material must roll back data and audio bytes together');
+   await page.evaluate(captureMaterial,{range,hold:'after'});
+   await page.waitForFunction(()=>window.materialHeld);
+   await stop();page=await open();
+   const committed=await snapshot(page);
+   const result=await page.evaluate(captureMaterial,{range});
+   assert.equal(result.result.alreadySaved,true);
+   assert.equal(result.result.assetId,result.event.assetId);
+   assert.equal(result.historyMatches,1);
+   assert.equal(result.sampleMatch,true);
+   if(!range)assert.equal(result.wholeHashMatch,true);
+   assert.deepEqual(await snapshot(page),committed,'WAV material retry must retain both IDs and bytes');
+  }
+
+ }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
+});
