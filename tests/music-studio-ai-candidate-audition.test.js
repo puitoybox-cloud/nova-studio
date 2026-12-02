@@ -29,3 +29,16 @@ test('new layer destination can compare original before that track exists',()=>{
  const original=f.P.auditionPlan(f.s,f.core,bundle,null,{source:'original'}),candidate=f.P.auditionPlan(f.s,f.core,bundle);
  assert.equal(original.tracks.some(t=>t.id===instrument.id),false);assert.equal(candidate.tracks.some(t=>t.id===instrument.id),true);assert.deepEqual(plain(original.transport),plain(candidate.transport));assert.deepEqual(plain(f.s),before);
 });
+
+test('a same-route status paint preserves audition until the MIDI context changes',async()=>{
+  const {w,a,e,m,s,bundle}=setup();
+  const route='music-studio/midi-editor/audition';
+  a.renderRoute(route);
+  const fake=audio(w);
+  assert.equal((await a.editorAuditionCandidate(m.auditionPlan(s,e,bundle),s)).ok,true);
+  a.renderRoute(route);
+  assert.equal(fake.runs[0].disposed,0);
+  e.addNote(s,{pitch:62,startTick:0,durationTicks:120,velocity:80});
+  a.renderRoute(route);
+  assert.equal(fake.runs[0].disposed,1);
+});
