@@ -87,13 +87,27 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    ['daily-save','productionDaySave',['2026-12-02','Test daily save'],'days'],
    ['checkpoint-save','versionSave',['Working checkpoint'],'checkpoints'],
    ['finished-checkpoint','versionSave',['Finished checkpoint',{kind:'finished'}],'checkpoints'],
-   ['session-finish','productionSessionSave',['finish','End test session'],'sessions']
+   ['session-finish','productionSessionSave',['finish','End test session'],'sessions'],
+   ['checkpoint-adopt','versionApply',[],'operations',''],
+   ['checkpoint-undo','versionUndoRedo',[-1],'operations','Notes after checkpoint'],
+   ['checkpoint-redo','versionUndoRedo',[1],'operations','']
   ];
   const history=page=>page.evaluate(id=>repo.get(id),historySong);
-  for(const [action,method,args,ledger] of historyActions){
+  for(const [action,method,args,ledger,expectedNotes] of historyActions){
+   if(action==='checkpoint-adopt'){
+    await page.evaluate(async id=>{
+     const project=await repo.get(id);
+     await repo.compareAndPut({...project,productionNotes:'Notes after checkpoint',revision:project.revision+1},JSON.stringify(project));
+    },historySong);
+   }
    const before=await history(page);
    await page.evaluate(async ({id,method,args})=>{
     await app.refresh();
+    if(method==='versionApply'){
+     const checkpoint=(await repo.get(id)).songVersions.checkpoints.at(-1);
+     const preview=app.versionPreview(id,checkpoint.id,['notes']);
+     if(!preview.ok)throw Error(preview.error);
+    }
     const put=IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put=function(value){
      const request=put.apply(this,arguments);
@@ -113,6 +127,11 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.deepEqual(await history(page),before,`${action}: interrupted transaction must roll back`);
    await page.evaluate(async ({id,method,args})=>{
     await app.refresh();
+    if(method==='versionApply'){
+     const checkpoint=(await repo.get(id)).songVersions.checkpoints.at(-1);
+     const preview=app.versionPreview(id,checkpoint.id,['notes']);
+     if(!preview.ok)throw Error(preview.error);
+    }
     const write=repo.compareAndPut.bind(repo);
     repo.compareAndPut=async(...params)=>{
      await write(...params);
@@ -129,6 +148,11 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.equal(after.specialSaveReceipts.length,(before.specialSaveReceipts?.length||0)+1);
    assert.equal(new Set(after.specialSaveReceipts.map(item=>item.id)).size,after.specialSaveReceipts.length);
    assert.equal(after.songVersions[ledger].filter(item=>item.id===receipt.entryId).length,1);
+   if(expectedNotes!==undefined){
+    assert.equal(after.productionNotes,expectedNotes);
+    assert.equal(after.songVersions.cursor,action==='checkpoint-undo'?0:1);
+    assert.equal(receipt.entryId,after.songVersions.path[0]);
+   }
    assert.equal(receipt.sourceProjectId,historySong);
    assert.equal(receipt.sourceRevision,before.revision);
    assert.equal(receipt.revision,after.revision);
@@ -149,7 +173,8 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    await repo.putSettings(app.defaultSettings('2026-11-12T00:00:00.000Z'));
    const p=app.makeProject({projectId:'archive-source',projectName:'Protected Archive',bpm:92,key:'Dm',
     midiData:{ppq:480,tempo:92,timeSignature:{numerator:4,denominator:4},tracks:[
-     {id:'archive-melody',channel:1,notes:[{pitch:62,startTick:0,durationTicks:480,velocity:88}]}
+     {id:'archive-melody',channel:1,notes:[{pitch:62,startTick:0,durationTicks:480,velocity:88}]},
+     {id:'archive-bass',channel:2,notes:[{pitch:38,startTick:0,durationTicks:480,velocity:88}]}
     ]}});await repo.put(p);app.state.projects=[p];
    for(const [method,args] of [['productionSessionSave',[p.projectId,'start','Archive session']],['productionDaySave',[p.projectId,'2026-11-05','Archive day']]]){const r=await app[method](...args);if(!r.ok)throw Error(r.error)}
    const b=new ArrayBuffer(244),v=new DataView(b),tag=(at,text)=>Array.from(text).forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
@@ -660,6 +685,66 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.ok(split.editIds.includes(event.editId));
   }
 
+  const compId='split-recovery';
+  const compPreviewHash=await page.evaluate(async id=>{
+   const project=await repo.get(id);
+   const segments=project.longWavAssets.slice(0,2).map(asset=>({hashes:asset.hashes,first:12,end:120}));
+   const result=await app.vocalCompEdit(id,{segments,crossfadeMs:3});
+   if(!result.ok)throw Error(result.error);
+   const render=await app.vocalCompRender(id);
+   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await render.blob.arrayBuffer())));
+  },compId);
+  const compBefore=await snapshot(page);
+  async function interruptComp(page,hold){
+   await page.evaluate(async ({id,hold})=>{
+    await app.refresh();
+    if(hold==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(value?.projectId===id&&value.longWavAssets?.at(-1)?.compProvenance){
+       const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+       request.addEventListener('success',()=>{window.compHeld=true;keepAlive()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.putLongWav;
+     repo.putLongWav=async(...args)=>{
+      await write(...args);
+      window.compHeld=true;
+      await new Promise(()=>{});
+     };
+    }
+    void app.vocalCompSave(id);
+   },{id:compId,hold});
+   await page.waitForFunction(()=>window.compHeld===true);
+   await stop();
+   return open();
+  }
+  page=await interruptComp(page,'before');
+  assert.deepEqual(await snapshot(page),compBefore,'interrupted Comp must leave every store unchanged');
+  page=await interruptComp(page,'after');
+  const compCommitted=await snapshot(page);
+  const compRetry=await page.evaluate(async id=>{
+   await app.refresh();
+   const project=await repo.get(id);
+   const retry=await app.vocalCompSave(id);
+   if(!retry.ok)throw Error(retry.error);
+   const wav=await app.pcmLoadLongWav(id,retry.assetId);
+   return {
+    alreadySaved:retry.alreadySaved,sameAsset:retry.assetId===project.longWavAssets.at(-1).id,
+    priorEditId:project.songVersions.edits.at(-1).id,retryEditId:retry.project.songVersions.edits.at(-1).id,
+    hash:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await wav.arrayBuffer())))
+   };
+  },compId);
+  assert.equal(compRetry.alreadySaved,true);
+  assert.equal(compRetry.sameAsset,true);
+  assert.ok(compRetry.priorEditId);
+  assert.equal(compRetry.retryEditId,compRetry.priorEditId);
+  assert.deepEqual(compRetry.hash,compPreviewHash);
+  assert.deepEqual(await snapshot(page),compCommitted,'retrying Comp must preserve every stored record');
+
   // Exercise the public recording rescue and deletion actions against the
   // same persistent databases, using real successful IndexedDB requests.
   const rescue = await page.evaluate(async () => {
@@ -757,6 +842,17 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    const source=await repo.get('archive-source');
    const original=await app.pcmLoadLongWav(source.projectId,source.longWavAssets[0].id);
    const file=new File([original],'logic-return.wav',{type:'audio/wav'});
+   const bassBytes=await original.arrayBuffer();
+   new DataView(bassBytes).setInt16(44,123,true);
+   const bass=new File([bassBytes],'logic-bass.wav',{type:'audio/wav'});
+   const entries=[{file,trackId:'archive-melody'}];
+   if(mode==='multi-stem'){
+    entries.push({file:bass,trackId:'archive-bass'});
+    if(!hold){
+     entries.reverse();
+     navigator.storage.estimate=async()=>({quota:1,usage:1});
+    }
+   }
    if(hold==='before'){
     const add=IDBObjectStore.prototype.add;
     IDBObjectStore.prototype.add=function(value){
@@ -775,20 +871,28 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
      await new Promise(()=>{});
     };
    }
-   const run=()=>mode==='stems'
-     ?app.logicImportStemReturns([{file,trackId:'archive-melody'}],source.projectId)
-     :app.logicImportAudioReturn(file,source.projectId);
+   const run=()=>mode==='wav'
+     ?app.logicImportAudioReturn(file,source.projectId)
+     :app.logicImportStemReturns(entries,source.projectId);
    if(hold){void run();return}
    const result=await run();
    if(!result.ok)throw Error(result.error);
-   const link=result.project.integrations.logicPro.at(-1);
-   const saved=await app.pcmLoadLongWav(result.project.projectId,link.assetId);
-   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
-   return {id:result.project.projectId,assetId:link.assetId,alreadyImported:result.alreadyImported,
-    trackId:link.trackId,sourceProjectId:link.sourceProjectId,sourceRevision:link.sourceRevision,
-    equal:JSON.stringify(await hash(saved))===JSON.stringify(await hash(original))};
+   const expected=mode==='wav'?[{file,trackId:undefined}]:entries;
+   const links=result.project.integrations.logicPro;
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))).join(',');
+   const matches=[];
+   for(const entry of expected){
+    const link=links.find(link=>link.trackId===entry.trackId);
+    const saved=await app.pcmLoadLongWav(result.project.projectId,link.assetId);
+    matches.push({
+     assetId:link.assetId,batchId:link.batchId,
+     sourceMatches:link.sourceProjectId===source.projectId&&link.sourceRevision===source.revision,
+     hashMatches:await hash(saved)===await hash(entry.file)
+    });
+   }
+   return {alreadyImported:result.alreadyImported,linkCount:links.length,matches};
   }
-  for(const mode of ['wav','stems']){
+  for(const mode of ['wav','stems','multi-stem']){
    const baseline=await snapshot(page);
    await page.evaluate(logicReturn,{mode,hold:'before'});
    await page.waitForFunction(()=>window.logicHeld===true);
@@ -800,9 +904,13 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    const committed=await snapshot(page);
    const retried=await page.evaluate(logicReturn,{mode});
    assert.equal(retried.alreadyImported,true);
-   assert.equal(retried.equal,true);
-   assert.equal(retried.trackId,mode==='stems'?'archive-melody':undefined);
-   assert.equal(retried.sourceProjectId,'archive-source');
+   assert.equal(retried.linkCount,mode==='multi-stem'?2:1);
+   assert.ok(retried.matches.every(match=>match.sourceMatches&&match.hashMatches));
+   assert.equal(new Set(retried.matches.map(match=>match.assetId)).size,retried.linkCount);
+   if(mode==='multi-stem'){
+    assert.ok(retried.matches[0].batchId);
+    assert.equal(retried.matches[0].batchId,retried.matches[1].batchId);
+   }
    assert.deepEqual(await snapshot(page),committed,`${mode}: reselecting the same material must reuse its project and asset`);
   }
 

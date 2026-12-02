@@ -12,6 +12,7 @@ const spec=JSON.parse(process.env.SONG);
 async function open(){
  const ctx=await chromium.launchPersistentContext(profile,{...(process.env.CHROME_EXECUTABLE?{executablePath:process.env.CHROME_EXECUTABLE}:{}),args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
  const page=ctx.pages()[0];
+ await page.setViewportSize({width:1440,height:900});
  await page.route('**/*',r=>r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:')?r.continue():r.abort());
  await page.goto(origin+'/music-studio.html');
  await page.waitForFunction(()=>MusicStudio.state.loaded);
@@ -39,14 +40,25 @@ async function open(){
   panel.previewSong(source.projectId);
   await panel.generateSong(source.projectId);
   const record=panel._states.get(source.projectId);
-  if(record.songCandidates?.length!==3)throw Error(record.message);
+  if(record.songCandidates?.length!==(spec.variant?5:3))throw Error(record.message);
   const {sections,phrases}=record.songCandidates[0];
-  if(!['intro','verse','pre','chorus','outro'].every(id=>sections.some(s=>s.id===id)) || phrases.at(-1).last!==spec.bars)
+  if((spec.variant ? sections.length!==1||sections[0].id!=='chorus'||sections[0].startMeasure!==1
+    : !['intro','verse','pre','chorus','outro'].every(id=>sections.some(s=>s.id===id))) || phrases.at(-1).last!==spec.bars)
     throw Error('wrong structure: '+JSON.stringify(sections));
   for(const t of record.songCandidates){
    if(t.phrases.some(p=>!t.notes.melody.some(n=>n.startTick>=(p.first-1)*1920&&n.startTick<p.last*1920)))throw Error('missing model phrase');
   }
-  for(const variant of ['A','B']){
+  if(spec.variant){
+    const {bpm,key,signature}=record.state.newSongPreview;
+    if(bpm!==170||key!=='C'||signature.numerator!==4||signature.denominator!==4)throw Error('wrong chorus settings');
+    for(const take of record.songCandidates){
+      if(take.notes.melody.some((n,i,all)=>i>0&&all[i-1].startTick+all[i-1].durationTicks>n.startTick))throw Error('overlapping lead');
+      for(const part of ['piano','bass','drums'])for(let bar=0;bar<spec.bars;bar++){
+        if(!take.notes[part]?.some(n=>n.startTick>=bar*1920&&n.startTick<(bar+1)*1920))throw Error(`missing ${take.variant} ${part} bar ${bar+1}`);
+      }
+    }
+  }
+  for(const variant of spec.variant?[spec.variant]:['A','B']){
    panel.chooseGeneratedSong(source.projectId,variant);
    fill('aiSongAuditionPhrase',phrases.length-1);
    await panel.listenGeneratedSong(source.projectId);
@@ -58,14 +70,24 @@ async function open(){
   const song=(await repo.list()).find(x=>x.projectName===spec.title);
   if(!song)throw Error(record.message);
   if(song.midiData.tracks.length!==4||song.midiData.tracks.some(track=>!track.notes.length))throw Error('missing instrumentation');
-  return {id:song.projectId,sections:song.sections,phrases,notes:song.midiData.tracks.map(t=>[t.id,t.notes.length]),bars:song.midiData.editor.measureCount,title:spec.title};
+  if(spec.variant){
+    const selected=record.songCandidates.find(candidate=>candidate.variant===spec.variant);
+    for(const track of song.midiData.tracks){
+      if(JSON.stringify(track.notes.map(({pitch,startTick,durationTicks,velocity})=>({pitch,startTick,durationTicks,velocity})))!==
+        JSON.stringify(selected.notes[track.roleAssignment].map(({pitch,startTick,durationTicks,velocity})=>({pitch,startTick,durationTicks,velocity}))))
+          throw Error('saved candidate MIDI differs from preview');
+    }
+  }
+  return {id:song.projectId,midiData:song.midiData,sections:song.sections,phrases,notes:song.midiData.tracks.map(t=>[t.id,t.notes.length]),bars:song.midiData.editor.measureCount,title:spec.title};
  },spec);
- console.log(JSON.stringify(output));
+ if(process.env.NOVA_FULL_SONG_OUTPUT&&spec.variant)
+   await page.screenshot({path:join(process.env.NOVA_FULL_SONG_OUTPUT,'Music-Studio-MIDI.png')});
+ console.log(JSON.stringify({...output,midiData:undefined}));
  await ctx.close();
  ({ctx,page}=await open());
- const result=await page.evaluate(async ({id,notes,title})=>{
+ const result=await page.evaluate(async ({id,midiData,title})=>{
   const a=MusicStudio, p=a.state.projects.find(p=>p.projectId===id);
-  if(!p||JSON.stringify(p.midiData.tracks.map(t=>[t.id,t.notes.length]))!==JSON.stringify(notes))throw Error('lost saved MIDI');
+  if(!p||JSON.stringify(p.midiData)!==JSON.stringify(midiData))throw Error('lost saved MIDI');
   const render=await a.midiRenderStems(id,['melody','piano','bass','drums']); if(!render.ok)throw Error(render.error);
   const plan={format:'nova-final-export-plan-v1',mixMasterOnly:true,includeMidi:true,targetLufs:-15,ceilingDb:-1,
    routes:render.completed.map((stem,i)=>({key:'wav:'+stem.assetId,role:'instrument',gainDb:[-5,-11,-11,-16][i],balance:[0,-.2,0,.24][i],startSeconds:0,muted:false}))};

@@ -183,6 +183,47 @@ jobs:
             ${{ runner.temp }}/music-instrumental-song.json
             ${{ runner.temp }}/Hikari-no-Mukou-e-Master.wav
             ${{ runner.temp }}/music-complete-song-host.log
+  chorus-listening-candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [A, B, C, D, E]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r tools/music-local-generation/requirements.txt
+      - run: python tools/music-local-generation/prepare.py "$RUNNER_TEMP/nova-generation-assets"
+      - run: npm install --prefix "$RUNNER_TEMP/nova-chorus-browser" playwright
+      - name: Generate, audition, save, reopen and export the selected chorus
+        env:
+          NODE_PATH: ${{ runner.temp }}/nova-chorus-browser/node_modules
+          CHROME_EXECUTABLE: /usr/bin/google-chrome
+          NOVA_FULL_SONG_OUTPUT: ${{ runner.temp }}/chorus
+          SONG: '{"title":"Anime OP Chorus ${{ matrix.variant }}","bars":8,"genre":"pop","brief":"170 BPM、Cメジャー。明るくワクワクする疾走感のあるアニメOPのサビだけを8小節","lyrics":"","variant":"${{ matrix.variant }}"}'
+        run: |
+          mkdir -p "$NOVA_FULL_SONG_OUTPUT"
+          python tools/music-local-generation/serve.py --port 8778 \
+            --weights "$RUNNER_TEMP/nova-generation-assets/weights" > "$NOVA_FULL_SONG_OUTPUT/model.log" 2>&1 &
+          host_pid=$!
+          trap 'kill "$host_pid" 2>/dev/null || true' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS \
+            http://127.0.0.1:8778/music-studio.html -o /dev/null
+          node scripts/music-listening-evaluation-browser.cjs | tee "$NOVA_FULL_SONG_OUTPUT/verification.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: music-studio-chorus-${{ matrix.variant }}
+          path: ${{ runner.temp }}/chorus/
+          if-no-files-found: error
   intel-mac-generation:
     runs-on: macos-15-intel
     timeout-minutes: 60

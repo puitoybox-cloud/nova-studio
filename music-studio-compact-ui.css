@@ -334,9 +334,9 @@ main.music-studio-shell.music-export-focused{position:static;min-height:0;margin
 
 .music-studio-shell .music-workspace details { background: #0d1725; color: #ecf4ff; }
 /* Focused disclosure panels use one readable dark surface and control palette. */
-.music-studio-shell :is(.music-production-navigation details,[data-performance-panel] details,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition,.music-song-versions) { background: #0d1725; color: #ecf4ff; }
-.music-studio-shell :is(.music-production-navigation details,[data-performance-panel] details,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition,.music-song-versions) :is(p,label,summary,h2,h3) { color: #ecf4ff !important; }
-.music-studio-shell :is(.music-production-navigation details,.music-production-history,.music-song-versions,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition) :is(button,input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]) { background: #081421; color: #ecf4ff; border-color: #526985; }
+.music-studio-shell :is(.music-production-guide,[data-performance-panel] details,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition,.music-song-versions) { background: #0d1725; color: #ecf4ff; }
+.music-studio-shell :is(.music-production-guide,[data-performance-panel] details,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition,.music-song-versions) :is(p,label,summary,h2,h3) { color: #ecf4ff !important; }
+.music-studio-shell :is(.music-production-guide,.music-production-history,.music-song-versions,.music-vocal-loopback,.music-master-dynamics,.music-master-history,.music-long-master-history,.music-auto-finish-audition) :is(button,input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]) { background: #081421; color: #ecf4ff; border-color: #526985; }
 .music-studio-shell section[aria-labelledby="musicFeaturesTitle"] .music-kicker { background: #0d1725; color: #ecf4ff; }
 body[data-music-studio-standalone] button[data-gemini-bridge="header"] { background: #142235; color: #ecf4ff; }
 
@@ -382,4 +382,72 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   background: #081421;
   color: #ecf4ff;
   border-color: #526985;
+}
+
+/* Focused Lyrics and Vocal inputs use the same dark surface as their panels. */
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(form,fieldset,details) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=range]) {
+  color-scheme: dark;
+  color: #ecf4ff;
+  background: #081421;
+  border: 1px solid #526985;
+  border-radius: 8px;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+}
+.music-studio-shell:is(.music-lyrics-focused,.music-vocal-focused) :is(input,textarea)::placeholder {
+  color: #aebdd0;
+  opacity: 1;
+}
+
+.music-studio-shell > .music-production-navigation {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  min-width: 0;
+  gap: 3px;
+}
+.music-studio-shell > .music-production-navigation > button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  font-size: .8rem;
+  padding-inline: 7px;
+}
+.music-studio-shell > .music-production-guide,
+.music-studio-shell > .music-workspace {
+  flex: 0 0 auto;
+  margin: 2px 0;
+  padding: 0 8px;
+  min-width: 0;
+  background: #0d1725;
+  color: #ecf4ff;
+  border: 1px solid #526985;
+  border-radius: 8px;
+}
+.music-studio-shell > :is(.music-workspace,.music-production-guide)[open] {
+  max-height: max(76px, 16dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.music-studio-shell > :is(.music-workspace,.music-production-guide) > summary {
+  min-height: 28px;
+  line-height: 1.3;
+  padding-block: 4px;
+  box-sizing: border-box;
+}
+.music-studio-shell > :is(.music-workspace,.music-production-guide)[open] > summary {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: #0d1725;
+}
+
+
+.music-midi-timeline :is(.music-piano-header-content,.music-piano-content,.music-piano-scrollbar-content) {
+  min-width: var(--music-piano-min-width, 100%);
 }

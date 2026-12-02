@@ -741,7 +741,7 @@ TRANSCRIPTION_PROFILES = {
 
 
 # Experimental thresholds measured on instrument-specific chord fixtures.
-# Leave generic and monophonic detection at the model defaults.
+# The default detector remains available for generic transcription.
 POLYPHONIC_THRESHOLDS = {
     'piano': (0.55, 0.40),
     'voice': (0.55, 0.40),
@@ -768,6 +768,9 @@ def process_transcription(source, work_dir, mode="polyphonic", instrument=None):
         if mode == "polyphonic":
             onset, frame = POLYPHONIC_THRESHOLDS[instrument]
             thresholds = {'onset_threshold': onset, 'frame_threshold': frame}
+        elif instrument == 'voice':
+            # Evaluated against both vocadito annotations on a disjoint holdout.
+            thresholds = {'onset_threshold': 0.60}
         _, prediction, note_events = predict(str(source), minimum_frequency=note_number_to_hz(low),
                                    maximum_frequency=note_number_to_hz(high + 1), **thresholds)
     else:
