@@ -50,7 +50,13 @@ const deadline=setTimeout(()=>{console.error('workspace browser deadline');proce
     assert.deepEqual(destination,{completion:'file-written-verified',valid:true,sizeMatches:true});
     assert.deepEqual(saved,{hidden:['export'],mode:'finish',favorites:['export']});
     await page.close();page=await context.newPage();monitor(page);await page.goto(base+'/music-studio.html');await page.waitForFunction(()=>MusicStudio.state.loaded);assert.deepEqual(await page.evaluate(()=>MusicStudio.state.settings.workspace),saved);
-    await page.locator('[data-workspace]>summary').click();await page.locator('[data-work-project]').selectOption('workspace-song');
+    const workspace=page.locator('[data-workspace]'),workspaceToggle=workspace.locator(':scope>summary');
+    assert.equal(await workspace.evaluate(panel=>panel.open),true,'Workspace restores its open state on reload');
+    await workspaceToggle.click();
+    assert.equal(await workspace.evaluate(panel=>panel.open),false);
+    await workspaceToggle.click();
+    assert.equal(await workspace.evaluate(panel=>panel.open),true);
+    await page.locator('[data-work-project]').selectOption('workspace-song');
     const beforeRequestHash=await page.evaluate(()=>location.hash);
     await page.locator('[data-work-request] input').fill('書き出しの画面を開きたい');
     await page.getByRole('button',{name:'Find（画面候補を表示）',exact:true}).click();
