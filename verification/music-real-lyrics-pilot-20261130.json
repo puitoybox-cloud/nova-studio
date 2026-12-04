@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-30 JST",
+  "cases": 6,
+  "validDrafts": 2,
+  "audibleSinsy": 2,
+  "accentReviewed": false,
+  "archiveCompared": false,
+  "rows": [
+    {
+      "id": "port",
+      "slots": 7,
+      "valid": true,
+      "text": "みなとで",
+      "reading": "み な と で ~ ~ ~",
+      "midiAndOutsideUnchanged": true,
+      "vocal": {
+        "ok": true,
+        "assetId": "ca6394db-a713-4538-803d-f9a080390234",
+        "peak": 0.05853271484375,
+        "bytes": 480044,
+        "hash": "6aa11bd4f27e3783d000ced68b7385ee1acf5e01b3e6d13b2f3b70ad73ef0cc2"
+      },
+      "reopened": true
+    },
+    {
+      "id": "cat",
+      "slots": 8,
+      "valid": true,
+      "text": "きゃらんのこおり",
+      "reading": "きゃ ら ん の こ お り ~",
+      "midiAndOutsideUnchanged": true,
+      "vocal": {
+        "ok": true,
+        "assetId": "2adf36d6-a176-4e8c-85de-e58c07b1c77a",
+        "peak": 0.11328125,
+        "bytes": 720044,
+        "hash": "f7d3a83611726e89d85264a9d8c457752e7ac17ebc7b0e38c0e1810680d8b5c4"
+      },
+      "reopened": true
+    },
+    {
+      "id": "rain",
+      "slots": 6,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "lamp",
+      "slots": 9,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "hill",
+      "slots": 5,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "water",
+      "slots": 10,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    }
+  ]
+}
