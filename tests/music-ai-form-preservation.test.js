@@ -9,3 +9,9 @@ test('AI refresh preserves only unsubmitted instruction, arrangement and new-son
  assert.doesNotMatch(source,/data-editor-panel="assistant"/);
  assert.doesNotMatch(source,/localStorage\.setItem|fetch\(/);
 });
+
+test('AI panel closes through the same guarded production action as the other modes',()=>{
+ const studio=fs.readFileSync('music-studio.js','utf8');
+ assert.match(studio,/const close=mode==='midi'\?'':[\s\S]+?MusicStudio\.productionOpenAction\('midi',/);
+ assert.match(studio,/未送信のAI入力を取り消して画面を切り替えますか/);
+});

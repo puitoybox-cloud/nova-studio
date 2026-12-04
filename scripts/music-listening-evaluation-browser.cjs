@@ -54,6 +54,9 @@ async function open(){
     if(bpm!==170||key!=='C'||signature.numerator!==4||signature.denominator!==4)throw Error('wrong chorus settings');
     for(const take of record.songCandidates){
       if(take.notes.melody.some((n,i,all)=>i>0&&all[i-1].startTick+all[i-1].durationTicks>n.startTick))throw Error('overlapping lead');
+      if(spec.preChorus&&take.notes.melody.some((note,i,all)=>note.startTick>4*1920&&all[i-1]&&
+        note.startTick-all[i-1].startTick<240&&Math.floor(note.startTick/15360)===Math.floor(all[i-1].startTick/15360)))
+        throw Error('lead contains rapid attacks after the opening four bars');
       for(const part of ['piano','bass','drums'])for(let bar=0;bar<spec.bars;bar++){
         if(!take.notes[part]?.some(n=>n.startTick>=bar*1920&&n.startTick<(bar+1)*1920))throw Error(`missing ${take.variant} ${part} bar ${bar+1}`);
       }
@@ -72,6 +75,7 @@ async function open(){
   if(!song)throw Error(record.message);
   if(song.midiData.tracks.length!==4||song.midiData.tracks.some(track=>!track.notes.length))throw Error('missing instrumentation');
   if(spec.variant){
+    if(spec.preChorus&&song.midiData.tracks.find(track=>track.roleAssignment==='melody').program!==81)throw Error('lead timbre was not saved');
     const selected=record.songCandidates.find(candidate=>candidate.variant===spec.variant);
     for(const track of song.midiData.tracks){
       if(JSON.stringify(track.notes.map(({pitch,startTick,durationTicks,velocity})=>({pitch,startTick,durationTicks,velocity})))!==

@@ -1132,7 +1132,8 @@
           [note.pitch-1,note.pitch+1,note.pitch-2,note.pitch+2].find(n=>n>=57&&n<=77&&chord.pcs.includes(n%12))??note.pitch;
         return {...note,pitch,durationTicks:Math.min(note.durationTicks,boundary-note.startTick)};
       });
-      result.splice(0,result.findIndex(note=>note.startTick>=boundary)<0?result.length:result.findIndex(note=>note.startTick>=boundary),...reprise);
+      const firstFollowing=result.findIndex(note=>note.startTick>=boundary);
+      result.splice(0,firstFollowing<0?result.length:firstFollowing,...reprise);
     }
     for(const [index,note] of result.entries()){
       const end=result[index+1]?.startTick??capacity;

@@ -97,6 +97,7 @@ async function main(){
         await next.click();
         await page.waitForURL('**#music-studio/'+routes[name]+'/'+id);
         if(name==='MIDIを編集する'){
+          await page.getByRole('button',{name:'AI（AI作曲）',exact:true}).click();
           const original=await snapshot();
           const edit='「Melody」の2小節目の音を半音上げる\n同じ範囲の音の強さを5上げる';
           const apply=page.getByRole('button',{name:'Apply（採用）',exact:true});

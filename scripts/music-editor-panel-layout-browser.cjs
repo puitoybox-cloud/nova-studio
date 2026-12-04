@@ -222,15 +222,18 @@ async function checkZoom() {
       }, minimumWidth);
       return settled.jsonValue();
     };
+    await page.evaluate(() => MusicStudio.editorZoom(2));
+    await page.waitForFunction(() => MusicStudio.state.midiEditor.view.zoom===3);
     await scroller().evaluate(element => {
       element.scrollLeft = Math.floor(element.scrollWidth / 2);
       element.dispatchEvent(new Event('scroll'));
     });
     const before = await position();
     assert.ok(before.fraction > .4, JSON.stringify(before));
-    await page.evaluate(() => MusicStudio.editorZoom(5));
+    await page.evaluate(() => MusicStudio.editorZoom(1));
     const after = await position(before.width);
-    assert.equal(after.zoom, before.zoom + 5);
+    assert.equal(before.zoom, 3);
+    assert.equal(after.zoom, 4);
     assert.ok(after.width > before.width);
     assert.ok(Math.abs(after.fraction - before.fraction) < .001, JSON.stringify({before,after}));
     assert.equal(after.ruler, after.offset);

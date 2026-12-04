@@ -18,6 +18,7 @@ on:
       - 'scripts/music-harmony-follow-browser.cjs'
       - 'scripts/music-wav-harmony-browser.cjs'
       - 'scripts/music-vocal-regeneration-browser.cjs'
+      - 'scripts/music-auto-mix-browser.cjs'
       - 'scripts/music-wav-harmony-fixture.py'
       - 'scripts/music-long-indexeddb-browser.js'
       - 'scripts/music-long-production-browser.js'
@@ -140,6 +141,7 @@ jobs:
           curl --retry 15 --retry-connrefused --retry-delay 1 -fsS \
             http://127.0.0.1:8790/music-studio.html -o /dev/null
           node scripts/music-vocal-regeneration-browser.cjs
+          node scripts/music-auto-mix-browser.cjs
       - name: Complete a Japanese song through Chromium and restore its audio
         env:
           NODE_PATH: ${{ runner.temp }}/nova-real-browser/node_modules

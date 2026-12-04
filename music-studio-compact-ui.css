@@ -646,3 +646,32 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
     padding-block: 12px;
   }
 }
+
+.music-production-shell .music-mode-panel :is(.music-master-focused, .music-mix-focused, .music-export-focused) :is(button, summary, select, input:not([type=checkbox])) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 44px;
+}
+.music-production-shell [data-final-player] > audio {
+  display: block;
+  width: min(100%, 560px);
+}
+
+.music-final-wave:not([hidden]) {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(96, minmax(0, 1fr));
+  align-items: center;
+  gap: 1px;
+  height: 52px;
+  margin-block: 5px;
+  background: #081421;
+}
+.music-final-wave > span { background: #a78bfa; }
+.music-final-wave::after {
+  position: absolute;
+  inset: 0 auto 0 var(--playhead, 0%);
+  width: 1px;
+  background: #f3f6ff;
+  content: '';
+}
