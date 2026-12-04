@@ -858,6 +858,94 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    }
   }
 
+  const layerHashes = {};
+  for (const kind of ['harmony', 'double', 'chorus']) {
+   const before = await snapshot(page);
+   for (const boundary of ['before', 'after']) {
+    await page.evaluate(async ({kind, boundary}) => {
+     const id = 'split-recovery';
+     await app.refresh();
+     const sourceId = (await repo.get(id)).longWavAssets[0].id;
+     if (boundary === 'before') {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value) {
+       const request = put.apply(this, arguments);
+       if (this.name === 'projects' && value?.projectId === id &&
+           value.longWavAssets.at(-1)?.vocalTake?.layerSource?.kind === kind) {
+        request.addEventListener('success', () => {
+         const keepAlive = () => { this.get(id).onsuccess = keepAlive; };
+         keepAlive();
+         window.layerHeld = true;
+        }, {once: true});
+       }
+       return request;
+      };
+     } else {
+      const write = repo.putLongWav;
+      repo.putLongWav = async (...args) => {
+       await write(...args);
+       window.layerHeld = true;
+       await new Promise(() => {});
+      };
+     }
+     void app.vocalLayerSave(id, sourceId, kind).then(result => { window.layerResult = result; });
+    }, {kind, boundary});
+    await page.waitForFunction(() => window.layerHeld || window.layerResult);
+    assert.equal(await page.evaluate(() => window.layerHeld), true, kind + ' did not reach ' + boundary + ' boundary');
+    await stop();
+    page = await open();
+    const restarted = await snapshot(page);
+    if (boundary === 'before') {
+     assert.deepEqual(restarted, before, kind + ' must roll back audio and history');
+     continue;
+    }
+    const retry = await page.evaluate(async kind => {
+     const id = 'split-recovery';
+     await app.refresh();
+     const project = await repo.get(id);
+     const source = project.longWavAssets[0], layer = project.longWavAssets.at(-1);
+     const edit = project.songVersions.edits.at(-1);
+     const result = await app.vocalLayerSave(id, source.id, kind);
+     if (!result.ok) throw Error(result.error);
+     const hash = async asset => Array.from(new Uint8Array(await crypto.subtle.digest(
+      'SHA-256', await (await app.pcmLoadLongWav(id, asset.id)).arrayBuffer()
+     )), byte => byte.toString(16).padStart(2, '0')).join('');
+     return {result, assetId: layer.id, edit, revision: project.revision,
+      receipt: layer.vocalTake.layerSource.editId,
+      session: project.songVersions.sessions.find(session => !session.endedAt).id,
+      expectedHash: layer.hashes[0], hash: await hash(layer),
+      originalHash: await hash(source), expectedOriginalHash: source.hashes[0]};
+    }, kind);
+    assert.equal(retry.result.alreadySaved, true);
+    assert.equal(retry.result.assetId, retry.assetId);
+    assert.equal(retry.edit.id, retry.receipt);
+    assert.equal(retry.edit.revision, retry.revision);
+    assert.equal(retry.edit.sessionId, retry.session);
+    assert.equal(retry.edit.source, 'vocal-editor');
+    assert.deepEqual(retry.edit.groups, ['audio']);
+    assert.equal(retry.hash, retry.expectedHash);
+    assert.equal(retry.originalHash, retry.expectedOriginalHash);
+    assert.notEqual(retry.hash, retry.originalHash);
+    assert.deepEqual(await snapshot(page), restarted, kind + ' retry must leave all records intact');
+    layerHashes[kind] = {hash: retry.hash, editId: retry.receipt, sessionId: retry.session};
+   }
+  }
+  const restoredLayers = await page.evaluate(async () => {
+   const restore = await app.restoreLongWavArchive(await app.createLongWavArchive(), {settings: false});
+   if (!restore.ok) throw Error(restore.error);
+   const project = restore.projects.find(p => p.longWavAssets?.some(asset => asset.vocalTake?.layerSource));
+   const layers = project.longWavAssets.filter(asset => asset.vocalTake?.layerSource);
+   return Object.fromEntries(await Promise.all(layers.map(async asset => {
+    const layer = asset.vocalTake.layerSource;
+    const edit = project.songVersions.edits.find(edit => edit.id === layer.editId);
+    const wav = await app.pcmLoadLongWav(project.projectId, asset.id);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await wav.arrayBuffer())),
+     byte => byte.toString(16).padStart(2, '0')).join('');
+    return [layer.kind, {hash, editId: edit.id, sessionId: edit.sessionId}];
+   })));
+  });
+  assert.deepEqual(restoredLayers, layerHashes);
+
   // Exercise the public recording rescue and deletion actions against the
   // same persistent databases, using real successful IndexedDB requests.
   const rescue = await page.evaluate(async () => {
