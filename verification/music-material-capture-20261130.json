@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-30 JST",
+  "passed": 1,
+  "failed": 0,
+  "acceptedCases": [
+    "Whole and selected MIDI and WAV materials and supported audio originals survive restart and isolated archive restore"
+  ],
+  "sourceHashes": {
+    "scripts/music-material-capture-browser.cjs": "39190db7e749aac9da00e021536f4351cbf38277125000033cc03d172cb6f741"
+  },
+  "runtimeHashes": {
+    "music-studio.js": "248f87eeb1f0257fdff98ef99d8b4ef1b946b02f04b1ae8853f551366df8944e",
+    "music-studio-midi.js": "8553c85cea75cca74792faa6ddd3516beed161a9c078901f1a4d2c047ee06ba6",
+    "music-studio-midi-parser.js": "3872d7bb4b9b808ace17be090e942b957ca28948c4de6a15bcbfc77a1153270c"
+  },
+  "observed": {
+    "wholeWavByteMatch": true,
+    "clips": 2,
+    "midiMaterials": 2,
+    "sourceUnchanged": true,
+    "restart": true,
+    "separateProfile": true,
+    "restoredAssets": 4,
+    "retainedReferences": 3,
+    "standaloneMidi": 2,
+    "standaloneWav": 3,
+    "projectJson": true,
+    "cancelledAndInvalidNoWrites": true,
+    "transactionRollback": true
+  }
+}

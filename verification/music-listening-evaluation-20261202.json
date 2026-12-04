@@ -1,0 +1,507 @@
+{
+  "date": "2026-12-02 JST",
+  "compositionBaseline": "42f12e4eba492a81b60ab9731d09ab51a031dc0a",
+  "model": "skytnt/midi-model-tv2o-medium",
+  "modelRevision": "0f8f265d4330f4e46527ac2313200254c5757f5f",
+  "browser": "Chrome for Testing Headless Shell 143.0.7499.4",
+  "recovery": "Complete profile close and reopen; Full WAV Archive restored with exact MIDI comparison.",
+  "scope": "The three primary masters are instrumental. Japanese lyrics are original supplied input. The character song has a separate Sinsy guide edition. Human listening ratings are pending.",
+  "songs": [
+    {
+      "id": "project-566afbf7",
+      "sections": [
+        {
+          "id": "intro",
+          "label": "イントロ",
+          "startMeasure": 1,
+          "endMeasure": 3,
+          "adopted": false
+        },
+        {
+          "id": "verse",
+          "label": "Aメロ",
+          "startMeasure": 4,
+          "endMeasure": 9,
+          "adopted": false
+        },
+        {
+          "id": "pre",
+          "label": "Bメロ",
+          "startMeasure": 10,
+          "endMeasure": 12,
+          "adopted": false
+        },
+        {
+          "id": "chorus",
+          "label": "サビ",
+          "startMeasure": 13,
+          "endMeasure": 18,
+          "adopted": false
+        },
+        {
+          "id": "verse2",
+          "label": "2番",
+          "startMeasure": 19,
+          "endMeasure": 30,
+          "adopted": false
+        },
+        {
+          "id": "bridge",
+          "label": "間奏",
+          "startMeasure": 31,
+          "endMeasure": 36,
+          "adopted": false
+        },
+        {
+          "id": "final",
+          "label": "ラスサビ",
+          "startMeasure": 37,
+          "endMeasure": 45,
+          "adopted": false
+        },
+        {
+          "id": "outro",
+          "label": "アウトロ",
+          "startMeasure": 46,
+          "endMeasure": 48,
+          "adopted": false
+        }
+      ],
+      "phrases": [
+        {
+          "first": 1,
+          "last": 3,
+          "seed": 91,
+          "chords": "D A Bm",
+          "conditioned": false
+        },
+        {
+          "first": 4,
+          "last": 9,
+          "seed": 148,
+          "chords": "D A Bm G D A",
+          "conditioned": true
+        },
+        {
+          "first": 10,
+          "last": 12,
+          "seed": 262,
+          "chords": "G Bm Em",
+          "conditioned": true
+        },
+        {
+          "first": 13,
+          "last": 18,
+          "seed": 319,
+          "chords": "D A Bm G D A",
+          "conditioned": true
+        },
+        {
+          "first": 19,
+          "last": 26,
+          "seed": 433,
+          "chords": "D A Bm G D A Bm G",
+          "conditioned": true
+        },
+        {
+          "first": 27,
+          "last": 30,
+          "seed": 585,
+          "chords": "D A Bm G",
+          "conditioned": true
+        },
+        {
+          "first": 31,
+          "last": 36,
+          "seed": 661,
+          "chords": "G Bm Em A G Bm",
+          "conditioned": true
+        },
+        {
+          "first": 37,
+          "last": 44,
+          "seed": 775,
+          "chords": "D A Bm G D A Bm G",
+          "conditioned": true
+        },
+        {
+          "first": 45,
+          "last": 45,
+          "seed": 927,
+          "chords": "D",
+          "conditioned": true
+        },
+        {
+          "first": 46,
+          "last": 48,
+          "seed": 946,
+          "chords": "D A Bm",
+          "conditioned": true
+        }
+      ],
+      "notes": [
+        [
+          "melody",
+          425
+        ],
+        [
+          "piano",
+          342
+        ],
+        [
+          "bass",
+          228
+        ],
+        [
+          "drums",
+          548
+        ]
+      ],
+      "bars": 48,
+      "title": "青にほどける",
+      "bpm": 128,
+      "key": "D",
+      "seconds": 90.8,
+      "sampleRate": 48000,
+      "channels": 2,
+      "sha256": {
+        "Master.wav": "803af8de7a5113ba7c9c1f2fc738b7ec531dcae9854580986e4d5f0dcf6db7f6",
+        "Project.nova": "db3c1ba81633d4e08f54fa0c9408f75ba19a21ea1ecfbafce1af3307d6727780",
+        "Song.mid": "2778b22c494029aa05395ab0b743949249aa220bdc7880fd363a98cc9b27b052",
+        "bass.wav": "9390a0e36e9f0669cfc6faab601966c0f29ec2783bdea4e2955f89a5318d37b4",
+        "drums.wav": "c75659df54dbc9598ea7720ac120f9aec9c9902bc26b82260c3b505782fc0219",
+        "melody.wav": "5b6aabef232691e1819eb63b2345336b3dc77fdc50791b17e4f0d468f8753a30",
+        "piano.wav": "83313cc366fdd33869dc072a9236505251c041d10e60aba421239f1f4a3a07fe"
+      },
+      "variant": "B"
+    },
+    {
+      "id": "project-b6a3509d",
+      "sections": [
+        {
+          "id": "intro",
+          "label": "イントロ",
+          "startMeasure": 1,
+          "endMeasure": 2,
+          "adopted": false
+        },
+        {
+          "id": "verse",
+          "label": "Aメロ",
+          "startMeasure": 3,
+          "endMeasure": 6,
+          "adopted": false
+        },
+        {
+          "id": "pre",
+          "label": "Bメロ",
+          "startMeasure": 7,
+          "endMeasure": 8,
+          "adopted": false
+        },
+        {
+          "id": "chorus",
+          "label": "サビ",
+          "startMeasure": 9,
+          "endMeasure": 12,
+          "adopted": false
+        },
+        {
+          "id": "verse2",
+          "label": "2番",
+          "startMeasure": 13,
+          "endMeasure": 20,
+          "adopted": false
+        },
+        {
+          "id": "bridge",
+          "label": "間奏",
+          "startMeasure": 21,
+          "endMeasure": 24,
+          "adopted": false
+        },
+        {
+          "id": "final",
+          "label": "ラスサビ",
+          "startMeasure": 25,
+          "endMeasure": 30,
+          "adopted": false
+        },
+        {
+          "id": "outro",
+          "label": "アウトロ",
+          "startMeasure": 31,
+          "endMeasure": 32,
+          "adopted": false
+        }
+      ],
+      "phrases": [
+        {
+          "first": 1,
+          "last": 2,
+          "seed": 91,
+          "chords": "Em C",
+          "conditioned": false
+        },
+        {
+          "first": 3,
+          "last": 6,
+          "seed": 129,
+          "chords": "Em C G D",
+          "conditioned": true
+        },
+        {
+          "first": 7,
+          "last": 8,
+          "seed": 205,
+          "chords": "Am C",
+          "conditioned": true
+        },
+        {
+          "first": 9,
+          "last": 12,
+          "seed": 243,
+          "chords": "Em C G D",
+          "conditioned": true
+        },
+        {
+          "first": 13,
+          "last": 20,
+          "seed": 319,
+          "chords": "Em C G D Em C G D",
+          "conditioned": true
+        },
+        {
+          "first": 21,
+          "last": 24,
+          "seed": 471,
+          "chords": "Am C F#dim Bm",
+          "conditioned": true
+        },
+        {
+          "first": 25,
+          "last": 30,
+          "seed": 547,
+          "chords": "Em C G D Em C",
+          "conditioned": true
+        },
+        {
+          "first": 31,
+          "last": 32,
+          "seed": 661,
+          "chords": "Em C",
+          "conditioned": true
+        }
+      ],
+      "notes": [
+        [
+          "melody",
+          192
+        ],
+        [
+          "piano",
+          228
+        ],
+        [
+          "bass",
+          152
+        ],
+        [
+          "drums",
+          367
+        ]
+      ],
+      "bars": 32,
+      "title": "窓辺の灯り",
+      "bpm": 84,
+      "key": "Em",
+      "seconds": 92.22858333333333,
+      "sampleRate": 48000,
+      "channels": 2,
+      "sha256": {
+        "Master.wav": "b0fb9008340b001d28d2c9d0155ed98ec4eb3c764fc74482d2a22a1b77c49012",
+        "Project.nova": "5af38fb9dc5b6687b12a0a3b5a86f2a6dba7b76a3272e76aad42adf44b7a2fc8",
+        "Song.mid": "5e6f0a2bc1bae07302537895a0ee61c7be9d94d3bdf962bd0262c275262ca980",
+        "bass.wav": "d9afaa7a4e7c5e944c426d67f82b0c3cf84d2523a0b8a1edb4a519a670c83c48",
+        "drums.wav": "672e469477d599782946a07c516b6eeed270284af88ede0f64ac7e01d0df3285",
+        "melody.wav": "b1d7b7150afab2f30ca993b37fd53c6d7719ef7581b9bccfbc3c36ac88f931a6",
+        "piano.wav": "97b58443a8d4b364471deb72256e61a1a63a656020a541b1e77288e2c7264fb6"
+      },
+      "variant": "B"
+    },
+    {
+      "id": "project-c053db27",
+      "sections": [
+        {
+          "id": "intro",
+          "label": "イントロ",
+          "startMeasure": 1,
+          "endMeasure": 2,
+          "adopted": false
+        },
+        {
+          "id": "verse",
+          "label": "Aメロ",
+          "startMeasure": 3,
+          "endMeasure": 7,
+          "adopted": false
+        },
+        {
+          "id": "pre",
+          "label": "Bメロ",
+          "startMeasure": 8,
+          "endMeasure": 10,
+          "adopted": false
+        },
+        {
+          "id": "chorus",
+          "label": "サビ",
+          "startMeasure": 11,
+          "endMeasure": 15,
+          "adopted": false
+        },
+        {
+          "id": "verse2",
+          "label": "2番",
+          "startMeasure": 16,
+          "endMeasure": 25,
+          "adopted": false
+        },
+        {
+          "id": "bridge",
+          "label": "間奏",
+          "startMeasure": 26,
+          "endMeasure": 30,
+          "adopted": false
+        },
+        {
+          "id": "final",
+          "label": "ラスサビ",
+          "startMeasure": 31,
+          "endMeasure": 37,
+          "adopted": false
+        },
+        {
+          "id": "outro",
+          "label": "アウトロ",
+          "startMeasure": 38,
+          "endMeasure": 40,
+          "adopted": false
+        }
+      ],
+      "phrases": [
+        {
+          "first": 1,
+          "last": 2,
+          "seed": 91,
+          "chords": "A E",
+          "conditioned": false
+        },
+        {
+          "first": 3,
+          "last": 7,
+          "seed": 129,
+          "chords": "A E F#m D A",
+          "conditioned": true
+        },
+        {
+          "first": 8,
+          "last": 10,
+          "seed": 224,
+          "chords": "D F#m Bm",
+          "conditioned": true
+        },
+        {
+          "first": 11,
+          "last": 15,
+          "seed": 281,
+          "chords": "A E F#m D A",
+          "conditioned": true
+        },
+        {
+          "first": 16,
+          "last": 23,
+          "seed": 376,
+          "chords": "A E F#m D A E F#m D",
+          "conditioned": true
+        },
+        {
+          "first": 24,
+          "last": 25,
+          "seed": 528,
+          "chords": "A E",
+          "conditioned": true
+        },
+        {
+          "first": 26,
+          "last": 30,
+          "seed": 566,
+          "chords": "D F#m Bm E D",
+          "conditioned": true
+        },
+        {
+          "first": 31,
+          "last": 37,
+          "seed": 661,
+          "chords": "A E F#m D A E F#m",
+          "conditioned": true
+        },
+        {
+          "first": 38,
+          "last": 40,
+          "seed": 794,
+          "chords": "A E F#m",
+          "conditioned": true
+        }
+      ],
+      "notes": [
+        [
+          "melody",
+          460
+        ],
+        [
+          "piano",
+          282
+        ],
+        [
+          "bass",
+          188
+        ],
+        [
+          "drums",
+          457
+        ]
+      ],
+      "bars": 40,
+      "title": "まがり角の星",
+      "bpm": 108,
+      "key": "A",
+      "seconds": 89.68889583333333,
+      "sampleRate": 48000,
+      "channels": 2,
+      "sha256": {
+        "Master.wav": "874ff66d261accb2b6c213788dc5512d52662f4ec17f47cda35447947705dd5b",
+        "Project.nova": "c0b402acc09b769ab55e345ab6c16fe1f6739b996dc4f55b11897f56150d2121",
+        "Song.mid": "c13851625275c9b05c8796967f9ac7ee16b11ebc104fd75848f0541164a81d6b",
+        "bass.wav": "6538c1dacddae290cfa4817b45837ff53559b61da28e86ef36847776d0332c99",
+        "drums.wav": "b1d603739a2011205899a107c4ee3405f3f88e5655d34d1d76b0481da8fe0084",
+        "melody.wav": "4e1f07c4b30ab7cf69c41e7b43e67cdb7eb39cff8e183ea5ca1bb588d4ce5d62",
+        "piano.wav": "198e36d334361c63b5323bd1e2dcdef19157928afdcc4a55ac6515f375aeb1f6"
+      },
+      "variant": "B",
+      "guideVocal": {
+        "engine": "Sinsy 0.92 / NIT-SONG070-F001",
+        "leadNotes": 57,
+        "chorusHarmonyNotes": 14,
+        "scope": "Manually aligned four Japanese lines. Voice pitches selected from nearby SkyTNT melody notes. Lower harmony is chorus-only.",
+        "sha256": {
+          "Sinsy-Chorus-Harmony.wav": "763945808df4d1182b0e358fa2bc4b0188b25c23a0bb1c8203ffb14ba5743b7e",
+          "Sinsy-Guide-Master.wav": "c4ca12906f9dfe829018654835d57fb4448eb392c2d06fa99eeb0aa0d2be5c5b",
+          "Sinsy-Guide-Project.nova": "9345b43f277459210a41605a9e366e33f2d082479f23908c7815d293794eb201",
+          "Sinsy-Guide-Song.mid": "c1a96436d1472df9ffa2354c3adb2cefd0fedb26def0cf39250a71f02f1abb72",
+          "Sinsy-Lead.wav": "840cc1f8843fc2e592c0c5f05a257562dfd7bdd96848b7aaaa5fc7d75db7b4f7"
+        }
+      }
+    }
+  ]
+}
