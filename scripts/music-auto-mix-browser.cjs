@@ -29,6 +29,16 @@ async function run() {
     let page = await open();
     const fixture = await page.evaluate(async () => {
       const a = MusicStudio, repo = a.indexedDbRepository(), id = 'automatic-mix';
+      const compareAndPut = repo.compareAndPut;
+      repo.compareAndPut = async function (project, ...args) {
+        const result = await compareAndPut.call(this, project, ...args);
+        if (window.dropAutoMixNotification && project.finalExportHistory?.at(-1)?.plan.autoMix) {
+          window.committedMix = project.finalExportHistory.at(-1).id;
+          await new Promise(() => {});
+        }
+        return result;
+      };
+      a.setRepository(repo);
       const notes = (prefix, pitches, durationTicks=360) => pitches.map((pitch, index) =>
         ({ id: prefix + index, pitch, startTick: index * 480, durationTicks, velocity: 82 }));
       let project = a.makeProject({ projectId: id, projectName: '朝の光', bpm: 100, key: 'C', midiData: {
@@ -161,11 +171,31 @@ async function run() {
       await page.locator('[id="' + name + '"]').evaluate(node => node.click());
       await (await download).saveAs(join(process.env.NOVA_AUTO_MIX_OUTPUT, name));
     }
-    const saved = await page.evaluate(async id => {
-      const result = await MusicStudio.finalSave(id);
-      if (!result.ok) throw Error(result.error);
-      return result.project.finalExportHistory.at(-1).id;
+    await page.evaluate(async id => {
+      const a = MusicStudio, repo = a.indexedDbRepository();
+      const previous = await repo.get(id);
+      const put = IDBObjectStore.prototype.put;
+      try {
+        IDBObjectStore.prototype.put = function (value) {
+          const request = put.apply(this, arguments);
+          if (this.name === 'projects' && value?.projectId === id &&
+            value.finalExportHistory?.at(-1)?.plan.autoMix) {
+            request.addEventListener('success', () => this.transaction.abort(), {once:true});
+          }
+          return request;
+        };
+        const failed = await a.finalSave(id);
+        if (failed.ok || JSON.stringify(await repo.get(id)) !== JSON.stringify(previous)) {
+          throw Error('interrupted Mix save changed the stored project');
+        }
+      } finally {
+        IDBObjectStore.prototype.put = put;
+      }
+      window.dropAutoMixNotification = true;
+      void a.finalSave(id);
     }, fixture.id);
+    await page.waitForFunction(() => typeof window.committedMix === 'string');
+    const saved = await page.evaluate(() => window.committedMix);
     await context.close();
     page = await open();
     const verified = await page.evaluate(async ({ fixture, saved, observed }) => {
@@ -193,7 +223,7 @@ async function run() {
       const copy = restored.projects.find(project => project.projectId !== fixture.id && project.finalExportHistory?.length);
       if (!copy) throw Error('no independent restored project');
       await compare(await a.finalReplay(copy.projectId, copy.finalExportHistory.at(-1).id));
-      return { restart: true, archive: true, reusedStems: stems.length };
+      return { restart: true, archive: true, reusedStems: stems.length, mixRollback:true, lostNotificationRetry:true };
     }, { fixture, saved, observed });
     console.log(JSON.stringify({ ...observed, ...verified, legacy, harmonyRegions:chord.regions }));
   } finally {
