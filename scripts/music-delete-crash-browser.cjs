@@ -1,6 +1,17 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),{spawn}=require('node:child_process'),{once}=require('node:events'),{createHash}=require('node:crypto'),{chromium}=require('playwright');
 const {waitForDevToolsPort}=require('./music-chromium-devtools-port.cjs');
+function recoveryBrowser(server){
+ const origin='http://127.0.0.1:'+server.address().port,dir=fs.mkdtempSync('/tmp/nova-delete-crash-');let child,connection;
+ async function stop(){if(!child)return;if(child.exitCode!==null||child.signalCode!==null){child=null;return}const exit=once(child,'exit');process.kill(-child.pid,'SIGKILL');const result=await exit;assert.equal(result[1],'SIGKILL');child=null;connection=null}
+ async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'});assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
+ return {dir,open,stop,connection:()=>connection};
+}
+  async function snapshot(page){return page.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(app.DB_NAME);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+   async function encode(x){if(x instanceof Blob)return{blob:Array.from(new Uint8Array(await x.arrayBuffer())),type:x.type};if(x instanceof ArrayBuffer)return{bytes:Array.from(new Uint8Array(x))};if(ArrayBuffer.isView(x))return{bytes:Array.from(new Uint8Array(x.buffer,x.byteOffset,x.byteLength))};if(Array.isArray(x))return Promise.all(x.map(encode));if(x&&typeof x==='object')return Object.fromEntries(await Promise.all(Object.entries(x).map(async([k,v])=>[k,await encode(v)])));return x}
+   try{return Object.fromEntries(await Promise.all(Array.from(db.objectStoreNames).map(async name=>{const rows=await new Promise((resolve,reject)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});return[name,await encode(rows)]})))}finally{db.close()}
+  })}
 test('journal and backup deletions roll back on SIGKILL and commit completely on retry',{timeout:120000},async()=>{
  let archivePrefix,archiveLength;
  const source=fs.readFileSync('music-studio.js'),server=http.createServer((req,res)=>{
@@ -10,9 +21,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    return; // Hold the remaining bytes until Chromium is killed.
   }
   res.writeHead(200,{'Content-Type':req.url==='/app.js'?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});res.end(req.url==='/app.js'?source:'<!doctype html><body>Delete recovery</body>')});await new Promise(r=>server.listen(0,'127.0.0.1',r));
- const origin='http://127.0.0.1:'+server.address().port,dir=fs.mkdtempSync('/tmp/nova-delete-crash-');let child,connection;
- async function stop(){if(!child)return;if(child.exitCode!==null||child.signalCode!==null){child=null;return}const exit=once(child,'exit');process.kill(-child.pid,'SIGKILL');const result=await exit;assert.equal(result[1],'SIGKILL');child=null;connection=null}
- async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'});assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
+ const {dir,open,stop,connection}=recoveryBrowser(server);
  try{
   let page=await open();
   await page.evaluate(async()=>{const meta={id:'journal',owner:'song',next:0,consumed:0,frames:0,rate:48000,updatedAt:1,closed:false};await repo.createVocalJournal(meta);await repo.appendVocalJournal('journal',0,new Int16Array([11,-22,33]).buffer,{test:'bytes'});const m=await repo.getVocalJournal('journal');await repo.sealVocalJournal('journal',m);await repo.putAutoBackup({backupId:'protected',createdAt:'2026-11-05T00:00:00Z',snapshot:{sentinel:'retained'}})});
@@ -186,11 +195,6 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    await repo.appendVocalJournal('archive-journal',0,bytes,[hash]);await repo.sealVocalJournal('archive-journal',await repo.getVocalJournal('archive-journal'));
    return Array.from(new Uint8Array(await (await app.createLongWavArchive()).arrayBuffer()));
   });
-  async function snapshot(page){return page.evaluate(async()=>{
-   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open(app.DB_NAME);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
-   async function encode(x){if(x instanceof Blob)return{blob:Array.from(new Uint8Array(await x.arrayBuffer())),type:x.type};if(x instanceof ArrayBuffer)return{bytes:Array.from(new Uint8Array(x))};if(ArrayBuffer.isView(x))return{bytes:Array.from(new Uint8Array(x.buffer,x.byteOffset,x.byteLength))};if(Array.isArray(x))return Promise.all(x.map(encode));if(x&&typeof x==='object')return Object.fromEntries(await Promise.all(Object.entries(x).map(async([k,v])=>[k,await encode(v)])));return x}
-   try{return Object.fromEntries(await Promise.all(Array.from(db.objectStoreNames).map(async name=>{const rows=await new Promise((resolve,reject)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});return[name,await encode(rows)]})))}finally{db.close()}
-  })}
   const archiveBaseline=await snapshot(page);
   await page.evaluate(()=>{
    const read=repo.getLongWav.bind(repo);
@@ -220,7 +224,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.equal(switched.ok,false,'stale Archive must not reach the download');
   await page.evaluate(()=>app.refresh());
   const downloadDir=fs.mkdtempSync(dir+'/downloads-');
-  const cdp=await connection.newBrowserCDPSession();
+  const cdp=await connection().newBrowserCDPSession();
   await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:downloadDir,eventsEnabled:true});
   archiveLength=archiveBytes.length;
   archivePrefix=Buffer.from(archiveBytes.slice(0,Math.floor(archiveLength/2)));
@@ -859,94 +863,6 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    }
   }
 
-  const layerHashes = {};
-  for (const kind of ['harmony', 'double', 'chorus']) {
-   const before = await snapshot(page);
-   for (const boundary of ['before', 'after']) {
-    await page.evaluate(async ({kind, boundary}) => {
-     const id = 'split-recovery';
-     await app.refresh();
-     const sourceId = (await repo.get(id)).longWavAssets[0].id;
-     if (boundary === 'before') {
-      const put = IDBObjectStore.prototype.put;
-      IDBObjectStore.prototype.put = function (value) {
-       const request = put.apply(this, arguments);
-       if (this.name === 'projects' && value?.projectId === id &&
-           value.longWavAssets.at(-1)?.vocalTake?.layerSource?.kind === kind) {
-        request.addEventListener('success', () => {
-         const keepAlive = () => { this.get(id).onsuccess = keepAlive; };
-         keepAlive();
-         window.layerHeld = true;
-        }, {once: true});
-       }
-       return request;
-      };
-     } else {
-      const write = repo.putLongWav;
-      repo.putLongWav = async (...args) => {
-       await write(...args);
-       window.layerHeld = true;
-       await new Promise(() => {});
-      };
-     }
-     void app.vocalLayerSave(id, sourceId, kind).then(result => { window.layerResult = result; });
-    }, {kind, boundary});
-    await page.waitForFunction(() => window.layerHeld || window.layerResult);
-    assert.equal(await page.evaluate(() => window.layerHeld), true, kind + ' did not reach ' + boundary + ' boundary');
-    await stop();
-    page = await open();
-    const restarted = await snapshot(page);
-    if (boundary === 'before') {
-     assert.deepEqual(restarted, before, kind + ' must roll back audio and history');
-     continue;
-    }
-    const retry = await page.evaluate(async kind => {
-     const id = 'split-recovery';
-     await app.refresh();
-     const project = await repo.get(id);
-     const source = project.longWavAssets[0], layer = project.longWavAssets.at(-1);
-     const edit = project.songVersions.edits.at(-1);
-     const result = await app.vocalLayerSave(id, source.id, kind);
-     if (!result.ok) throw Error(result.error);
-     const hash = async asset => Array.from(new Uint8Array(await crypto.subtle.digest(
-      'SHA-256', await (await app.pcmLoadLongWav(id, asset.id)).arrayBuffer()
-     )), byte => byte.toString(16).padStart(2, '0')).join('');
-     return {result, assetId: layer.id, edit, revision: project.revision,
-      receipt: layer.vocalTake.layerSource.editId,
-      session: project.songVersions.sessions.find(session => !session.endedAt).id,
-      expectedHash: layer.hashes[0], hash: await hash(layer),
-      originalHash: await hash(source), expectedOriginalHash: source.hashes[0]};
-    }, kind);
-    assert.equal(retry.result.alreadySaved, true);
-    assert.equal(retry.result.assetId, retry.assetId);
-    assert.equal(retry.edit.id, retry.receipt);
-    assert.equal(retry.edit.revision, retry.revision);
-    assert.equal(retry.edit.sessionId, retry.session);
-    assert.equal(retry.edit.source, 'vocal-editor');
-    assert.deepEqual(retry.edit.groups, ['audio']);
-    assert.equal(retry.hash, retry.expectedHash);
-    assert.equal(retry.originalHash, retry.expectedOriginalHash);
-    assert.notEqual(retry.hash, retry.originalHash);
-    assert.deepEqual(await snapshot(page), restarted, kind + ' retry must leave all records intact');
-    layerHashes[kind] = {hash: retry.hash, editId: retry.receipt, sessionId: retry.session};
-   }
-  }
-  const restoredLayers = await page.evaluate(async () => {
-   const restore = await app.restoreLongWavArchive(await app.createLongWavArchive(), {settings: false});
-   if (!restore.ok) throw Error(restore.error);
-   const project = restore.projects.find(p => p.longWavAssets?.some(asset => asset.vocalTake?.layerSource));
-   const layers = project.longWavAssets.filter(asset => asset.vocalTake?.layerSource);
-   return Object.fromEntries(await Promise.all(layers.map(async asset => {
-    const layer = asset.vocalTake.layerSource;
-    const edit = project.songVersions.edits.find(edit => edit.id === layer.editId);
-    const wav = await app.pcmLoadLongWav(project.projectId, asset.id);
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await wav.arrayBuffer())),
-     byte => byte.toString(16).padStart(2, '0')).join('');
-    return [layer.kind, {hash, editId: edit.id, sessionId: edit.sessionId}];
-   })));
-  });
-  assert.deepEqual(restoredLayers, layerHashes);
-
   // Exercise the public recording rescue and deletion actions against the
   // same persistent databases, using real successful IndexedDB requests.
   const rescue = await page.evaluate(async () => {
@@ -1171,6 +1087,123 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    if(!range)assert.equal(result.wholeHashMatch,true);
    assert.deepEqual(await snapshot(page),committed,'WAV material retry must retain both IDs and bytes');
   }
+
+ }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('vocal layers retain one WAV and one edit after SIGKILL and Archive restoration',{timeout:120000},async()=>{
+ const source=fs.readFileSync('music-studio.js');
+ const server=http.createServer((req,res)=>{
+  res.writeHead(200,{'Content-Type':req.url==='/app.js'?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});
+  res.end(req.url==='/app.js'?source:'<!doctype html><body>Vocal layer recovery</body>');
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const {dir,open,stop}=recoveryBrowser(server);
+ try{
+  let page=await open();
+  await page.evaluate(async()=>{
+   const id='layer-recovery',journal='layer-journal',rate=8000;
+   await repo.put(app.makeProject({projectId:id,projectName:'Layer recovery'}));
+   await app.refresh();
+   await repo.createVocalJournal({id:journal,owner:id,format:'nova-vocal-journal-v1',
+    rate,startTick:0,latencyMs:0,next:0,frames:0,consumed:0,updatedAt:1,closed:false});
+   const samples=Int16Array.from({length:rate/4},(_,i)=>Math.round(8000*Math.sin(2*Math.PI*220*i/rate)));
+   const digest=await crypto.subtle.digest('SHA-256',samples);
+   const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   await repo.appendVocalJournal(journal,0,samples.buffer,[hash]);
+   await repo.sealVocalJournal(journal,await repo.getVocalJournal(journal));
+   const take=await app.vocalRecoverJournal(journal);
+   if(!take.ok)throw Error(take.error);
+   const session=await app.productionSessionSave(id,'start','Layer recovery');
+   if(!session.ok)throw Error(session.error);
+  });
+  const layerHashes = {};
+  for (const kind of ['harmony', 'double', 'chorus']) {
+   const before = await snapshot(page);
+   for (const boundary of ['before', 'after']) {
+    await page.evaluate(async ({kind, boundary}) => {
+     const id = 'layer-recovery';
+     await app.refresh();
+     const sourceId = (await repo.get(id)).longWavAssets[0].id;
+     if (boundary === 'before') {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value) {
+       const request = put.apply(this, arguments);
+       if (this.name === 'projects' && value?.projectId === id &&
+           value.longWavAssets.at(-1)?.vocalTake?.layerSource?.kind === kind) {
+        request.addEventListener('success', () => {
+         const keepAlive = () => { this.get(id).onsuccess = keepAlive; };
+         keepAlive();
+         window.layerHeld = true;
+        }, {once: true});
+       }
+       return request;
+      };
+     } else {
+      const write = repo.putLongWav;
+      repo.putLongWav = async (...args) => {
+       await write(...args);
+       window.layerHeld = true;
+       await new Promise(() => {});
+      };
+     }
+     void app.vocalLayerSave(id, sourceId, kind).then(result => { window.layerResult = result; });
+    }, {kind, boundary});
+    await page.waitForFunction(() => window.layerHeld || window.layerResult);
+    assert.equal(await page.evaluate(() => window.layerHeld), true, kind + ' did not reach ' + boundary + ' boundary');
+    await stop();
+    page = await open();
+    const restarted = await snapshot(page);
+    if (boundary === 'before') {
+     assert.deepEqual(restarted, before, kind + ' must roll back audio and history');
+     continue;
+    }
+    const retry = await page.evaluate(async kind => {
+     const id = 'layer-recovery';
+     await app.refresh();
+     const project = await repo.get(id);
+     const source = project.longWavAssets[0], layer = project.longWavAssets.at(-1);
+     const edit = project.songVersions.edits.at(-1);
+     const result = await app.vocalLayerSave(id, source.id, kind);
+     if (!result.ok) throw Error(result.error);
+     const hash = async asset => Array.from(new Uint8Array(await crypto.subtle.digest(
+      'SHA-256', await (await app.pcmLoadLongWav(id, asset.id)).arrayBuffer()
+     )), byte => byte.toString(16).padStart(2, '0')).join('');
+     return {result, assetId: layer.id, edit, revision: project.revision,
+      receipt: layer.vocalTake.layerSource.editId,
+      session: project.songVersions.sessions.find(session => !session.endedAt).id,
+      expectedHash: layer.hashes[0], hash: await hash(layer),
+      originalHash: await hash(source), expectedOriginalHash: source.hashes[0]};
+    }, kind);
+    assert.equal(retry.result.alreadySaved, true);
+    assert.equal(retry.result.assetId, retry.assetId);
+    assert.equal(retry.edit.id, retry.receipt);
+    assert.equal(retry.edit.revision, retry.revision);
+    assert.equal(retry.edit.sessionId, retry.session);
+    assert.equal(retry.edit.source, 'vocal-editor');
+    assert.deepEqual(retry.edit.groups, ['audio']);
+    assert.equal(retry.hash, retry.expectedHash);
+    assert.equal(retry.originalHash, retry.expectedOriginalHash);
+    assert.notEqual(retry.hash, retry.originalHash);
+    assert.deepEqual(await snapshot(page), restarted, kind + ' retry must leave all records intact');
+    layerHashes[kind] = {hash: retry.hash, editId: retry.receipt, sessionId: retry.session};
+   }
+  }
+  const restoredLayers = await page.evaluate(async () => {
+   const restore = await app.restoreLongWavArchive(await app.createLongWavArchive(), {settings: false});
+   if (!restore.ok) throw Error(restore.error);
+   const project = restore.projects.find(p => p.longWavAssets?.some(asset => asset.vocalTake?.layerSource));
+   const layers = project.longWavAssets.filter(asset => asset.vocalTake?.layerSource);
+   return Object.fromEntries(await Promise.all(layers.map(async asset => {
+    const layer = asset.vocalTake.layerSource;
+    const edit = project.songVersions.edits.find(edit => edit.id === layer.editId);
+    const wav = await app.pcmLoadLongWav(project.projectId, asset.id);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await wav.arrayBuffer())),
+     byte => byte.toString(16).padStart(2, '0')).join('');
+    return [layer.kind, {hash, editId: edit.id, sessionId: edit.sessionId}];
+   })));
+  });
+  assert.deepEqual(restoredLayers, layerHashes);
 
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
 });

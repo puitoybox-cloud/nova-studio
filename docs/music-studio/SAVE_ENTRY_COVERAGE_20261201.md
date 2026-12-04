@@ -82,3 +82,14 @@ commit直後に完了通知を受け取れない場合は、再起動後に同�
 ボーカル補正の他の入口、各Undo/Redoおよび複数操作をまたいだ再試行、
 Intel Macのファイル保存とiCloud・外付けSSDなどは残存条件として扱う。
 MS22-A04とMS30-A02の状態はopen。
+
+## Draft PR #733の追試（2026-12-04 JST）
+
+[実Chromiumの強制終了試験](../../scripts/music-delete-crash-browser.cjs)で、以下の保存を入口別に照合した。
+
+| 入口 | 再起動後に照合した結果 |
+|---|---|
+| Harmony・Double・Chorus | IndexedDB書き込み途中のSIGKILLでは全ストアが保存前の状態に戻る。commit直後に終了した場合、直後の同一操作は保存済みのテイクを返す。原音・声部WAVのSHA-256、編集ID、Session ID、リビジョンと全ストアを比較した。Full WAV Archiveの復元後も3声部のWAVハッシュと履歴IDが一致した。 |
+| 作業Checkpoint・完成Checkpoint・日次記録 | 書き込み途中のSIGKILLでは保存前の曲を保持した。commit直後のSIGKILLから再起動し、同じ内容を直後に再試行しても、既存の記録IDとreceipt IDを保持し、リビジョンや履歴が増えなかった。 |
+
+再試行で再利用するのは、最後の保存と一致する場合。別の変更をまたいだ再試行、保存先切替、ネイティブ保存先、残る音声編集・書き出し・管理データの入口は引き続き要検証。MS22-A04とMS30-A02はopen。

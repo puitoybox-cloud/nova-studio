@@ -69,8 +69,16 @@ def metrics(expected, midi):
         *inputs, onset_tolerance=.075, pitch_tolerance=50, offset_ratio=None)
     timed = mir_eval.transcription.precision_recall_f1_overlap(
         *inputs, onset_tolerance=.075, pitch_tolerance=50, offset_ratio=.2)
+    matched = mir_eval.transcription.match_notes(
+        *inputs, onset_tolerance=.075, pitch_tolerance=50, offset_ratio=None)
+    onset_errors = [abs(reference[i, 0] - estimates[j, 0]) * 1000 for i, j in matched]
+    offset_errors = [abs(reference[i, 1] - estimates[j, 1]) * 1000 for i, j in matched]
     return dict(expected=len(expected), detected=len(detected), precision=round(onset[0], 4),
-                recall=round(onset[1], 4), f1=round(onset[2], 4), onsetOffsetF1=round(timed[2], 4))
+                recall=round(onset[1], 4), f1=round(onset[2], 4), onsetOffsetF1=round(timed[2], 4),
+                matched=len(matched), missed=len(expected) - len(matched),
+                extra=len(detected) - len(matched),
+                medianOnsetErrorMs=round(float(np.median(onset_errors)), 2) if matched else None,
+                medianOffsetErrorMs=round(float(np.median(offset_errors)), 2) if matched else None)
 
 
 def performance_cases(manifest):
