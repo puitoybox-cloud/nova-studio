@@ -5375,7 +5375,8 @@
   function editorSetZoom(zoom){
     const session=state.midiEditor;if(!session||!Number.isFinite(zoom))return;
     const view=session.view||(session.view={zoom:1,pitchMin:48,pitchMax:72});
-    const next=Math.max(1,Math.min(30,zoom));if(next===view.zoom)return;
+    const next=Math.max(1,Math.min(30,zoom));
+    if(next===view.zoom){persistEditorView();repaintEditor();return;}
     const before=root.document?.querySelector?.('.music-piano-scroll');
     const left=before?.scrollWidth>0?before.scrollLeft/before.scrollWidth:0;
     view.zoom=next;session.viewInteractionStarted=true;
