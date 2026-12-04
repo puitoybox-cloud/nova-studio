@@ -230,13 +230,13 @@ def anchored_lyric_pattern(required, slots):
     return f'^{anchors}{subsequent}{{2,{ending}}}$'
 
 
-def plan_lyric_scene(port, instruction, source):
+def plan_lyric_scene(port, instruction, source, required, slots):
     """Choose a concrete scene and action before fitting the reading to notes."""
     fields = {'scene': {'type':'string'}, 'action': {'type':'string'}}
     body = {
         'messages': [
-            {'role':'system', 'content':'日本語の作詞の構想を作る。歌詞そのものではなく、誰が何を見たりする場面かをsceneに書く。次に、場面を動かす一つの動作をactionに短く書く。指定がAメロなら状況、Bメロなら変化、サビなら中心感情を優先する。'},
-            {'role':'user', 'content':json.dumps({'作詞指示':instruction,'参考歌詞':source}, ensure_ascii=False)},
+            {'role':'system', 'content':'日本語の作詞の構想を作る。歌詞そのものではなく、誰が何を見たりする場面かをsceneに書く。次に、歌い手か登場人物が何をするかを、短い終止形の動詞を使ってactionに書く。指定の読みを場面の意味に結び付ける。指定がAメロなら状況、Bメロなら変化、サビなら中心感情を優先する。'},
+            {'role':'user', 'content':json.dumps({'作詞指示':instruction,'参考歌詞':source,'必須の読み':required,'音符数':slots}, ensure_ascii=False)},
         ],
         'response_format':{'type':'json_schema','json_schema':{'name':'lyric_scene','schema':{
             'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}}},
@@ -278,8 +278,8 @@ def draft_japanese_lyrics(port, data):
     if required:
         prompt['必ずそのまま含める読み'] = required
     if anchored:
-        prompt['場面の構想'] = plan_lyric_scene(port, instruction, source)
-        prompt['構造'] = '指定順の読みを使い、必要な箇所を助詞で結ぶ。最後に構想の動作を短く歌う。'
+        prompt['場面の構想'] = plan_lyric_scene(port, instruction, source, required, slots)
+        prompt['構造'] = '指定の読みを順番に一度ずつ使い、必要な箇所に助詞を入れる。歌い手か登場人物が何をするか、一つの短い終止形の動詞で言い切る。語を並べたり、助詞や動詞の途中で止めたりしない。'
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['text'],
               'properties': {'text': {'type': 'string', 'pattern': anchored or lyric_mora_pattern(slots)}}}
     body = {
@@ -321,8 +321,11 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('required-reading-missing')
                 if anchored and not re.fullmatch(anchored, spelling):
                     raise ValueError('required-readings-need-connected-phrase')
-                if anchored and spelling.endswith(('ーー', 'っ', 'ーっ')):
-                    raise ValueError('incomplete-lyric-phrase')
+                if anchored:
+                    if any(spelling.count(term) > sum(anchor.count(term) for anchor in required) for term in set(required)):
+                        raise ValueError('repeated-required-lyric-reading')
+                    if spelling.endswith(('ーー', 'っ', 'を', 'へ')):
+                        raise ValueError('incomplete-lyric-phrase')
                 tokens.extend(['~'] * (slots - len(tokens)))
                 return {'draft': {'text': text, 'tokens': tokens}, 'rejectedAttempts': failures,
                         'model': str(reply.get('model', 'local'))[:120], 'provider': 'loopback'}
@@ -334,7 +337,8 @@ def draft_japanese_lyrics(port, data):
                 guidance = {
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
                     'required-readings-need-connected-phrase': '指定順の読みを使い、構想に合う短い述語で結んでください。',
-                    'incomplete-lyric-phrase': '途中で切れない言葉で歌詞を結んでください。',
+                    'incomplete-lyric-phrase': '最後を助詞や語の途中にせず、場面の動作を短い終止形で言い切ってください。',
+                    'repeated-required-lyric-reading': '必須の読みは指定された回数だけにして、最後に場面の動作を入れてください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',
                     'invalid-kana-reading': '小書きかなと長音の位置を見直してください。',
                     'mora-overflow': '助詞や修飾語を減らして、短いひと続きの歌詞にしてください。',
@@ -507,7 +511,17 @@ def handler(options, port, token):
             if not self.allowed(): return self.send_error(403)
             if not self.authenticated(): return self.pairing_page()
             if self.path == '/__nova_generation/status':
-                return self.reply(200, {'token': token, 'semanticSearch': bool(semantic_ranker and not remote), 'composer': bool(options.weights), 'planner': bool(selection or getattr(options, 'planner_port', None)), 'plannerProfile': selection.active() if selection and not remote else None, 'singer': bool(options.sinsy and options.dictionary and options.voice), 'localOnly': not remote, 'executionDevice': 'host', 'transport': 'https-paired' if remote else 'loopback'})
+                planner_state = selection.state if selection and not remote else {}
+                return self.reply(200, {
+                    'token': token, 'semanticSearch': bool(semantic_ranker and not remote),
+                    'composer': bool(options.weights), 'planner': bool(selection or getattr(options, 'planner_port', None)),
+                    'plannerProfile': planner_state.get('active'),
+                    'plannerProfiles': list(selection.profiles) if planner_state else [],
+                    'previousPlannerProfile': planner_state.get('previous'),
+                    'singer': bool(options.sinsy and options.dictionary and options.voice),
+                    'localOnly': not remote, 'executionDevice': 'host',
+                    'transport': 'https-paired' if remote else 'loopback',
+                })
             # Never expose hidden files or runtime/model directories through static serving.
             from urllib.parse import unquote
             relative = unquote(self.path.split('?', 1)[0])

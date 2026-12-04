@@ -43,7 +43,18 @@ async function main(){
     assert.equal(before.plan.bpm,82);
     assert.equal(before.plan.key,'Bb');
     assert.equal((await select(page,{target:'unknown',expected:initial})).error,'unknown-planner-profile');
-    const candidate=await select(page,restore?{restore:true,expected:initial}:{target:'qwen3',expected:initial});
+    await page.evaluate(()=>MusicStudio.goSettings());
+    const panel=page.locator('[data-local-planner]');
+    await panel.getByRole('button',{name:'構成を確認'}).click();
+    const action=panel.getByRole('button',{name:restore?'Qwen2.5-1.5B-Instructへ戻す':'検証して切り替える'});
+    if(!restore)await panel.getByLabel('切り替え候補').selectOption('qwen3');
+    const response=page.waitForResponse(reply=>reply.url()===origin+'/__nova_generation/planner-switch'&&
+      reply.request().method()==='POST',{timeout:120000});
+    await action.click();
+    const reply=await response;
+    const candidate=await reply.json();
+    await page.waitForFunction(()=>document.querySelector('[data-planner-status]')?.textContent.includes('使用中') &&
+      document.querySelector('[data-local-planner]')?.dataset.busy!=='true');
     if(restore){
       assert.deepEqual(candidate,{active:'qwen2.5',previous:'qwen3'});
       assert.notEqual((await plan(page)).model,before.model);

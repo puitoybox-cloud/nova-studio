@@ -145,6 +145,11 @@ class PlannerTest(unittest.TestCase):
             draft_japanese_lyrics(8791, data)
         with self.assertRaisesRegex(ValueError, 'leave-no-phrase-budget'):
             draft_japanese_lyrics(8791, {**data, 'slots': 9})
+        response.read.return_value = json.dumps({
+            'choices': [{'message': {'content': json.dumps({'text': 'こーひーきっぷこーひー'})}}]
+        }).encode()
+        with self.assertRaisesRegex(ValueError, 'repeated-required-lyric-reading'):
+            draft_japanese_lyrics(8791, data)
 
 
 

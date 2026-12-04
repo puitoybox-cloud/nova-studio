@@ -770,14 +770,15 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   async function exerciseAudioSave({entry,hold=null}){
    await app.refresh();
    const ids=window.audioRecoveryIds;
-   const id=entry==='vocal'?'split-recovery':ids.song;
+   const isVocal=entry==='vocal'||entry==='vocal-pitch-timing';
+   const id=isVocal?'split-recovery':ids.song;
    const isLong=entry==='mix'||entry==='long-master';
    const mix={gainDb:3,eq:{frequency:1000,gainDb:0,q:1},compressor:{thresholdDb:0,ratio:1,attackMs:10,releaseMs:100}};
    const check=result=>{if(!result.ok)throw Error(entry+': '+result.error);return result};
    const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');
    let candidate;
    if(entry==='vocal')check(await app.vocalBreathPreview(id,ids.vocal,12,120,-6));
-   else{
+   else if(!isVocal){
     if(!app.pcmOpen(id))throw Error('Could not open Mix');
     if(entry==='mix')candidate=check(await app.longMixPreview(id,ids.long,mix));
     if(entry==='long-master')candidate=check(await app.longMasterPreview(id,ids.long,-14,-1));
@@ -805,7 +806,11 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
      await new Promise(()=>{});
     };
    }
-   const save=()=>entry==='vocal'?app.vocalCorrectionApply():isLong?app.longMixSave(id,ids.long):app.productionSave(id,'master');
+   const save=()=>{
+    if(entry==='vocal')return app.vocalCorrectionApply();
+    if(entry==='vocal-pitch-timing')return app.vocalRegionEdit(id,ids.vocal,120,640,-3,1.1);
+    return isLong?app.longMixSave(id,ids.long):app.productionSave(id,'master');
+   };
    if(hold){
     void save().then(result=>{window.audioSaveResult=result});
     return candidate?hash(candidate.blob):null;
@@ -814,11 +819,11 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    const saved=await repo.get(id);
    const lastEdit=last.songVersions.edits.at(-1);
    const edit=saved.songVersions.edits.at(-1);
-   const sourceId=entry==='vocal'?ids.vocal:ids.long;
+   const sourceId=isVocal?ids.vocal:ids.long;
    const original=await app.pcmLoadLongWav(id,sourceId);
    const sourceHash=await hash(original);
    let rendered;
-   if(entry==='vocal')rendered=(await app.vocalRender(id,sourceId)).blob;
+   if(isVocal)rendered=(await app.vocalRender(id,sourceId)).blob;
    else if(isLong){
     const history=saved.longWavAssets.find(asset=>asset.id===sourceId).mixHistory;
     rendered=(await app.pcmRenderLongWavBlob(original,history.settings[history.cursor])).blob;
@@ -832,7 +837,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
     expectedSourceHash:saved.longWavAssets.find(asset=>asset.id===sourceId).hashes[0],sourceHash,
     outputHash:await hash(rendered)};
   }
-  for(const entry of ['vocal','mix','long-master','short-master']){
+  for(const entry of ['vocal','vocal-pitch-timing','mix','long-master','short-master']){
    const before=await snapshot(page);
    for(const hold of ['before','after']){
     await page.evaluate(ids=>{window.audioRecoveryIds=ids},audioRecovery);
@@ -853,7 +858,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
     assert.equal(retry.alreadySaved,true,entry+' retry must identify the committed operation');
     assert.equal(retry.editId,retry.previousEditId);
     assert.equal(retry.editRevision,retry.revision);
-    assert.equal(retry.source,entry==='vocal'?'vocal-editor':'audio-editor');
+    assert.equal(retry.source,entry.startsWith('vocal')?'vocal-editor':'audio-editor');
     assert.deepEqual(retry.groups,['audio']);
     assert.equal(retry.sessionId,retry.expectedSessionId);
     assert.equal(retry.sourceHash,retry.expectedSourceHash);
