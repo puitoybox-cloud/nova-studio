@@ -55,7 +55,7 @@ async function main(){
       const project=app.makeProject({projectId:'tempo-check',projectName:'Tempo check',bpm:109,midiData:{tempo:109,tracks:[{id:'melody',part:'melody',notes:[]}]}});
       await repo.put(project);
       app.state.projects=[project];
-      app.openMidiEditor(project.projectId);
+      app.openWorkAction('assistant',project.projectId);
       MusicStudioAIAssistantPanel.setTab(project.projectId,'candidates');
     });
     const summary=page.getByText('音声の調・音階候補',{exact:true});

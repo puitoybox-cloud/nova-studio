@@ -35,7 +35,7 @@ async function run(){
       const p=app.makeProject({projectId:id,projectName:'Follow chords',bpm:96,midiData:{ppq:480,tempo:96,editor:{measureCount:4,editRange:{startMeasure:2,endMeasure:3}},
         tracks:[{id:'melody',part:'melody',notes:notes('m',61)},{id:'bass',part:'bass',notes:notes('b',41)},
           {id:'other',trackType:'midi-melodic',channel:4,notes:notes('o',67)}]}});
-      await repo.put(p);app.state.projects=[p];app.openMidiEditor(id);
+      await repo.put(p);app.state.projects=[p];app.openWorkAction('assistant',id);
       const deadline=Date.now()+10000;
       while(app.state.midiEditor?.projectId!==id&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
       const session=app.state.midiEditor;
@@ -88,7 +88,7 @@ async function run(){
         tracks:[{id:'melody',part:'melody',notes:[note('lead',65,1920),note('lead2',72,3840)]},
           {id:'bass',part:'bass',notes:[note('bassout',36,0)]},
           {id:'piano',name:'Piano',trackType:'midi-melodic',channel:4,notes:[note('pianoout',59,0),note('locked',61,3700),note('old',57,3840)]}]}});
-      await repo.put(p);app.state.projects=[p];app.openMidiEditor(id);
+      await repo.put(p);app.state.projects=[p];app.openWorkAction('assistant',id);
       const deadline=Date.now()+10000;
       while(app.state.midiEditor?.projectId!==id&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
       const session=app.state.midiEditor,locks=MusicStudioMeasureLocks;

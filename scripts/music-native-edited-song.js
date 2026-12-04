@@ -10,6 +10,7 @@ const from64=text=>new Blob([Uint8Array.from(atob(text),c=>c.charCodeAt(0))]);
 // short-range acceptance is independently exercised by music-local-real-generation.js.
 const generationSettings={startMeasure:1,endMeasure:4,style:'gentle',genre:'ballad',chords:'C F G C',seed:72};
 function configureGeneration(id){
+ assert(a.openWorkAction('assistant',id),'native AI workspace did not open');
  MusicStudioAIAssistantPanel.setTab(id,'candidates');
  for(const [selector,value] of Object.entries({'#aiRemakeMode':'new','#aiModelStyle':'gentle','#aiModelRange':'57:77','#aiModelGenre':'ballad','#aiModelChords':'C F G C','#aiGenerationSeed':'72'})){
   const field=document.querySelector(selector);assert(field,'native generation control missing: '+selector);field.value=value;

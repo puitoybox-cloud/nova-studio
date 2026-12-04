@@ -47,7 +47,7 @@ async function run(){
           timeSignature:{numerator:4,denominator:4},editor:{measureCount:8,editRange:{startMeasure:bar,endMeasure:bar}},
           tracks:[{id:'melody',part:'melody',notes},{id:'bass',part:'bass',notes:[{id:'bass',pitch:38,startTick:0,durationTicks:1440,velocity:80}]}]}});
         await repo.put(p);
-        app.state.projects=[p];app.openMidiEditor(id);
+        app.state.projects=[p];app.openWorkAction('assistant',id);
         const deadline=Date.now()+10000;
         while(app.state.midiEditor?.projectId!==id&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
         const session=app.state.midiEditor,before=structuredClone(session.midiData);

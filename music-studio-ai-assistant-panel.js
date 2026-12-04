@@ -1132,8 +1132,16 @@
           [note.pitch-1,note.pitch+1,note.pitch-2,note.pitch+2].find(n=>n>=57&&n<=77&&chord.pcs.includes(n%12))??note.pitch;
         return {...note,pitch,durationTicks:Math.min(note.durationTicks,boundary-note.startTick)};
       });
-      const firstFollowing=result.findIndex(note=>note.startTick>=boundary);
+      const resumeTick=Math.max(boundary,reprise.at(-1).startTick+eighth);
+      const firstFollowing=result.findIndex(note=>note.startTick>=resumeTick);
       result.splice(0,firstFollowing<0?result.length:firstFollowing,...reprise);
+    }
+    const last=result.at(-1);
+    if(phrase===17&&last&&last.startTick+last.durationTicks<=capacity-2*ticksPerBar){
+      const root=chords.at(-1).root;
+      const tonic=Array.from({length:21},(_,i)=>57+i).filter(pitch=>pitch%12===root)
+        .sort((a,b)=>Math.abs(a-last.pitch)-Math.abs(b-last.pitch))[0];
+      result.push({pitch:tonic,startTick:capacity-ticksPerBar,durationTicks:ppq*3,velocity:last.velocity});
     }
     for(const [index,note] of result.entries()){
       const end=result[index+1]?.startTick??capacity;

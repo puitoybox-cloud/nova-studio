@@ -55,7 +55,7 @@ async function run(){
     });
     const rows = [];
     for(const fixture of cases){
-      await page.evaluate(id=>MusicStudio.openMidiEditor(id), sourceId);
+      await page.evaluate(id=>MusicStudio.openWorkAction('assistant',id), sourceId);
       await page.locator('.music-ai-panel').waitFor();
       const row = await page.evaluate(async ({fixture,id})=>{
         const app = MusicStudio, panel = MusicStudioAIAssistantPanel;

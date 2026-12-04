@@ -34,7 +34,7 @@ async function run(){
       const a=MusicStudio,panel=MusicStudioAIAssistantPanel,id='wav-chord-fixture',repo=a.indexedDbRepository();
       a.setRepository(repo);
       const project=a.makeProject({projectId:id,projectName:'WAV harm',bpm:120,midiData:{ppq:480,tempo:120,editor:{measureCount:4,editRange:{startMeasure:1,endMeasure:4}},tracks:[{id:'melody',part:'melody',notes:[{id:'original',pitch:61,startTick:3840,durationTicks:240,velocity:70}]}]}});
-      await repo.put(project);a.state.projects=[project];a.openMidiEditor(id);
+      await repo.put(project);a.state.projects=[project];a.openWorkAction('assistant',id);
       const deadline=Date.now()+10000;
       while(a.state.midiEditor?.projectId!==id&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
       const session=a.state.midiEditor,before=JSON.stringify(session.midiData);

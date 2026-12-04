@@ -63,6 +63,16 @@ async function run() {
       const stored = await repo.get(id);
       const stems = stored.longWavAssets.filter(asset => asset.midiRender?.sourceFingerprint);
       if (stems.length !== 4 || stems.some(asset => asset.frames === 0)) throw Error('missing audio stems');
+      for (const stem of manifest.handoff.stems) {
+        const file = files.find(file => file.name === stem.file);
+        if (!file) throw Error('missing output stem: ' + stem.file);
+        const data = new DataView(await file.blob.arrayBuffer());
+        let peak = 0;
+        for (let offset = 44; offset + 1 < data.byteLength; offset += 2) {
+          peak = Math.max(peak, Math.abs(data.getInt16(offset, true)));
+        }
+        if (peak < 32) throw Error('silent output stem: ' + stem.file);
+      }
       const hash = async blob => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))]
         .map(byte => byte.toString(16).padStart(2, '0')).join('');
       const hashes = {};

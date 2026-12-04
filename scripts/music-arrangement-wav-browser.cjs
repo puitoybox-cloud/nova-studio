@@ -40,7 +40,7 @@ async function run(){
       await repo.put(p);app.state.projects=[p];
       const original=await app.midiRenderForMix(id,multiple?['bass','piano']:'piano');
       if(!original.ok)throw Error(original.error);
-      app.openMidiEditor(id);
+      app.openWorkAction('assistant',id);
       const deadline=Date.now()+10000;
       while(app.state.midiEditor?.projectId!==id&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));
       const session=app.state.midiEditor,locks=MusicStudioMeasureLocks,targets=multiple?['piano','bass']:['piano'];

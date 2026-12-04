@@ -4406,7 +4406,7 @@
   function previewWorkRequest(event){
     event?.preventDefault?.();const form=event?.target,text=form?.elements?.request?.value,result=resolveWorkRequest(text),output=form?.querySelector?.('[data-work-request-result]');
     const select=root.document?.querySelector('[data-work-project]'),id=select?select.value:workspaceProjectId||selectedMidiProject()?.projectId;
-    if(output)output.innerHTML=result.ok?result.actions.map(action=>{const a=WORK_ACTIONS.find(a=>a.id===action);return `<button type="button" class="music-secondary" onclick="${escapeHtml(`MusicStudio.openRequestedWorkAction(${JSON.stringify(action)},${JSON.stringify(id||'')})`)}"${workActionTarget(action,id)?'':' disabled'}>${escapeHtml(a.label)}を開く</button>`}).join(''):'対応する画面を確認できません。操作名を一つ入力してください。';
+    if(output)output.innerHTML=result.ok?result.actions.map(action=>{if(action==='assistant'&&form?.closest?.('.music-production-shell'))return '<p>MIDIの隣にあるAIボタンから開けます。</p>';const a=WORK_ACTIONS.find(a=>a.id===action);return `<button type="button" class="music-secondary" onclick="${escapeHtml(`MusicStudio.openRequestedWorkAction(${JSON.stringify(action)},${JSON.stringify(id||'')})`)}"${workActionTarget(action,id)?'':' disabled'}>${escapeHtml(a.label)}を開く</button>`}).join(''):'対応する画面を確認できません。操作名を一つ入力してください。';
     return result;
   }
   function workActionTarget(id,projectId){
@@ -4445,8 +4445,12 @@
       notice('未保存の歌詞割付を保存するか、取り消してから移動してください。','error');
       return false;
     }
+    if(pcmEditor.preview){
+      notice('未保存の音声編集候補を保存するか、取り消してから移動してください。','error');
+      return false;
+    }
     if(productionNavigationSaving||!workActionTarget(action,id)||workspaceSaving
-      ||lyricsEditor.busy||pcmEditor.busy||pcmEditor.preview||archiveTransfer.busy||archivePreviewBlocksNavigation()
+      ||lyricsEditor.busy||pcmEditor.busy||archiveTransfer.busy||archivePreviewBlocksNavigation()
       ||versionPanel.busy||finalExport.busy||shutdownPromise||vocalBusy()||state.dirty||state.saveStatus==='saving'
       ||state.midiEditorSaveInFlight||state.midiImporting||state.externalSongImporting||state.midiInput.recording
       ||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping)return false;
@@ -4488,14 +4492,15 @@
   }
   function previewProductionRequest(event,id){
     event?.preventDefault?.();const form=event?.target,result=resolveWorkRequest(form?.elements?.request?.value),out=form?.querySelector?.('[data-production-request-result]');
-    if(out)out.innerHTML=result.ok?result.actions.map(action=>`<button type="button" onclick="${escapeHtml(`MusicStudio.productionOpenAction(${JSON.stringify(action)},${JSON.stringify(id)})`)}"${workActionTarget(action,id)?'':' disabled'}>${escapeHtml(WORK_ACTIONS.find(a=>a.id===action).label)}を開く</button>`).join(''):'対応する画面を確認できません。操作名を入力してください。';
+    if(out)out.innerHTML=result.ok?result.actions.map(action=>action==='assistant'?'<p>MIDIの隣にあるAIボタンから開けます。</p>':`<button type="button" onclick="${escapeHtml(`MusicStudio.productionOpenAction(${JSON.stringify(action)},${JSON.stringify(id)})`)}"${workActionTarget(action,id)?'':' disabled'}>${escapeHtml(WORK_ACTIONS.find(a=>a.id===action).label)}を開く</button>`).join(''):'対応する画面を確認できません。操作名を入力してください。';
     return result;
   }
-  function workspaceView(){
+  function workspaceView(productionMode=false){
     const w=normalizeWorkspace(state.settings?.workspace),busy=workspaceBusy(),project=state.projects.find(p=>p.projectId===workspaceProjectId)||selectedMidiProject(),disabled=busy?' disabled':'';
-    const hidden=new Set(w.hidden||[]),rows=WORK_ACTIONS.filter(a=>!hidden.has(a.id)&&(a.mode===w.mode||a.mode==='all')),buttons=items=>items.map(a=>`<div class="music-work-action"><button type="button" class="music-secondary" onclick="MusicStudio.openWorkAction('${a.id}')"${workspaceSaving||(!project&&!['backup','settings'].includes(a.id))?' disabled':''}>${a.label}</button><button type="button" class="music-secondary music-work-star" aria-label="${escapeHtml(a.label)}のお気に入り${w.favorites.includes(a.id)?'解除':'追加'}" aria-pressed="${w.favorites.includes(a.id)}" onclick="MusicStudio.toggleFavorite('${a.id}')"${disabled}>${w.favorites.includes(a.id)?'★':'☆'}</button></div>`).join('');
+    const available=productionMode?WORK_ACTIONS.filter(action=>action.id!=='assistant'):WORK_ACTIONS;
+    const hidden=new Set(w.hidden||[]),rows=available.filter(a=>!hidden.has(a.id)&&(a.mode===w.mode||a.mode==='all')),buttons=items=>items.map(a=>`<div class="music-work-action"><button type="button" class="music-secondary" onclick="MusicStudio.openWorkAction('${a.id}')"${workspaceSaving||(!project&&!['backup','settings'].includes(a.id))?' disabled':''}>${a.label}</button><button type="button" class="music-secondary music-work-star" aria-label="${escapeHtml(a.label)}のお気に入り${w.favorites.includes(a.id)?'解除':'追加'}" aria-pressed="${w.favorites.includes(a.id)}" onclick="MusicStudio.toggleFavorite('${a.id}')"${disabled}>${w.favorites.includes(a.id)?'★':'☆'}</button></div>`).join('');
     const expanded=workspaceExpanded??editorPanelOpen('workspace',false);
-    return `<details class="music-workspace" data-workspace data-editor-panel="workspace" data-editor-panel-initial="${expanded?'open':'closed'}" ontoggle="MusicStudio.rememberEditorPanel(this)"${expanded?' open':''}><summary>Workspace（制作モード・お気に入り） · ${WORK_MODES[w.mode]}</summary><div class="music-work-controls"><label>Mode（制作段階）<select data-work-mode onchange="MusicStudio.setWorkMode(this.value)"${disabled}>${Object.entries(WORK_MODES).map(([id,label])=>option(id,w.mode,label)).join('')}</select></label><label>Project（対象の曲）<select data-work-project onchange="MusicStudio.setWorkProject(this.value)">${option('',project?.projectId||'','曲を選択')}${state.projects.map(p=>option(p.projectId,project?.projectId,p.projectName)).join('')}</select></label></div><p>編集画面を開いて作業します。AI候補は各画面で試聴・比較し、必要な部分だけ採用できます。</p><div class="music-work-actions">${buttons(rows)}</div><details data-work-visibility><summary>Visible actions（表示する操作）</summary><p>非表示にしても機能・曲・お気に入りは保持します。</p>${WORK_ACTIONS.map(a=>`<label><input type="checkbox" ${hidden.has(a.id)?'':'checked'} onchange="MusicStudio.setWorkActionVisible('${a.id}',this.checked)"${disabled}>${a.label}</label>`).join('')}</details><form data-work-request onsubmit="MusicStudio.previewWorkRequest(event)"><label>Open a screen（文章で画面を探す）<input name="request" maxlength="240" value="${escapeHtml(workspaceRequestText)}" oninput="MusicStudio.setWorkRequestText(this.value)" placeholder="歌詞の画面を開きたい" required></label><button class="music-secondary" type="submit">Find（画面候補を表示）</button><p>端末内で操作名を照合します。ボタンで画面を開き、編集・生成・復元は各画面で実行します。</p><div data-work-request-result role="status"></div></form><h2>Favorites（お気に入り）</h2><div class="music-work-actions">${buttons(w.favorites.filter(id=>!hidden.has(id)).map(id=>WORK_ACTIONS.find(a=>a.id===id)))||'<p>☆でよく使う機能を登録できます。</p>'}</div><p role="status" data-work-status>${escapeHtml(workspaceMessage|| (busy?'保存・録音・編集中は設定の変更を待ってください。':'制作モードとお気に入りは端末内に保存します。'))}</p></details>`;
+    return `<details class="music-workspace" data-workspace data-editor-panel="workspace" data-editor-panel-initial="${expanded?'open':'closed'}" ontoggle="MusicStudio.rememberEditorPanel(this)"${expanded?' open':''}><summary>Workspace（制作モード・お気に入り） · ${WORK_MODES[w.mode]}</summary><div class="music-work-controls"><label>Mode（制作段階）<select data-work-mode onchange="MusicStudio.setWorkMode(this.value)"${disabled}>${Object.entries(WORK_MODES).map(([id,label])=>option(id,w.mode,label)).join('')}</select></label><label>Project（対象の曲）<select data-work-project onchange="MusicStudio.setWorkProject(this.value)">${option('',project?.projectId||'','曲を選択')}${state.projects.map(p=>option(p.projectId,project?.projectId,p.projectName)).join('')}</select></label></div><p>編集画面を開いて作業します。AI候補は各画面で試聴・比較し、必要な部分だけ採用できます。</p><div class="music-work-actions">${buttons(rows)}</div><details data-work-visibility><summary>Visible actions（表示する操作）</summary><p>非表示にしても機能・曲・お気に入りは保持します。</p>${available.map(a=>`<label><input type="checkbox" ${hidden.has(a.id)?'':'checked'} onchange="MusicStudio.setWorkActionVisible('${a.id}',this.checked)"${disabled}>${a.label}</label>`).join('')}</details><form data-work-request onsubmit="MusicStudio.previewWorkRequest(event)"><label>Open a screen（文章で画面を探す）<input name="request" maxlength="240" value="${escapeHtml(workspaceRequestText)}" oninput="MusicStudio.setWorkRequestText(this.value)" placeholder="歌詞の画面を開きたい" required></label><button class="music-secondary" type="submit">Find（画面候補を表示）</button><p>端末内で操作名を照合します。ボタンで画面を開き、編集・生成・復元は各画面で実行します。</p><div data-work-request-result role="status"></div></form><h2>Favorites（お気に入り）</h2><div class="music-work-actions">${buttons(w.favorites.filter(id=>!hidden.has(id)).map(id=>available.find(a=>a.id===id)).filter(Boolean))||'<p>☆でよく使う機能を登録できます。</p>'}</div><p role="status" data-work-status>${escapeHtml(workspaceMessage|| (busy?'保存・録音・編集中は設定の変更を待ってください。':'制作モードとお気に入りは端末内に保存します。'))}</p></details>`;
   }
   function checked(value){return value?' checked':''}
   function option(value,current,label=value){return `<option value="${escapeHtml(value)}"${String(value)===String(current)?' selected':''}>${escapeHtml(label)}</option>`}
@@ -5347,7 +5352,7 @@
       ${mode==='midi'?`<div class="music-editor-layout">${editorTimeline(session)}</div>`:''}
       ${navigation?.tabs||''}
       ${mode==='midi'?'':`<div class="music-mode-panel" data-music-mode-panel>${controls}</div>`}
-      ${tools}${navigation?workspaceView()+navigation.guide:''}
+      ${tools}${navigation?workspaceView(true)+navigation.guide:''}
     </main>`;
   }
   function signatureLabel(signature){return`${signature.numerator}/${signature.denominator}`}

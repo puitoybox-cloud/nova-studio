@@ -28,7 +28,7 @@ const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>re
    await page.goto(base+'/music-studio.html#'+route);await page.waitForFunction(()=>MusicStudio.state.loaded);await settle(page);
    const candidate=await page.evaluate(async route=>{
     const a=MusicStudio,id='conditional-song',p=a.state.projects.find(p=>p.projectId===id),asset=p.pcmMix.assets[0];
-    if(route.includes('/midi-editor/')){MusicStudioAIAssistantPanel.setTab(id,'candidates');MusicStudioAIAssistantPanel.generateCandidates(id);const sets=MusicStudioAIAssistantPanel._states.get(id)?.state.workspace.candidateSets;if(!sets?.length)throw Error('missing AI candidates');return 'instrument-management-and-AI-ABC';}
+    if(route.includes('/ai-editor/')){MusicStudioAIAssistantPanel.setTab(id,'candidates');MusicStudioAIAssistantPanel.generateCandidates(id);const sets=MusicStudioAIAssistantPanel._states.get(id)?.state.workspace.candidateSets;if(!sets?.length)throw Error('missing AI candidates');return 'instrument-management-and-AI-ABC';}
     if(route.includes('/mixing-workspace/')){Object.assign(a.pcmEditor,{projectId:id,assetId:asset.id,gainDb:-3});a.pcmShowPreview(null,id);if(!a.pcmEditor.preview)throw Error('missing mix candidate');return 'mix';}
     if(route.includes('/mixing-long-master/')){a.pcmEditor.projectId=id;const r=await a.longMasterPreview(id,p.longWavAssets[0].id,-14,-1);if(!r.ok)throw Error(r.error);return 'long-master';}
     if(route.includes('/mixing-master/')){a.pcmEditor.projectId=id;const r=await a.masterCompare(id,asset.id);if(!r.ok)throw Error(r.error);if(!a.masterChoose(id,1).ok)throw Error('master choose failed');return 'master-ABC';}
@@ -81,8 +81,11 @@ const settle=page=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>re
     checks.push(label);
    }
    if(route.includes('/midi-editor/')){assert.ok(checks.some(s=>s.includes('Manage presets')),'preset management must be exercised');assert.ok(checks.some(s=>s.startsWith('Zone 1')),'multisample zones must be exercised');assert.ok(checks.includes('Keyboard Piano'),'saved preset must be exercised');}
+   if(route.includes('/ai-editor/')){
+    const saved=await page.evaluate(()=>MusicStudio.saveMidiEditor());
+    assert.equal(saved.ok,true,'persist generated candidates before navigation');
+   }
    if(route.includes('/midi-editor/')){
-    const saved=await page.evaluate(()=>MusicStudio.saveMidiEditor());assert.equal(saved.ok,true,'persist generated candidates before navigation');
     const preset=page.locator('[data-music-disclosure-key="preset:preset-one"]');
     await preset.evaluate(d=>{for(let p=d;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true});await settle(page);
     await preset.locator('input[name=presetName]').fill('Renamed Keyboard Piano');await preset.locator('input[name=presetName]').press('Enter');
