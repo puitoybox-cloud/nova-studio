@@ -394,12 +394,16 @@
     versionPanel.open=true;versionPanel.busy=true;requestPaint();const cancel=()=>versionPanel.abort?.(Error('checkpoint-cancelled'));options.signal?.addEventListener?.('abort',cancel,{once:true});
     try{
       guard();if(!p||!target.compareAndPut)throw Error('checkpoint-atomic-storage-required');
-      const next=change(p);guard();
+      const previousReceipt=p.specialSaveReceipts?.at(-1);
+      const alreadySaved=previousReceipt?.revision===p.revision&&
+        previousReceipt.sourceProjectId===id&&previousReceipt.action===options.receiptAction&&
+        options.retryEntry?.(p)?.id===previousReceipt.entryId;
+      const next=alreadySaved?p:change(p);guard();
       // Only the named Checkpoint/Session/Day commands create these receipts.
       // Other callers also use versionCommit for Logic/Demucs forks, whose
       // destination revisions may begin at 1 and are not special-save actions.
       let receipt;
-      if(options.receiptAction){
+      if(options.receiptAction&&!alreadySaved){
         const linkedSession=next.songVersions?.sessions?.find(s=>!s.endedAt)||p.songVersions?.sessions?.find(s=>!s.endedAt);
         const action=options.receiptAction,v=next.songVersions;
         const entryId=action==='daily-save'?v?.days?.at(-1)?.id:
@@ -420,6 +424,12 @@
       editorStopMelody(false);pcmStop();longMixStop();vocalPlaybackStop();
       const binaries=[...new Map(archiveBinaries(next).map(a=>[a.id,a])).values()];
       for(const a of binaries){if(!target.getLongWav)throw Error('checkpoint-dependency-storage-required');const r=(options.binaryRecords||[]).find(r=>r.id===a.id)||await target.getLongWav(a.id);guard();if(!r?.blob||r.blob.size!==a.size||JSON.stringify(r.hashes)!==JSON.stringify(a.hashes)||JSON.stringify(await longWavDigest(r.blob,guard))!==JSON.stringify(a.hashes))throw Error('checkpoint-dependency-missing-or-corrupt: '+a.id)}
+      if(alreadySaved){
+        const current=await target.get(id);guard();
+        if(JSON.stringify(current)!==baseline)throw Error('checkpoint-unsaved-busy-or-stale');
+        versionPanel.message='Checkpoint（保存済みの記録を確認しました）';
+        return{ok:true,committed:true,alreadySaved:true,project:p};
+      }
       await archiveCapacity(pcmJsonBytes(next),guard);guard();
       const committed=await confirmProjectWrite(target,next,()=>{
         if(!options.fork)return target.compareAndPut(next,baseline,guard);
@@ -433,7 +443,17 @@
       versionPanel.preview=null;finalInvalidate();versionPanel.message='Checkpoint（保存しました。元データと履歴は保持しています）';return{ok:true,project:next};
     }catch(e){versionPanel.message='Checkpoint：'+e.message;return{ok:false,error:e.message}}finally{options.signal?.removeEventListener?.('abort',cancel);versionPanel.busy=false;versionPanel.abort=null;requestPaint()}
   }
-  async function versionSave(id,name,options){return versionCommit(id,p=>versionCapture(p,name,options?.kind||'working'),{...options,receiptAction:options?.kind==='finished'?'finished-checkpoint':'checkpoint-save'})}
+  async function versionSave(id,name,options){
+    const kind=options?.kind||'working';
+    return versionCommit(id,p=>versionCapture(p,name,kind),{
+      ...options,receiptAction:kind==='finished'?'finished-checkpoint':'checkpoint-save',
+      retryEntry(p){
+        const entry=p.songVersions?.checkpoints?.at(-1);
+        if(entry?.kind===kind&&entry.name===String(name||'').trim()&&
+          JSON.stringify(entry.snapshot)===JSON.stringify(versionSnapshot(p)))return entry;
+      }
+    });
+  }
   function finishedFork(p,checkpointId){
     const c=finishedVersions(p).find(c=>c.id===checkpointId);if(!c)throw Error('finished-version-not-found');
     const next={...clone(c.snapshot),songVersions:versionLedger(p),projectId:uuid(),projectName:(c.snapshot.projectName+'（完成版から編集）').slice(0,200),createdAt:now(),updatedAt:now(),revision:p.revision};
@@ -457,7 +477,15 @@
     const v=versionLedger(p),days=v.days||(v.days=[]),active=v.sessions?.find(e=>!e.endedAt),next=clone(p);if(days.length>=512)throw Error('production-day-capacity');
     days.push({id:uuid(),day,note:note.trim(),createdAt:now(),revision:p.revision,...(active?{sessionId:active.id}:{})});next.songVersions=v;versionTouch(next);versionValidate(next);return next;
   }
-  async function productionDaySave(id,day,note,options){return versionCommit(id,p=>productionDayChange(p,day,note),{...options,receiptAction:'daily-save'})}
+  async function productionDaySave(id,day,note,options){
+    return versionCommit(id,p=>productionDayChange(p,day,note),{
+      ...options,receiptAction:'daily-save',
+      retryEntry(p){
+        const entry=p.songVersions?.days?.at(-1);
+        if(entry?.day===day&&typeof note==='string'&&note.length<=2000&&entry.note===note.trim())return entry;
+      }
+    });
+  }
   async function productionDaySubmit(event,id){event.preventDefault();productionDraftChange(event,id);const f=event.currentTarget,r=await productionDaySave(id,f.elements.productionDay.value,f.elements.productionDayNote.value);if(r.ok&&!r.refreshPending&&versionPanel.productionDraft?.projectId===id){delete versionPanel.productionDraft.day;delete versionPanel.productionDraft.note;requestPaint()}return r}
   async function productionSessionSave(id,action,note,options){return versionCommit(id,p=>productionSessionChange(p,action,note),{...options,receiptAction:action==='start'?'session-start':'session-finish'})}
   async function productionSessionSubmit(event,id){event.preventDefault();productionDraftChange(event,id);const f=event.currentTarget,r=await productionSessionSave(id,f.elements.sessionAction.value,f.elements.sessionNote.value);if(r.ok&&!r.refreshPending&&versionPanel.productionDraft?.projectId===id){delete versionPanel.productionDraft.sessionNote;requestPaint()}return r}

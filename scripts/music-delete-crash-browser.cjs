@@ -156,13 +156,14 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.equal(receipt.sourceProjectId,historySong);
    assert.equal(receipt.sourceRevision,before.revision);
    assert.equal(receipt.revision,after.revision);
-   if(action==='session-start'||action==='session-finish'){
+   if(['session-start','session-finish','daily-save','checkpoint-save','finished-checkpoint'].includes(action)){
     const retry=await page.evaluate(async ({id,method,args})=>{
      await app.refresh();
      return app[method](id,...args);
     },{id:historySong,method,args});
-    assert.equal(retry.ok,false,`${action}: retry after commit must not add another history entry`);
-    assert.deepEqual(await history(page),after);
+    if(method==='productionSessionSave')assert.equal(retry.ok,false);
+    else assert.equal(retry.alreadySaved,true,`${action}: retry must find the saved receipt`);
+    assert.deepEqual(await history(page),after,`${action}: retry must keep the revision and each history ID`);
    }
   }
   await page.evaluate(id=>repo.delete(id),historySong);
