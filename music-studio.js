@@ -4984,11 +4984,28 @@
     return`<div class="music-midi-timeline" aria-label="${escapeHtml(track.name)}タイムライン" data-piano-base-width="${baseWidth}" style="--music-piano-min-width:${baseWidth*zoom}px">${bassTrackStatus}<div class="music-piano-viewport" tabindex="0" aria-label="Piano Roll編集領域" data-initial-scroll-top="${initialScroll}" data-initial-scroll-left="${initialScrollLeft}" onscroll="MusicStudio.editorRememberPitchScroll(this)"><div class="music-piano-frame" style="--music-piano-row-height:${PIANO_ROW_HEIGHT}px;--music-piano-roll-height:${PIANO_PITCH_COUNT*PIANO_ROW_HEIGHT}px"><div class="music-piano-corner" aria-hidden="true"></div><div class="music-piano-header-scroll" aria-label="Piano Roll時間軸"><div class="music-piano-header-content" style="width:${zoom*100}%">${rulerMarkup}</div></div><div class="music-pitch-labels"><div class="music-piano-key-layer">${keyVisuals}</div><div class="music-pitch-name-layer">${pitchLabels}</div><div class="music-pitch-hit-layer">${pitchHits}</div></div><div class="music-piano-scroll"><div class="music-piano-content" style="width:${zoom*100}%"><div class="music-piano-roll" data-total-ticks="${totalTicks}" data-pitch-min="0" data-pitch-max="127" onpointerdown="MusicStudio.editorStartMarqueeSelection(event)" ondblclick="MusicStudio.editorInsertNoteAtPointer(event)">${scaleGuide}<div class="music-time-grid${zoom>=4?' is-detailed':''}${zoom>=20?' is-ultra':''}" style="${session.coordinatedTimeline?'background:none;':''}--measure-size:${measurePercent}%;--beat-size:${beatPercent}%;--subdivision-size:${subdivisionPercent}%;--micro-size:${microPercent}%">${exactGrid}</div><div class="music-playhead" role="img" style="left:${playheadPercent}%" aria-label="現在の再生位置とノート追加位置"></div>${notes||'<p class="music-midi-empty">ノートはまだありません。グリッドをダブルクリックして入力できます。</p>'}<div class="music-live-note-layer" aria-live="off">${liveNoteMarkup}</div></div></div></div></div></div><div class="music-piano-position"><output class="music-piano-bar-range" aria-live="polite">${initialBarRange}</output><div class="music-piano-scrollbar" tabindex="0" role="scrollbar" aria-label="Piano Roll横スクロール" aria-orientation="horizontal"><div class="music-piano-scrollbar-content" style="width:${zoom*100}%"></div></div></div></div>`;
   }
   function pitchScrollTop(session,viewportHeight=508){const view=session.view||(session.view={zoom:1,pitchMin:48,pitchMax:72});if(Number.isFinite(view.pitchScrollTop))return Math.max(0,view.pitchScrollTop);const headerHeight=root.matchMedia?.('(pointer: coarse)')?.matches?56:PIANO_HEADER_HEIGHT,focus=(Number(view.pitchMin??48)+Number(view.pitchMax??72))/2,totalHeight=headerHeight+PIANO_PITCH_COUNT*PIANO_ROW_HEIGHT;return Math.max(0,Math.min(totalHeight-viewportHeight,headerHeight+(127-focus+.5)*PIANO_ROW_HEIGHT-viewportHeight/2))}
+  function positionToolbarPopup(menu){
+    const toolbar=menu?.closest?.('.music-production-shell > .music-editor-topbar');
+    const popup=menu?.querySelector?.(':scope > .music-editor-popover');
+    if(!toolbar||!popup||!menu.open)return;
+    const top=Math.max(8,toolbar.getBoundingClientRect().bottom+4);
+    popup.style.setProperty('--music-toolbar-popup-top',`${top}px`);
+  }
   function fitCorrectionPopover(){
     const menu=root.document?.querySelector?.('.music-correction-menu'),popover=menu?.querySelector?.('.music-correction-popover');
     if(!menu||!popover||!menu.open)return;
     const summaryRect=menu.querySelector?.('summary')?.getBoundingClientRect?.(),viewportHeight=Number(root.innerHeight)||root.document?.documentElement?.clientHeight||900,viewportWidth=Number(root.innerWidth)||1280;
     if(viewportHeight<=0)return;
+    if(menu.closest?.('.music-production-shell')){
+      positionToolbarPopup(menu);
+      popover.style.top='var(--music-toolbar-popup-top, 86px)';
+      popover.style.right='8px';
+      popover.style.left=viewportWidth<=900?'8px':'auto';
+      popover.style.width=viewportWidth<=900?'auto':'min(720px,calc(100vw - 24px))';
+      popover.style.maxHeight='calc(100dvh - var(--music-toolbar-popup-top, 86px) - 12px)';
+      popover.style.overflowY='auto';
+      return;
+    }
     if(viewportWidth<=900){
       const top=Math.max(8,(Number(summaryRect?.bottom)||0)+8);
       popover.style.top=`${Math.min(top,viewportHeight-248)}px`;popover.style.right='8px';popover.style.left='8px';popover.style.width='auto';
@@ -5037,7 +5054,10 @@
       };
     }
     const menu=root.document?.querySelector?.('.music-correction-menu'),cleanupMenu=root.document?.querySelector?.('.music-cleanup-menu'),editorMenus=[...(root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu')||[])];
-    for(const editorMenu of editorMenus)editorMenu.ontoggle=()=>editorHandlePopupToggle(editorMenu);
+    for(const editorMenu of editorMenus){
+      editorMenu.ontoggle=()=>editorHandlePopupToggle(editorMenu);
+      positionToolbarPopup(editorMenu);
+    }
     if(menu&&view){
       if(view.correctionMenuOpen&&!view.generatedCleanupMenuOpen)menu.open=true;
       else if(view.generatedCleanupMenuOpen)menu.open=false;
@@ -5052,7 +5072,7 @@
     const view=state.midiEditor?.view;if(!active||!active.isConnected||!view)return false;
     const correction=active.matches?.('.music-correction-menu'),cleanup=active.matches?.('.music-cleanup-menu');
     if(correction)view.correctionMenuOpen=active.open;if(cleanup)view.generatedCleanupMenuOpen=active.open;
-    if(active.open){for(const other of root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu')||[]){if(other!==active&&other.open)other.open=false}if(correction)root.requestAnimationFrame?.(fitCorrectionPopover)}
+    if(active.open){for(const other of root.document?.querySelectorAll?.('.music-editor-topbar > .music-editor-menu')||[]){if(other!==active&&other.open)other.open=false}positionToolbarPopup(active);if(correction)root.requestAnimationFrame?.(fitCorrectionPopover)}
     return true
   }
   function syncEditorPianoPosition(pianoScroll=root.document?.querySelector?.('.music-piano-scroll')){

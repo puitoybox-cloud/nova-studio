@@ -526,6 +526,9 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
 }
 .music-production-shell > .music-editor-topbar > details > .music-editor-popover {
   position: fixed;
+  top: var(--music-toolbar-popup-top, 86px);
+  max-height: calc(100dvh - var(--music-toolbar-popup-top, 86px) - 12px);
+  overflow-y: auto;
 }
 .music-production-shell > .music-part-tabs,
 .music-production-shell > .music-part-tabs > .music-part-tab-list {
