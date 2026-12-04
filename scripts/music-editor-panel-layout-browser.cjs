@@ -65,39 +65,38 @@ async function check(viewport, touch = false) {
     await page.reload();
     await page.waitForFunction(() => MusicStudio.state.loaded);
     await page.goto(route);
-    const assistant = page.locator('[data-editor-panel="assistant"]');
+    const aiButton = page.getByRole('button', { name: 'AI（AI作曲）', exact: true });
+    const closeMode = page.getByRole('button', { name: '制作画面を閉じてMIDIへ戻る' });
     const tools = page.locator('[data-editor-panel="tools"]');
-    await assistant.waitFor();
     const toggle = panel => panel.locator(':scope > summary').click();
-    const expanded = panel => panel.evaluate(node => node.open);
-    if (!await expanded(assistant)) await toggle(assistant);
-    const instruction = page.locator('#musicAIInstruction');
-    await instruction.fill('選択した旋律を編集する');
     const full = await dimensions(page);
     assert.ok(full.height >= 100, JSON.stringify({ viewport, full }));
-    for (const panel of [assistant, tools.locator('.music-editor-bottom')]) {
+    assert.equal(await page.locator('.music-ai-panel').count(), 0);
+    await aiButton.click();
+    const aiScroll = page.locator('[data-music-mode-panel]');
+    const instruction = page.locator('#musicAIInstruction');
+    await instruction.fill('選択した旋律を編集する');
+    await closeMode.click();
+    assert.equal(await instruction.inputValue(), '選択した旋律を編集する');
+    await instruction.fill('');
+    for (const panel of [aiScroll, tools.locator('.music-editor-bottom')]) {
       const box = await panel.boundingBox();
       await panel.evaluate(node => { node.scrollTop = 0; });
       assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, JSON.stringify({ viewport, box }));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height - 10);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(selector => document.querySelector(selector).scrollTop > 0,
-        panel === assistant ? '[data-editor-panel="assistant"]' : '.music-editor-bottom', { timeout: 3500 });
-      assert.equal((await dimensions(page)).pageTop, 0);
+        panel === aiScroll ? '[data-music-mode-panel]' : '.music-editor-bottom', { timeout: 3500 });
+      assert.equal(await page.evaluate(() => scrollY), 0);
     }
-    await toggle(assistant);
-    const aiClosed = await dimensions(page);
-    assert.ok(aiClosed.height > full.height, JSON.stringify({ full, aiClosed }));
-    await toggle(assistant);
-    assert.equal(await instruction.inputValue(), '選択した旋律を編集する');
-    await toggle(assistant);
+    await closeMode.click();
     await toggle(tools);
     const closed = await dimensions(page);
-    assert.ok(closed.height > aiClosed.height, JSON.stringify({ aiClosed, closed }));
+    assert.ok(closed.height > full.height, JSON.stringify({ full, closed }));
     assert.ok(closed.bottom <= closed.windowHeight);
     assert.equal(closed.pageHeight, closed.windowHeight);
     if (!touch) {
-      await toggle(assistant);
+      await aiButton.click();
       await page.getByRole('button', { name: 'A/B/C候補', exact: true }).click();
       await page.selectOption('#aiCandidateKind', 'melody');
       await page.getByRole('button', { name: 'A/B/Cを生成', exact: true }).click();
@@ -105,10 +104,10 @@ async function check(viewport, touch = false) {
       await cards.first().waitFor();
       const candidates = await cards.allTextContents();
       assert.equal(candidates.length, 3);
-      await toggle(assistant);
-      await toggle(assistant);
+      await closeMode.click();
+      await aiButton.click();
       assert.deepEqual(await cards.allTextContents(), candidates);
-      await toggle(assistant);
+      await closeMode.click();
       const point = await page.evaluate(() => {
         const roll = document.querySelector('.music-piano-roll');
         const viewport = document.querySelector('.music-piano-viewport');
@@ -155,7 +154,7 @@ async function check(viewport, touch = false) {
       if (!saved.ok) throw new Error('MIDI edit did not save');
     });
     await page.waitForFunction(() =>
-      ['assistant', 'tools'].every(name => localStorage.getItem('nova.musicStudio.editorPanels.v1.' + name) === 'closed'));
+      localStorage.getItem('nova.musicStudio.editorPanels.v1.tools') === 'closed');
     await context.close();
     session = await open(profile, viewport, touch);
     context = session.context;
@@ -164,7 +163,7 @@ async function check(viewport, touch = false) {
     await page.locator('.music-piano-viewport').waitFor();
     assert.deepEqual(await page.locator('[data-editor-panel]').evaluateAll(panels =>
       Object.fromEntries(panels.map(panel => [panel.dataset.editorPanel, panel.open]))),
-    { assistant: false, tools: false, workspace: false, 'screen-guide': false });
+    { tools: false, workspace: false, 'screen-guide': false });
     const pitches = await page.evaluate(() => MusicStudioEditor.currentTrack(MusicStudio.state.midiEditor).notes.map(note => note.pitch));
     assert.equal(pitches.length, touch ? 2 : 3);
     if (!touch) assert.ok(pitches.includes(58));
@@ -181,7 +180,7 @@ async function check(viewport, touch = false) {
     assert.equal(await approval.count(), 0);
     assert.equal(await page.evaluate(() => scrollY), 0);
     assert.equal(await page.evaluate(async () => (await MusicStudio.indexedDbRepository().list()).length), 1);
-    return { viewport, touch, full, aiClosed, closed, reopened: true, approvalCancelled: true };
+    return { viewport, touch, full, closed, reopened: true, approvalCancelled: true };
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

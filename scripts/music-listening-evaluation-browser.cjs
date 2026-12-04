@@ -26,7 +26,7 @@ async function open(){
   const a=MusicStudio,panel=MusicStudioAIAssistantPanel,repo=a.indexedDbRepository();
   a.setRepository(repo);
   const source=a.makeProject({projectId:'full-song-source',projectName:'Source',midiData:{version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},tracks:[{id:'melody',part:'melody',channel:1,notes:[{id:'source-note',pitch:60,startTick:0,durationTicks:480,velocity:75}]}]}});
-  await repo.put(source);a.state.projects=[source];a.openMidiEditor(source.projectId);
+  await repo.put(source);a.state.projects=[source];a.openWorkAction('assistant',source.projectId);
   for(let n=0;n<300&&!document.querySelector('.music-ai-panel');n++)await new Promise(r=>setTimeout(r,20));
   panel.setTab(source.projectId,'song');
   if(!document.querySelector('#aiSongTitle'))throw Error('editor UI unavailable: '+location.hash+' '+document.body.innerText.slice(-1200));

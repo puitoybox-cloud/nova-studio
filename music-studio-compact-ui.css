@@ -456,3 +456,193 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
 .music-midi-timeline :is(.music-piano-header-content,.music-piano-content,.music-piano-scrollbar-content) {
   min-width: var(--music-piano-min-width, 100%);
 }
+
+/* Production chrome stays at the same size when the selected track changes. */
+.music-studio-shell.music-production-shell {
+  --music-production-surface: #111a2b;
+  --music-production-control: #15243b;
+  --music-production-ink: #eef2ff;
+  --music-production-border: #455974;
+  width: 100%;
+  max-width: none;
+  padding: 3px 4px max(3px, env(safe-area-inset-bottom));
+  gap: 3px;
+  background: var(--music-production-surface);
+  color: var(--music-production-ink);
+  color-scheme: dark;
+}
+.music-production-shell > .music-editor-chrome {
+  position: relative;
+  flex: 0 0 38px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 48px;
+}
+.music-production-shell .music-editor-chrome .music-editor-heading {
+  min-height: 38px;
+  gap: 5px;
+}
+.music-production-shell .music-editor-heading h1 {
+  font-size: .95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-production-shell .music-mode-close {
+  position: absolute;
+  right: 0;
+  inset-block: 0;
+  min-width: 42px;
+  min-height: 0;
+  font-size: 1.2rem;
+}
+.music-production-shell > .music-editor-topbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: start;
+  gap: 3px;
+  min-width: 0;
+  max-height: none;
+  margin: 0;
+  padding: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+}
+.music-production-shell > .music-editor-topbar > :is(button, details) {
+  flex: 0 0 auto;
+  margin: 0;
+  width: auto;
+}
+.music-production-shell > .music-editor-topbar > :is(button, details > summary) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 34px;
+  white-space: nowrap;
+}
+.music-production-shell > .music-editor-topbar > details > .music-editor-popover {
+  position: fixed;
+}
+.music-production-shell > .music-part-tabs,
+.music-production-shell > .music-part-tabs > .music-part-tab-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  margin: 0;
+  padding-block: 0;
+}
+.music-production-shell > .music-part-tabs > .music-part-tab-list {
+  flex: 1 1 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.music-production-shell .music-part-tab-list > .music-part-tab-group {
+  flex: 0 0 auto;
+}
+.music-production-shell .music-history-redo > .music-history-icon {
+  transform: scaleX(-1);
+}
+.music-production-shell .music-history-controls button:disabled {
+  color: #8d9bad;
+}
+.music-production-shell > .music-production-navigation {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+}
+.music-production-shell > .music-production-navigation > button {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+.music-production-shell .music-secondary {
+  background-color: var(--music-production-control);
+  color: var(--music-production-ink);
+  border-color: var(--music-production-border);
+}
+.music-production-shell > .music-mode-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--music-production-border);
+  border-radius: 8px;
+  background: var(--music-production-surface);
+}
+.music-production-shell .music-mode-panel > .music-studio-shell,
+.music-production-shell .music-mode-panel > .music-ai-panel {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  background: var(--music-production-surface);
+  color: var(--music-production-ink);
+}
+.music-production-shell .music-mode-panel .music-ai-focus > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
+}
+.music-production-shell .music-mode-panel .music-flow-nav {
+  display: none;
+}
+.music-production-shell .music-mode-panel :is(.music-project-panel, .music-master-tools, .music-vocal-focus-heading, .music-vocal-panel) {
+  max-height: none;
+  background: var(--music-production-surface);
+  color: var(--music-production-ink);
+}
+.music-production-shell .music-mode-panel :is(label, legend, small, output) {
+  color: var(--music-production-ink);
+}
+.music-production-shell .music-mode-panel :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=range]) {
+  background: #081421;
+  color: var(--music-production-ink);
+  border-color: var(--music-production-border);
+}
+.music-production-shell > :is(.music-editor-tools-panel, .music-workspace, .music-production-guide) {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--music-production-border);
+  border-radius: 6px;
+  background: var(--music-production-surface);
+}
+.music-production-shell > :is(.music-editor-tools-panel, .music-workspace, .music-production-guide) > summary {
+  min-height: 28px;
+  padding: 4px 8px;
+  line-height: 20px;
+  background: var(--music-production-control);
+  color: var(--music-production-ink);
+}
+.music-production-shell > :is(.music-workspace, .music-production-guide)[open] {
+  max-height: 16dvh;
+}
+.music-production-shell > .music-notice {
+  flex: 0 0 auto;
+  max-height: 64px;
+  overflow: auto;
+  margin: 0;
+}
+@media (pointer: coarse) {
+  .music-production-shell > :is(.music-editor-tools-panel, .music-workspace, .music-production-guide) > summary {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+}

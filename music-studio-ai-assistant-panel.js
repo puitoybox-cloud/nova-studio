@@ -382,7 +382,7 @@
     record.message=`曲調を「${mood}」に変更しました。反映するには候補を生成してください。`;
     refresh(id);
   }
-  function song(project,record){const draft=record.state.newSongDraft,plan=record.state.newSongPreview;return`<div class="music-ai-form-grid"><label>曲名<input id="aiSongTitle" value="${esc(draft.title||'新しい曲')}"></label><label>BPM<input id="aiSongBpm" oninput="this.dataset.userSpecified='true'" type="number" min="20" max="400" value="${esc(draft.bpm)}"></label><label>拍子<input id="aiSongMeter" value="${draft.numerator}/${draft.denominator}"></label><label>Key（調）<input id="aiSongKey" oninput="this.dataset.userSpecified='true'" value="${esc(draft.key||'C')}"></label><label>小節数<input id="aiSongBars" type="number" min="1" max="10000" value="${esc(draft.bars)}"></label><label>雰囲気<input id="aiSongMood" value="${esc(draft.mood)}"></label><label>ジャンル<input id="aiSongGenre" value="${esc(draft.genre)}"></label><label>編成<input id="aiSongTracks" value="${esc(draft.tracks.join(', '))}"></label><label class="music-ai-wide">参考メモ<textarea id="aiSongMemo" rows="2">${esc(draft.memo)}</textarea></label><label class="music-ai-wide">作曲指示<textarea id="aiSongBrief" rows="2" maxlength="1000" placeholder="例：切ないバラード。BPM 84。">${esc(record.songBrief||'')}</textarea></label><label class="music-ai-wide">参考歌詞<textarea id="aiSongLyrics" rows="3" maxlength="4000">${esc(record.songLyrics||'')}</textarea></label><small>指示か歌詞を入れると、作曲指示や入力欄で指定したBPM・調を保持します。未指定なら曲に合う値を提案します。</small></div><div class="music-ai-actions"><button class="music-primary" onclick="MusicStudioAIAssistantPanel.previewSong('${esc(project.projectId)}')">Preview（確認）</button>${(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<button class="music-secondary" onclick="MusicStudioAIAssistantPanel.previewSongWithModel('${esc(project.projectId)}')" ${record.songPlanning?'disabled':''}>ローカル文章モデルで提案</button>${record.songPlanning?`<button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.cancelSongPlanning('${esc(project.projectId)}')">文章モデルの提案を取消</button>`:''}`:''}<button class="music-primary" onclick="MusicStudioAIAssistantPanel.requestSongApproval('${esc(project.projectId)}')" ${plan?'':'disabled'}>Confirmして新規作成</button></div><p class="music-ai-status" role="status">${esc(record.message)} ${record.songGenerating?'<progress aria-label="作曲中"></progress><span class="music-ai-song-elapsed" aria-live="off"></span>':''}</p>${plan?`<div class="music-ai-preview"><b>${esc(plan.title)}</b><span>${plan.bpm} BPM / ${plan.signature.numerator}/${plan.signature.denominator} / ${esc(plan.key||'Key未設定')} / ${plan.bars}小節</span> ${songMoodControls(project,record,plan)}<span>Tracks: ${plan.tracks.map(track=>esc(track.name)).join(', ')}</span>${plan.sections.length?`<span>構成 ${plan.sections.map(section=>`${esc(section.label)} ${section.startMeasure}〜${section.endMeasure}小節`).join(' / ')}</span>`:''}<span>現在のProjectは上書きしません。</span></div>`:'<p class="music-ai-status">Confirm前はProjectを作成しません。</p>'}${plan&&(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<div class="music-ai-actions"><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.generateSong('${esc(project.projectId)}')" ${record.songGenerating?'disabled':''}>SkyTNTで全曲候補を生成</button>${record.songGenerating?`<button type="button" onclick="MusicStudioAIAssistantPanel.cancelGeneratedSong('${esc(project.projectId)}')">生成を取消</button>`:''}${record.songGenerated? `<label>候補<select onchange="MusicStudioAIAssistantPanel.chooseGeneratedSong('${esc(project.projectId)}',this.value)">${record.songCandidates.map(t=>`<option ${t===record.songGenerated?'selected':''}>${t.variant}</option>`).join('')}</select></label><label>試聴範囲<select id="aiSongAuditionPhrase"><option value="all">全曲</option>${record.songGenerated.phrases.map((phrase,i)=>`<option value="${i}">${phrase.first}〜${phrase.last}小節</option>`).join('')}</select></label><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.listenGeneratedSong('${esc(project.projectId)}')">生成曲を試聴</button><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.stopGeneratedSong('${esc(project.projectId)}')">試聴停止</button><span>${esc(record.songGenerated.chords)} / ${record.songGenerated.bars}小節</span>`:''}</div>`:''}${record.approval?.kind==='song'?approvalHtml(project,record):''}`}
+  function song(project,record){const draft=record.state.newSongDraft,plan=record.state.newSongPreview;return`<div class="music-ai-form-grid"><label>曲名<input id="aiSongTitle" value="${esc(draft.title||'新しい曲')}"></label><label>BPM<input id="aiSongBpm" oninput="this.dataset.userSpecified='true'" type="number" min="20" max="400" value="${esc(draft.bpm)}"></label><label>拍子<input id="aiSongMeter" value="${draft.numerator}/${draft.denominator}"></label><label>Key（調）<input id="aiSongKey" oninput="this.dataset.userSpecified='true'" value="${esc(draft.key||'C')}"></label><label>小節数<input id="aiSongBars" type="number" min="1" max="10000" value="${esc(draft.bars)}"></label><label>雰囲気<input id="aiSongMood" value="${esc(draft.mood)}"></label><label>ジャンル<input id="aiSongGenre" value="${esc(draft.genre)}"></label><label>編成<input id="aiSongTracks" value="${esc(draft.tracks.join(', '))}"></label><label class="music-ai-wide">参考メモ<textarea id="aiSongMemo" rows="2">${esc(draft.memo)}</textarea></label><label class="music-ai-wide">作曲指示<textarea id="aiSongBrief" rows="2" maxlength="1000" placeholder="例：切ないバラード。BPM 84。">${esc(record.songBrief||'')}</textarea></label><label class="music-ai-wide">参考歌詞<textarea id="aiSongLyrics" rows="3" maxlength="4000">${esc(record.songLyrics||'')}</textarea></label><small>指示か歌詞を入れると、作曲指示や入力欄で指定したBPM・調を保持します。未指定なら曲に合う値を提案します。</small></div><div class="music-ai-actions"><button class="music-primary" onclick="MusicStudioAIAssistantPanel.previewSong('${esc(project.projectId)}')">Preview（確認）</button>${(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<button class="music-secondary" onclick="MusicStudioAIAssistantPanel.previewSongWithModel('${esc(project.projectId)}')" ${record.songPlanning?'disabled':''}>ローカル文章モデルで提案</button>${record.songPlanning?`<button class="music-secondary" type="button" onclick="MusicStudioAIAssistantPanel.cancelSongPlanning('${esc(project.projectId)}')">文章モデルの提案を取消</button>`:''}`:''}<button class="music-primary" onclick="MusicStudioAIAssistantPanel.requestSongApproval('${esc(project.projectId)}')" ${plan?'':'disabled'}>Confirmして新規作成</button></div><p class="music-ai-status" role="status">${esc(record.message)} ${record.songGenerating?'<progress aria-label="作曲中"></progress><span class="music-ai-song-elapsed" aria-live="off"></span>':''}</p>${plan?`<div class="music-ai-preview"><b>${esc(plan.title)}</b><span>${plan.bpm} BPM / ${plan.signature.numerator}/${plan.signature.denominator} / ${esc(plan.key||'Key未設定')} / ${plan.bars}小節</span> ${songMoodControls(project,record,plan)}<span>Tracks: ${plan.tracks.map(track=>esc(track.name)).join(', ')}</span>${plan.sections.length?`<span>構成 ${plan.sections.map(section=>`${esc(section.label)} ${section.startMeasure}〜${section.endMeasure}小節`).join(' / ')}</span>`:''}<span>現在のProjectは上書きしません。</span></div>`:'<p class="music-ai-status">Confirm前はProjectを作成しません。</p>'}${plan&&(root.location?.hostname==='127.0.0.1'||root.__NOVA_GENERATION_HOST__===true)?`<div class="music-ai-actions"><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.generateSong('${esc(project.projectId)}')" ${record.songGenerating?'disabled':''}>SkyTNTで全曲候補を生成</button>${record.songGenerating?`<button type="button" onclick="MusicStudioAIAssistantPanel.cancelGeneratedSong('${esc(project.projectId)}')">生成を取消</button>`:''}${record.songGenerated? `<label>候補<select onchange="MusicStudioAIAssistantPanel.chooseGeneratedSong('${esc(project.projectId)}',this.value)">${record.songCandidates.map(t=>`<option ${t===record.songGenerated?'selected':''}>${t.variant}</option>`).join('')}</select></label><label>試聴の編成<select id="aiSongAuditionTracks"><option value="all">伴奏付き</option><option value="lead"${record.songAuditionTracks==='lead'?' selected':''}>メロディー単体</option></select></label>${record.state.newSongPreview.tracks.map((role,index)=>`<label>${esc(role)} 音量<input type="range" id="aiSongTrackLevel${index}" min="0" max="100" value="${record.songTrackLevels?.[index]??100}"></label>`).join('')}<label>試聴範囲<select id="aiSongAuditionPhrase"><option value="all">全曲</option>${record.songGenerated.phrases.map((phrase,i)=>`<option value="${i}">${phrase.first}〜${phrase.last}小節</option>`).join('')}</select></label><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.listenGeneratedSong('${esc(project.projectId)}')">生成曲を試聴</button><button class="music-secondary" onclick="MusicStudioAIAssistantPanel.stopGeneratedSong('${esc(project.projectId)}')">試聴停止</button><span>${esc(record.songGenerated.chords)} / ${record.songGenerated.bars}小節</span>`:''}</div>`:''}${record.approval?.kind==='song'?approvalHtml(project,record):''}`}
   function candidateValues(kind){const service=composition();if(!service)throw Error('ai-composition-unavailable');return service.candidateValues(kind,service.defaultContext())}
   function candidateValuesForProject(kind,project,session,generation){const service=composition();if(!service)throw Error('ai-composition-unavailable');return service.candidateValues(kind,{...service.createContext(project,session,core()),...(generation?{generation}:{} )})}
   function activeCandidateSet(record){return record.state.workspace.candidateSets.find(item=>item.setId===record.state.activeCandidateSetId)||record.state.workspace.candidateSets.at(-1)||null}
@@ -812,21 +812,7 @@
     return`<details class="music-ai-project-sections"><summary>Project Sections（曲構成） / ${items.length}</summary><ul>${items.map(item=>`<li>${esc(item?.label||item?.id||'Section')} / M${esc(item?.startMeasure??'?')}-${esc(item?.endMeasure??'?')} / tick ${esc(item?.startTick??'?')}-${esc(item?.endTick??'?')}</li>`).join('')}</ul></details>`;
   }
   function render(project,session){if(!ui()||!ai())return'';const record=stateFor(project),tab=tabs.get(project.projectId)||'assistant';if(record.error)return`<section class="music-ai-panel is-error"><h2>AI Assistant</h2><p>AI制作データを安全に開けません：${esc(record.error)}</p><p>ProjectとMIDIは変更していません。</p></section>`;const body=tab==='song'?song(project,record):tab==='candidates'?candidates(project,record,session):assistant(project,session,record);
-    // Preserve the AI drawer across preview/apply repaint; do not discard drafts
-    // just because a different candidate tab or editor row refreshed.
-    const previous=[...(root.document?.querySelectorAll?.('.music-ai-panel[data-project-id]')||[])].find(node=>node.dataset.projectId===project.projectId);
-    const prior=previous?.querySelector?.('.music-ai-focus');
-    const landscape=Boolean(root.matchMedia?.('(min-width:601px) and (orientation:landscape) and (hover:none) and (pointer:coarse)')?.matches);
-    const focused=String(root.location?.hash||'').replace(/^#/,'').startsWith('music-studio/ai-editor/');
-    // The dedicated AI route must always reveal its primary workspace. A
-    // collapsed drawer from the MIDI route may otherwise leak across repaint.
-    const expanded=focused?true:prior?prior.open:app()?.editorPanelOpen?.('assistant',!landscape)??!landscape;
-    return`<section class="music-ai-panel" data-project-id="${esc(project.projectId)}"><details class="music-ai-focus" data-editor-panel="assistant" data-editor-panel-initial="${expanded?'open':'closed'}" ontoggle="MusicStudio.rememberEditorPanel(this)" onkeydown="MusicStudioAIAssistantPanel.closeOnEscape(event,this)" ${expanded?'open':''}><summary aria-label="AI Assistant（AI制作）Local only（端末内）">AI Assistant（AI制作）<span>Local only（端末内）</span></summary><header><div><p class="music-kicker">LOCAL-ONLY / MIDI CANDIDATES</p><h2>AI Assistant</h2></div><span class="music-ai-safe">External request 0</span></header><nav><button class="${tab==='assistant'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','assistant')">Assistant</button><button class="${tab==='song'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','song')">New Song（新しい曲）</button><button class="${tab==='candidates'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','candidates')">A/B/C候補</button></nav><div class="music-ai-body">${projectSectionsHtml(project,session)}${body}${['section','harmony','harmonyLock','wholeSong','wholeSongSave','wholeSongClear','candidate','candidateDecision'].includes(record.approval?.kind)?approvalHtml(project,record):''}</div></details></section>`}
-  function closeOnEscape(event,detail){
-    if(event.key!=='Escape'||!detail?.open)return false;
-    event.preventDefault();event.stopPropagation();detail.open=false;
-    detail.querySelector?.('summary')?.focus?.();return true;
-  }
+    return`<section class="music-ai-panel" data-project-id="${esc(project.projectId)}"><div class="music-ai-focus"><header><div><p class="music-kicker">LOCAL-ONLY / MIDI CANDIDATES</p><h2>AI Assistant</h2></div><span class="music-ai-safe">External request 0</span></header><nav><button class="${tab==='assistant'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','assistant')">Assistant</button><button class="${tab==='song'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','song')">New Song（新しい曲）</button><button class="${tab==='candidates'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','candidates')">A/B/C候補</button></nav><div class="music-ai-body">${projectSectionsHtml(project,session)}${body}${['section','harmony','harmonyLock','wholeSong','wholeSongSave','wholeSongClear','candidate','candidateDecision'].includes(record.approval?.kind)?approvalHtml(project,record):''}</div></div></section>`}
   function refresh(id,{preserveCandidateDrafts=true,preserveSettingsDrafts=true,preserveArrangementDraft=true,preserveInstructionDraft=true}={}){
     const target=[...(root.document?.querySelectorAll?.('.music-ai-panel[data-project-id]')||[])].find(node=>node.dataset.projectId===id),
       p=project(id),s=app()?.state.midiEditor;
@@ -1098,6 +1084,7 @@
     for(const track of midiData.tracks){
       const notes=generated.notes[track.roleAssignment];
       if(notes)track.notes=notes.map((note,index)=>({...note,id:`song-${track.id}-${index+1}`}));
+      if(generated.leadProgram&&track.roleAssignment==='melody')track.program=generated.leadProgram;
     }
     made.projectInput.productionNotes=[made.projectInput.productionNotes,
       record.songPlannerModel?`文章モデル: ${record.songPlannerModel}`:'',
@@ -1114,6 +1101,45 @@
       lead.push({...note});
     }
     return lead;
+  }
+  function shapeAnimeLead(notes,phrase,chords,ppq,motif){
+    const eighth=ppq/2,ticksPerBar=ppq*4,capacity=chords.length*ticksPerBar;
+    const result=[];
+    for(const note of notes){
+      const bar=Math.floor(note.startTick/ticksPerBar);
+      const protectedOpening=phrase===1&&bar<4;
+      const previous=result.at(-1);
+      if(!protectedOpening&&previous&&note.startTick-previous.startTick<eighth)continue;
+      const chord=chords[bar];
+      const downbeat=note.startTick%ticksPerBar<ppq/4;
+      let pitch=note.pitch;
+      if(!protectedOpening&&chord&&(downbeat||previous&&Math.abs(previous.pitch-pitch)>9)){
+        const reference=previous?.pitch??pitch;
+        const nearby=Array.from({length:21},(_,i)=>57+i).filter(candidate=>chord.pcs.includes(candidate%12));
+        pitch=nearby.sort((a,b)=>(Math.abs(a-pitch)+.6*Math.abs(a-reference))-
+          (Math.abs(b-pitch)+.6*Math.abs(b-reference)))[0]??pitch;
+      }
+      result.push({...note,pitch,durationTicks:protectedOpening?note.durationTicks:
+        Math.min(capacity-note.startTick,Math.max(eighth*.8,note.durationTicks))});
+    }
+    // Reintroduce the chorus hook's rhythm and contour before the final answer.
+    if(phrase===17&&motif?.length){
+      const boundary=ticksPerBar*2;
+      const chordTones=chords.slice(0,2);
+      const reprise=motif.map(note=>{
+        const chord=chordTones[Math.floor(note.startTick/ticksPerBar)];
+        const pitch=chord.pcs.includes(note.pitch%12)?note.pitch:
+          [note.pitch-1,note.pitch+1,note.pitch-2,note.pitch+2].find(n=>n>=57&&n<=77&&chord.pcs.includes(n%12))??note.pitch;
+        return {...note,pitch,durationTicks:Math.min(note.durationTicks,boundary-note.startTick)};
+      });
+      result.splice(0,result.findIndex(note=>note.startTick>=boundary)<0?result.length:result.findIndex(note=>note.startTick>=boundary),...reprise);
+    }
+    for(const [index,note] of result.entries()){
+      const end=result[index+1]?.startTick??capacity;
+      const breath=note.startTick+eighth<capacity&&index===result.length-1?eighth/2:0;
+      note.durationTicks=Math.round(Math.min(note.durationTicks,end-note.startTick-breath));
+    }
+    return result;
   }
   async function generateSong(id){
     const p=project(id),record=stateFor(p),session=app().state.midiEditor,plan=record.state.newSongPreview;
@@ -1140,6 +1166,8 @@
       const preChorus=sections.length===2&&sections[0].id==='pre'&&sections[1].id==='chorus';
       const chorusOnly=sections.length===1&&sections[0].id==='chorus';
       const fiveCandidates=chorusOnly||preChorus;
+      const animeExcerpt=preChorus&&plan.bars===24&&plan.signature.numerator===4&&plan.signature.denominator===4&&
+        sections[0].endMeasure===8;
       const harmony=sections.flatMap(section=>{
         const degrees=section.id==='chorus'&&section.endMeasure-section.startMeasure===7&&key.mode!=='minor'?[1,5,6,4,1,4,2,5]:section.id==='pre'||section.id==='bridge'?[4,6,2,5]:key.mode==='minor'?[1,6,3,7]:[1,5,6,4];
         const majorChorus=preChorus&&section.id==='chorus'&&section.endMeasure-section.startMeasure===15&&key.mode!=='minor';
@@ -1148,7 +1176,7 @@
         return Array.from({length:section.endMeasure-section.startMeasure+1},(_,n)=>progression[n%progression.length]);
       });
       const variants=fiveCandidates?['A','B','C','D','E']:['A','B','C'];
-      const takes=variants.map(variant=>({variant,notes:{melody:[]},bars:plan.bars,chords:harmony.slice(0,4).join(' '),sections,phrases:[]}));
+      const takes=variants.map(variant=>({variant,notes:{melody:[]},bars:plan.bars,chords:harmony.slice(0,4).join(' '),sections,phrases:[],...(animeExcerpt?{leadProgram:81}:{})}));
       const motifs=new Map();
       const requestId=()=>root.crypto.randomUUID();
       const moodSource=record.songPlannerModel?plan.mood:record.songBrief+' '+plan.mood;
@@ -1182,7 +1210,12 @@
               const take=takes[batch*3+index];
               if(!take)break;
               const bytes=Uint8Array.from(root.atob(candidate.midiBase64),char=>char.charCodeAt(0));
-              const phrase=generatedLeadNotes(model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes);
+              let phrase=generatedLeadNotes(model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes);
+              if(animeExcerpt){
+                const chorusHook=take.notes.melody.filter(note=>note.startTick>=8*ticksPerBar&&note.startTick<10*ticksPerBar)
+                  .map(note=>({...note,startTick:note.startTick-8*ticksPerBar}));
+                phrase=shapeAnimeLead(phrase,first,model.ensembleChords(chords),midi.ppq,chorusHook);
+              }
               const offset=phrase[0].startTick;
               if(batch===0&&index===0){
                 const motif=phrase.slice(0,6).map(note=>({...note,startTick:note.startTick-offset}));
@@ -1256,10 +1289,17 @@
       const phrase=record.songGenerated.phrases[Number(scope)];
       const fullSong=scope==='all'||!phrase;
       const barTicks=midi.totalTick/record.state.newSongPreview.bars;
-      const result=await app().editorAuditionCandidate({tracks:midi.tracks,fullSong,transport:{
+      record.songAuditionTracks=value('#aiSongAuditionTracks')==='lead'?'lead':'all';
+      record.songTrackLevels=midi.tracks.map((_,index)=>Math.max(0,Math.min(100,Number(value('#aiSongTrackLevel'+index)||100))));
+      const tracks=midi.tracks.flatMap((track,index)=>{
+        const level=record.songTrackLevels[index];
+        if(!level||record.songAuditionTracks==='lead'&&track.roleAssignment!=='melody')return [];
+        return [{...track,notes:track.notes.map(note=>({...note,velocity:Math.max(1,Math.round(note.velocity*level/100))}))}];
+      });
+      const result=await app().editorAuditionCandidate({tracks,fullSong,transport:{
         startTick:fullSong?0:(phrase.first-1)*barTicks,endTick:fullSong?midi.totalTick:phrase.last*barTicks,
         ppq:midi.ppq,bpm:midi.tempo,tempoMap:midi.tempoMap}});
-      record.message=result.ok?'生成した旋律と伴奏を試聴中です。':result.reason;
+      record.message=result.ok?(record.songAuditionTracks==='lead'?'生成した旋律を単体で試聴中です。':'生成した旋律と伴奏を試聴中です。'):result.reason;
     }catch(error){record.message=error.message}
     refresh(id);
   }
@@ -1626,5 +1666,5 @@
   function workspaceContent(value){if(!value)return null;const result=clone(value);delete result.baseRevision;delete result.updatedAt;return JSON.stringify(result)}
   function markSaved(project,expectedWorkspace){const record=states.get(project.projectId);if(record){const workspace=record.state.workspace,changed=expectedWorkspace&&workspaceContent(workspace)!==workspaceContent(expectedWorkspace);if(changed){workspace.baseRevision=project.revision;record.pending=true}else{const next=ui().createState(project,{workspace:project.aiWorkspace});for(const key of Object.keys(workspace))delete workspace[key];Object.assign(workspace,next.workspace);next.workspace=workspace;record.state=next;record.pending=false}record.revision=project.revision;record.savedWorkspace=workspaceContent(project.aiWorkspace??null);record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null}}
   function historyChanged(id){const record=states.get(id);if(record?.state){record.approval=null;record.editBatch=null;record.state.activeRequestId=null;record.harmonyAnalysis=clone(record.state.workspace.harmonyReview?.analysis||null);record.modelChords=record.state.workspace.harmonyReview?.chords;record.pending=true;record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null;record.message='MIDIとFamily採用metadataをEditor履歴から復元しました。'}}
-  root.MusicStudioAIAssistantPanel={openNextProductionStage,clearProductionPlan,openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,closeOnEscape,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,stopGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
+  root.MusicStudioAIAssistantPanel={openNextProductionStage,clearProductionPlan,openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,stopGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
 })(typeof window!=='undefined'?window:globalThis);

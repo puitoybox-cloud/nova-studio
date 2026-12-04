@@ -3,11 +3,10 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const source=fs.readFileSync('music-studio-ai-assistant-panel.js','utf8');
 const css=fs.readFileSync('music-studio-ai-assistant-panel.css','utf8');
 const html=fs.readFileSync('music-studio.html','utf8');
-test('landscape AI panel keeps existing preview/action family inside preserved detail',()=>{
+test('landscape AI panel keeps existing preview/action family inside the dedicated production panel',()=>{
  assert.match(source,/class="music-ai-focus"/);
- assert.match(source,/const prior=previous\?\.querySelector\?\.\('\.music-ai-focus'\)/);
- assert.match(source,/const expanded=focused\?true:prior\?prior\.open:app\(\)\?\.editorPanelOpen\?\.\('assistant'/);
- assert.match(source,/music-ai-body.*projectSectionsHtml\(project,session\).*\$\{body\}.*<\/div><\/details><\/section>/);
+ assert.doesNotMatch(source,/<details class="music-ai-focus"/);
+ assert.match(source,/music-ai-body.*projectSectionsHtml\(project,session\).*\$\{body\}.*<\/div><\/div><\/section>/);
  assert.match(source,/function previewEdit\(id\)/);
  assert.match(source,/function requestSongApproval\(id\)/);
 });

@@ -157,8 +157,8 @@ test('production entry cache keys select the Review-capable Editor assets',()=>{
 });
 
 test('runtime markers expose only module versions and the Review API type',()=>{
-  const{app,editor}=loadApp();assert.equal(editor.ASSET_VERSION,'1.4.30');assert.equal(app.ASSET_VERSION,'1.4.270');assert.equal(typeof editor.externalReviewTracks,'function');
-  const marker={editor:editor.ASSET_VERSION,studio:app.ASSET_VERSION,reviewApi:typeof editor.externalReviewTracks};assert.deepEqual(JSON.parse(JSON.stringify(marker)),{editor:'1.4.30',studio:'1.4.270',reviewApi:'function'});
+  const{app,editor}=loadApp();assert.equal(editor.ASSET_VERSION,'1.4.30');assert.equal(app.ASSET_VERSION,'1.4.271');assert.equal(typeof editor.externalReviewTracks,'function');
+  const marker={editor:editor.ASSET_VERSION,studio:app.ASSET_VERSION,reviewApi:typeof editor.externalReviewTracks};assert.deepEqual(JSON.parse(JSON.stringify(marker)),{editor:'1.4.30',studio:'1.4.271',reviewApi:'function'});
 });
 
 test('All MIDI round trip mounts three external Review rows into the standalone document target',async()=>{
@@ -169,7 +169,7 @@ test('All MIDI round trip mounts three external Review rows into the standalone 
   ]}});app.setRepository(repo);app.state.projects=[source];
   const exported=writer.createMidiFile(app.midiExportInput(source,'all')),imported=await app.importExternalSongFile(midiFile('recorded-All.mid',exported.bytes));assert.equal(imported.ok,true);
   const target={innerHTML:''};window.document={body:{dataset:{musicStudioStandalone:'true'}},title:'',querySelector(selector){return selector==='#music-studio-app'?target:null}};window.location.hash=`#music-studio/midi-editor/${imported.project.projectId}`;app.mountStandalone();
-  assert.match(target.innerHTML,/class="music-studio-shell music-midi-editor-page"/);assert.match(target.innerHTML,/music-external-track-review-entry/);assert.match(target.innerHTML,/<dialog class="music-editor-popover music-external-track-review"/);assert.equal((target.innerHTML.match(/class="music-external-track-row"/g)||[]).length,3);assert.doesNotMatch(target.innerHTML,/<dialog class="music-editor-popover music-external-track-review"[^>]*\sopen(?:\s|>)/);
+  assert.match(target.innerHTML,/class="music-studio-shell music-midi-editor-page music-production-shell"/);assert.match(target.innerHTML,/music-external-track-review-entry/);assert.match(target.innerHTML,/<dialog class="music-editor-popover music-external-track-review"/);assert.equal((target.innerHTML.match(/class="music-external-track-row"/g)||[]).length,3);assert.doesNotMatch(target.innerHTML,/<dialog class="music-editor-popover music-external-track-review"[^>]*\sopen(?:\s|>)/);
   assert.ok(target.innerHTML.indexOf('music-midi-editor-page')<target.innerHTML.indexOf('music-external-track-review'));
 });
 

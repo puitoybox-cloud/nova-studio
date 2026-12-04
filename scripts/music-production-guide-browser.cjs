@@ -38,9 +38,9 @@ async function main(){
     return page;
   }
   const open=async(page,id)=>{
-    assert.equal(await page.evaluate(id=>MusicStudio.openMidiEditor(id),id),true,'could not open '+id);
+    assert.equal(await page.evaluate(id=>MusicStudio.openWorkAction('assistant',id),id),true,'could not open '+id);
     await page.waitForFunction(id=>MusicStudio.state.midiEditor?.projectId===id,id);
-    await page.locator('.music-ai-focus').evaluate(node=>{node.open=true;});
+    await page.locator('.music-ai-focus').waitFor();
   };
   const preview=async(page,text)=>{
     await page.locator('#musicAIInstruction').fill(text);
