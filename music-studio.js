@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.268';
+  const ASSET_VERSION='1.4.269';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -2127,7 +2127,12 @@
   function pcmShowPreview(event,id){event?.preventDefault?.();if(pcmEditor.busy)return;try{pcmEditor.preview=pcmPreview(state.projects.find(p=>p.projectId===id),pcmEditor.assetId,pcmEditor.gainDb);pcmEditor.message='実音声の処理候補です。A/Bで確認してから保存してください。'}catch(e){pcmEditor.preview=null;pcmEditor.message=e.message}requestPaint()}
   async function pcmCommit(id,operation,token=pcmEditor.generation,extraGuard=()=>{}){
     if(pcmEditor.busy)return{ok:false,error:'pcm-save-busy'};const target=repository,baseline=JSON.stringify(state.projects.find(p=>p.projectId===id));pcmEditor.busy=true;pcmStop();requestPaint();
-    try{const guard=()=>{extraGuard();if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('pcm-unsaved-or-stale-state')};guard.registerAbort=extraGuard.registerAbort;guard.clearAbort=extraGuard.clearAbort;guard();if(typeof target.compareAndPut!=='function')throw Error('pcm-atomic-save-unavailable');const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('pcm-storage-conflict');const updated=operation(current);automaticEditRecord(current,updated,'audio-editor');
+    try{const guard=()=>{extraGuard();if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('pcm-unsaved-or-stale-state')};guard.registerAbort=extraGuard.registerAbort;guard.clearAbort=extraGuard.clearAbort;guard();if(typeof target.compareAndPut!=='function')throw Error('pcm-atomic-save-unavailable');const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('pcm-storage-conflict');const updated=operation(current);
+      if(updated===current){
+        guard();pcmEditor.preview=null;pcmEditor.message='同じ処理設定は保存済みです。';
+        return{ok:true,alreadySaved:true,project:current};
+      }
+      automaticEditRecord(current,updated,'audio-editor');
       const edit=updated.songVersions?.edits?.at(-1),receipt=edit?.revision===updated.revision?edit:null;
       const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
       if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)
@@ -3046,7 +3051,16 @@
     const guard=()=>{if(repository!==target||repositoryGeneration!==storageGeneration||vocal.generation!==token||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-edit-conflict')};
     vocal.phase='saving';vocalPlaybackStop();requestPaint();try{guard();const updated=clone(p),asset=updated.longWavAssets.find(x=>x.id===assetId),h=vocalHistory(asset);
       if(direction){if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.edits.length)throw Error('vocal-history-boundary');h.cursor+=direction}
-      else{if(h.cursor>=99)throw Error('vocal-history-full');h.edits=h.edits.slice(0,h.cursor+1);h.edits.push(vocalSetting(asset,value));h.cursor++}
+      else{
+        const setting=vocalSetting(asset,value);
+        if(JSON.stringify(setting)===JSON.stringify(h.edits[h.cursor])){
+          if(JSON.stringify(await target.get(id))!==baseline)throw Error('vocal-storage-conflict');
+          guard();vocal.phase='saved';vocal.message='同じ編集設定は保存済みです。';
+          return{ok:true,alreadySaved:true,project:p};
+        }
+        if(h.cursor>=99)throw Error('vocal-history-full');
+        h.edits=h.edits.slice(0,h.cursor+1);h.edits.push(setting);h.cursor++;
+      }
       asset.vocalTake={...asset.vocalTake,...h,format:asset.vocalTake.format==='nova-vocal-take-v3'||h.edits.some(e=>e.regions?.some(r=>r.gainDb!==undefined))?'nova-vocal-take-v3':h.edits.some(e=>e.regions?.length||e.lyricOffsets?.length)?'nova-vocal-take-v2':asset.vocalTake.format};updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-project-invalid');
       const edit=updated.songVersions?.edits?.at(-1);
       const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),edit?.revision===updated.revision?edit:null);
@@ -3838,6 +3852,12 @@
     if(!Array.isArray(h.settings)||!h.settings.length||h.settings.length>100||!Number.isInteger(h.cursor)||h.cursor<0||h.cursor>=h.settings.length)throw Error('invalid-long-mix-history');
     return{cursor:h.cursor,settings:h.settings.map(v=>longMixSettings(v,asset.sampleRate))};
   }
+  function longMasterApplied(project,assetId,history,targetLufs,ceilingDb){
+    const active=JSON.stringify(history.settings[history.cursor]);
+    return project.masteringNotes.some(note=>note?.format==='nova-long-master-result-v1'&&
+      note.sourceAssetId===assetId&&note.historyCursor===history.cursor&&
+      note.targetLufs===targetLufs&&note.ceilingDb===ceilingDb&&JSON.stringify(note.settings)===active);
+  }
   function longMixVersionsValidate(asset){
     const rows=asset.mixVersions===undefined?[]:asset.mixVersions,ids=new Set();
     if(!Array.isArray(rows)||rows.length>32)throw Error('long-mix-versions-invalid');
@@ -3900,7 +3920,15 @@
       const h=longMixHistory(a);
       if(!direction&&candidate?.mastering&&longMasterProof.get(candidate)!==JSON.stringify({baseline:candidate.baseline,assetId:candidate.assetId,settings:candidate.settings,mastering:candidate.mastering}))throw Error('long-master-preview-modified');
       if(direction){if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.settings.length)throw Error('long-mix-history-boundary');h.cursor+=direction}
-      else{if(!candidate||candidate.assetId!==assetId||candidate.baseline!==JSON.stringify(p))throw Error('long-mix-preview-stale');h.settings=h.settings.slice(0,h.cursor+1);h.settings.push(longMixSettings(candidate.settings,a.sampleRate));if(h.settings.length>100)h.settings.shift();h.cursor=h.settings.length-1}
+      else{
+        if(!candidate||candidate.assetId!==assetId||candidate.baseline!==JSON.stringify(p))throw Error('long-mix-preview-stale');
+        const settings=longMixSettings(candidate.settings,a.sampleRate);
+        const mastered=candidate.mastering&&longMasterApplied(p,assetId,h,candidate.mastering.targetLufs,candidate.mastering.ceilingDb);
+        if(JSON.stringify(settings)===JSON.stringify(h.settings[h.cursor])&&(!candidate.mastering||mastered))return p;
+        h.settings=h.settings.slice(0,h.cursor+1);h.settings.push(settings);
+        if(h.settings.length>100)h.settings.shift();
+        h.cursor=h.settings.length-1;
+      }
       const updated=clone(p);updated.longWavAssets.find(a=>a.id===assetId).mixHistory=h;if(!direction&&candidate?.mastering)updated.masteringNotes.push({...clone(candidate.mastering),settings:clone(candidate.settings),historyCursor:h.cursor,createdAt:now()});updated.revision=(p.revision||0)+1;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,updated.projectId,updated.revision);
       if(!validateProject(updated).valid)throw Error('invalid-long-mix-project');return updated;
     },pcmEditor.generation,extraGuard).then(r=>{if(r.ok){longMix.candidate=null;longMix.masterChoices=null;longMixStop()}return r});
@@ -6374,8 +6402,11 @@
       const before=await masterMeasure(pcmRenderLongWav(source,saved),{guard,progress});if(before.lufs===null)throw Error('master-loudness-unavailable-silence-or-short');
       const current=masterPostGain(saved.postGainDb),gain=masterGainPlan(before,targetLufs,ceilingDb,current);
       // Normalize after compression: do not change its detector/input or dynamics.
-      let settings=longMixSettings(options.versionSettings||{...saved,postGainDb:current+gain.gainDb},48000);
-      const corrected=await masterConverge(masterPostGain(settings.postGainDb),targetLufs,ceilingDb,g=>pcmRenderLongWavBlob(source,{...settings,postGainDb:g},16384,{guard,progress}),r=>masterMeasure(pcmDecodeWavStream(r.blob),{guard,progress}),{guard,exactSettings:!!options.versionSettings});
+      // Re-render the committed setting when repeating the same target.
+      // Running gain convergence again can change the already saved samples.
+      const exactSettings=options.versionSettings||(longMasterApplied(p,assetId,h,targetLufs,ceilingDb)?saved:null);
+      let settings=longMixSettings(exactSettings||{...saved,postGainDb:current+gain.gainDb},48000);
+      const corrected=await masterConverge(masterPostGain(settings.postGainDb),targetLufs,ceilingDb,g=>pcmRenderLongWavBlob(source,{...settings,postGainDb:g},16384,{guard,progress}),r=>masterMeasure(pcmDecodeWavStream(r.blob),{guard,progress}),{guard,exactSettings:!!exactSettings});
       settings=longMixSettings({...settings,postGainDb:corrected.gainDb},48000);
       const result=corrected.output,after=corrected.after;guard();
       if(after.frames!==asset.frames||after.channels!==asset.channels||result.sampleRate!==48000)throw Error('long-master-output-mismatch');
@@ -6454,7 +6485,18 @@
     // Verification can be asynchronous; perform it before entering the CAS commit.
     let verified;try{if(pcmEditor.busy||archiveTransfer.busy)throw Error('production-busy');const p=state.projects.find(p=>p.projectId===id);if(preview.baseline!==JSON.stringify(p))throw Error('production-preview-stale');verified=kind==='master'?await masterPreview(p,preview.assetId,preview.targetLufs,preview.ceilingDb,{guard}):harmonyPreview(p,preview.input);guard();if(JSON.stringify(verified)!==JSON.stringify(preview))throw Error('production-preview-modified')}catch(e){productionPreview.message=e.message;requestPaint();return{ok:false,error:e.message}}
     const r=await pcmCommit(id,p=>{guard();if(preview.baseline!==JSON.stringify(p))throw Error('production-preview-stale');const out=clone(p);
-      if(kind==='master'){const name=out.pcmMix.assets.find(a=>a.id===preview.assetId).name;const imported=pcmImport(out,preview.output,name.replace(/\.wav$/i,'')+'-master.wav');imported.masteringNotes.push({format:'nova-master-result-v1',sourceAssetId:preview.assetId,resultAssetId:imported.pcmMix.assets.at(-1).id,targetLufs:preview.targetLufs,ceilingDb:preview.ceilingDb,gainDb:preview.gainDb,before:preview.before,after:preview.after,createdAt:now()});if(pcmJsonBytes(imported)>PCM_JSON_LIMIT||!validateProject(imported).valid)throw Error('invalid-master-result');return imported}
+      if(kind==='master'){
+        const alreadySaved=p.masteringNotes.some(note=>{
+          if(note.format!=='nova-master-result-v1'||note.sourceAssetId!==preview.assetId||
+            note.targetLufs!==preview.targetLufs||note.ceilingDb!==preview.ceilingDb||
+            note.gainDb!==preview.gainDb||JSON.stringify(note.before)!==JSON.stringify(preview.before)||
+            JSON.stringify(note.after)!==JSON.stringify(preview.after))return false;
+          const asset=p.pcmMix.assets.find(item=>item.id===note.resultAssetId);
+          return asset&&JSON.stringify(asset.original)===JSON.stringify(preview.output);
+        });
+        if(alreadySaved)return p;
+        const name=out.pcmMix.assets.find(a=>a.id===preview.assetId).name;
+        const imported=pcmImport(out,preview.output,name.replace(/\.wav$/i,'')+'-master.wav');imported.masteringNotes.push({format:'nova-master-result-v1',sourceAssetId:preview.assetId,resultAssetId:imported.pcmMix.assets.at(-1).id,targetLufs:preview.targetLufs,ceilingDb:preview.ceilingDb,gainDb:preview.gainDb,before:preview.before,after:preview.after,createdAt:now()});if(pcmJsonBytes(imported)>PCM_JSON_LIMIT||!validateProject(imported).valid)throw Error('invalid-master-result');return imported}
       const trackId=uuid(),notes=verified.notes.map(n=>({...n,id:uuid()}));out.midiData.tracks.push({id:trackId,name:'Harmony',roleAssignment:'vocal',trackType:'midi-melodic',channel:1,notes});const lyricRecordIds=[];
       for(const record of verified.lyricRecords){
         const assignments=record.assignments.map(a=>{const note=notes.find(n=>n.sourceNoteId===a.noteId);return{...clone(a),noteId:note.id,pitch:note.pitch}}),id=uuid();

@@ -65,3 +65,20 @@ WAV素材の全体・範囲をそれぞれ追加検証した。IndexedDB書き�
 検証は [実Chromium試験](../../scripts/music-delete-crash-browser.cjs) に含む。MS22-A04とMS30-A02は引き続きopen。
 
 Comp WAVは復旧済みの2テイクをクロスフェードした出力で検証した。書き込み途中のSIGKILLでは、音源と編集履歴を含む全ストアが保存前の状態に戻った。commit直後に終了した場合は、同じCompを直後に再試行すると保存済み音源と編集履歴IDを保持した。再選択した音源のSHA-256は保存前にレンダーしたCompと一致した。
+
+## 2026-12-04 JSTの追試
+
+起点は [Draft PR #731](https://github.com/puitoybox-cloud/nova-studio/pull/731) の
+`19f046b4208f49840388125251346b9fed407b65`。
+
+[Chromium強制終了試験](../../scripts/music-delete-crash-browser.cjs)で、ボーカルの区間音量補正、
+長時間WAVのMix・Mastering、短尺PCM Masteringをそれぞれ確認した。
+IndexedDBの書き込み中にSIGKILLした場合は、再起動後に全ストアが保存前の状態へ戻る。
+commit直後に完了通知を受け取れない場合は、再起動後に同じ処理を適用しても、
+新しい編集履歴・音声・Master設定を追加しない。処理前の音源ハッシュ、処理済み音声、
+編集IDとSession IDを照合した。長時間WAVのMix・Masteringはcommit前のプレビューと
+再起動後の設定による再レンダーのSHA-256も一致した。
+
+ボーカル補正の他の入口、各Undo/Redoおよび複数操作をまたいだ再試行、
+Intel Macのファイル保存とiCloud・外付けSSDなどは残存条件として扱う。
+MS22-A04とMS30-A02の状態はopen。

@@ -745,6 +745,119 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   assert.deepEqual(compRetry.hash,compPreviewHash);
   assert.deepEqual(await snapshot(page),compCommitted,'retrying Comp must preserve every stored record');
 
+  // A real pre-commit transaction and a lost post-commit notification are
+  // distinct boundaries. Check both before repeating the same UI operation.
+  const audioRecovery = await page.evaluate(async id=>{
+   const rate=48000;
+   const pcm={sampleRate:rate,channels:[Array.from({length:rate},(_,i)=>.12*Math.sin(2*Math.PI*440*i/rate))]};
+   await repo.put(app.pcmImport(app.makeProject({projectId:id,projectName:'Audio recovery'}),pcm,'source.wav'));
+   await app.refresh();
+   app.pcmOpen(id);
+   const imported=await app.pcmImportLongFile(new File([app.pcmEncodeWav(pcm)],'long-source.wav'),id);
+   if(!imported.ok)throw Error(imported.error);
+   const ids={song:id,long:imported.assetId,short:imported.project.pcmMix.assets[0].id,vocal:(await repo.get('split-recovery')).longWavAssets[0].id};
+   for(const projectId of [id,'split-recovery']){
+    const session=await app.productionSessionSave(projectId,'start','Save recovery session');
+    if(!session.ok)throw Error(session.error);
+   }
+   return ids;
+  },'audio-recovery');
+  async function exerciseAudioSave({entry,hold=null}){
+   await app.refresh();
+   const ids=window.audioRecoveryIds;
+   const id=entry==='vocal'?'split-recovery':ids.song;
+   const isLong=entry==='mix'||entry==='long-master';
+   const mix={gainDb:3,eq:{frequency:1000,gainDb:0,q:1},compressor:{thresholdDb:0,ratio:1,attackMs:10,releaseMs:100}};
+   const check=result=>{if(!result.ok)throw Error(entry+': '+result.error);return result};
+   const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');
+   let candidate;
+   if(entry==='vocal')check(await app.vocalBreathPreview(id,ids.vocal,12,120,-6));
+   else{
+    if(!app.pcmOpen(id))throw Error('Could not open Mix');
+    if(entry==='mix')candidate=check(await app.longMixPreview(id,ids.long,mix));
+    if(entry==='long-master')candidate=check(await app.longMasterPreview(id,ids.long,-14,-1));
+    if(entry==='short-master'){
+     check(await app.masterCompare(id,ids.short,-14,-1));
+     check(app.masterChoose(id,1));
+    }
+   }
+   const last=await repo.get(id);
+   if(hold==='before'){
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value){
+     const request=put.apply(this,arguments);
+     if(this.name==='projects'&&value?.projectId===id&&value.revision===last.revision+1){
+      const keepAlive=()=>{this.get(id).onsuccess=keepAlive};
+      request.addEventListener('success',()=>{window.audioSaveHeld=true;keepAlive()},{once:true});
+     }
+     return request;
+    };
+   }else if(hold==='after'){
+    const write=repo.compareAndPut;
+    repo.compareAndPut=async(...args)=>{
+     await write(...args);
+     window.audioSaveHeld=true;
+     await new Promise(()=>{});
+    };
+   }
+   const save=()=>entry==='vocal'?app.vocalCorrectionApply():isLong?app.longMixSave(id,ids.long):app.productionSave(id,'master');
+   if(hold){
+    void save().then(result=>{window.audioSaveResult=result});
+    return candidate?hash(candidate.blob):null;
+   }
+   const retry=check(await save());
+   const saved=await repo.get(id);
+   const lastEdit=last.songVersions.edits.at(-1);
+   const edit=saved.songVersions.edits.at(-1);
+   const sourceId=entry==='vocal'?ids.vocal:ids.long;
+   const original=await app.pcmLoadLongWav(id,sourceId);
+   const sourceHash=await hash(original);
+   let rendered;
+   if(entry==='vocal')rendered=(await app.vocalRender(id,sourceId)).blob;
+   else if(isLong){
+    const history=saved.longWavAssets.find(asset=>asset.id===sourceId).mixHistory;
+    rendered=(await app.pcmRenderLongWavBlob(original,history.settings[history.cursor])).blob;
+   }else{
+    const asset=saved.pcmMix.assets.find(asset=>asset.id===saved.masteringNotes.at(-1).resultAssetId);
+    rendered=new Blob([app.pcmEncodeWav(asset.original)],{type:'audio/wav'});
+   }
+   return {alreadySaved:retry.alreadySaved,previousEditId:lastEdit.id,editId:edit.id,editRevision:edit.revision,
+    revision:saved.revision,source:edit.source,groups:edit.groups,sessionId:edit.sessionId,
+    expectedSessionId:saved.songVersions.sessions.find(session=>!session.endedAt).id,
+    expectedSourceHash:saved.longWavAssets.find(asset=>asset.id===sourceId).hashes[0],sourceHash,
+    outputHash:await hash(rendered)};
+  }
+  for(const entry of ['vocal','mix','long-master','short-master']){
+   const before=await snapshot(page);
+   for(const hold of ['before','after']){
+    await page.evaluate(ids=>{window.audioRecoveryIds=ids},audioRecovery);
+    const outputHash=await page.evaluate(exerciseAudioSave,{entry,hold});
+    await page.waitForFunction(()=>window.audioSaveHeld===true||window.audioSaveResult);
+    const reached=await page.evaluate(()=>({held:window.audioSaveHeld,result:window.audioSaveResult}));
+    assert.equal(reached.held,true,entry+' '+hold+' did not reach the write boundary: '+JSON.stringify(reached.result));
+    await stop();
+    page=await open();
+    const restarted=await snapshot(page);
+    if(hold==='before'){
+     assert.deepEqual(restarted,before,entry+' must roll back after a pre-commit SIGKILL');
+     continue;
+    }
+    assert.notDeepEqual(restarted,before,entry+' must be durable before acknowledgement');
+    await page.evaluate(ids=>{window.audioRecoveryIds=ids},audioRecovery);
+    const retry=await page.evaluate(exerciseAudioSave,{entry});
+    assert.equal(retry.alreadySaved,true,entry+' retry must identify the committed operation');
+    assert.equal(retry.editId,retry.previousEditId);
+    assert.equal(retry.editRevision,retry.revision);
+    assert.equal(retry.source,entry==='vocal'?'vocal-editor':'audio-editor');
+    assert.deepEqual(retry.groups,['audio']);
+    assert.equal(retry.sessionId,retry.expectedSessionId);
+    assert.equal(retry.sourceHash,retry.expectedSourceHash);
+    assert.notEqual(retry.outputHash,retry.sourceHash);
+    if(outputHash)assert.equal(retry.outputHash,outputHash,entry+' saved processing must reproduce the preview');
+    assert.deepEqual(await snapshot(page),restarted,entry+' must preserve every record on retry');
+   }
+  }
+
   // Exercise the public recording rescue and deletion actions against the
   // same persistent databases, using real successful IndexedDB requests.
   const rescue = await page.evaluate(async () => {
