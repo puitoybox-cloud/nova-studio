@@ -1,0 +1,142 @@
+{
+  "date": "2026-12-01 JST",
+  "passed": 1,
+  "failed": 0,
+  "acceptedCases": [
+    "Restore a previously selected pinned local planner and retain the saved project after browser and host restart."
+  ],
+  "sourceHashes": {
+    "scripts/music-planner-switch-browser.cjs": "98bb8714603da238549b5be9df2f846587f0d356499ac41acced317117cfe0fd"
+  },
+  "runtimeHashes": {
+    "music-studio.js": "6e355d49f463220edd93cab781b4b71fc48f81c04669ef38eaf66f3a634b357e",
+    "tools/music-local-generation/serve.py": "2246135b766235392d5400d11d21ab5c9c7ceede6909919e138ebbdcd4655c53",
+    "tools/music-local-generation/planner_selection.py": "ba24c95b5b6c4e5ee3c6690c4b2d31f4c9a5afb195b11ecaf3a3d1fab913a6c7",
+    "tools/music-local-generation/benchmark_planner.py": "b336dcb15eb99e09fd72d2acfceede1b936efb78242acadadf8129b1698a2f2f"
+  },
+  "observed": {
+    "rejectedUpdate": {
+      "restore": false,
+      "candidate": {
+        "error": "planner-lyric-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "existingProjectUnchanged": true,
+      "browserReopened": true,
+      "beforeModel": "nova-qwen25",
+      "afterModel": "nova-qwen25",
+      "unknownProfileRejected": true
+    },
+    "restoreFromPreparedHistory": {
+      "restore": true,
+      "candidate": {
+        "active": "qwen2.5",
+        "previous": "qwen3"
+      },
+      "active": "qwen2.5",
+      "existingProjectUnchanged": true,
+      "browserReopened": true,
+      "beforeModel": "nova-qwen3",
+      "afterModel": "nova-qwen25",
+      "unknownProfileRejected": true
+    },
+    "activeAfterHostRestart": "qwen2.5",
+    "qualitySamples": [
+      {
+        "model": "qwen2.5",
+        "rows": [
+          {
+            "required": [
+              "こーひー",
+              "きっぷ"
+            ],
+            "text": "こーひーきっぷこーひー",
+            "tokens": [
+              "こ",
+              "ー",
+              "ひ",
+              "ー",
+              "き",
+              "っ",
+              "ぷ",
+              "こ",
+              "ー",
+              "ひ",
+              "ー",
+              "~"
+            ]
+          },
+          {
+            "required": [
+              "きっと",
+              "ぼーと"
+            ],
+            "text": "きっとぼーとゆっくりと",
+            "tokens": [
+              "き",
+              "っ",
+              "と",
+              "ぼ",
+              "ー",
+              "と",
+              "ゆ",
+              "っ",
+              "く",
+              "り",
+              "と",
+              "~"
+            ]
+          }
+        ]
+      },
+      {
+        "model": "qwen3",
+        "rows": [
+          {
+            "required": [
+              "こーひー",
+              "きっぷ"
+            ],
+            "text": "こーひーきっぷをみつめ",
+            "tokens": [
+              "こ",
+              "ー",
+              "ひ",
+              "ー",
+              "き",
+              "っ",
+              "ぷ",
+              "を",
+              "み",
+              "つ",
+              "め",
+              "~"
+            ]
+          },
+          {
+            "required": [
+              "きっと",
+              "ぼーと"
+            ],
+            "text": "きっとぼーとをさようそ",
+            "tokens": [
+              "き",
+              "っ",
+              "と",
+              "ぼ",
+              "ー",
+              "と",
+              "を",
+              "さ",
+              "よ",
+              "う",
+              "そ",
+              "~"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "scope": "The isolated restore case seeded a previously selected Qwen2.5 entry. A quality-qualified Qwen3 upgrade was not demonstrated."
+}

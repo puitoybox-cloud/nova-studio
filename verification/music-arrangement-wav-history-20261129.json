@@ -1,0 +1,148 @@
+{
+  "date": "2026-11-29 JST",
+  "baselineHead": "cc70fac029d826f03f2a7fbbc8c73f2251c24ff2",
+  "passed": 3,
+  "failed": 0,
+  "acceptedCases": [
+    "Single track real model WAV comparison and approved addition or replacement with persistent Undo/Redo and exact PCM restoration",
+    "Real model WAV orchestration of piano and bass with locked interval and unchanged melody, comparison, Undo/Redo and exact archive recovery",
+    "Real model verse and chorus WAV replacement modifies both selected sections while preserving locked and out-of-range PCM"
+  ],
+  "sourceHashes": {
+    "scripts/music-arrangement-wav-browser.cjs": "f3604f2633a7abf58a6a9592c2b11450183a00a6a064fafcc70f4c509805f3ad"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "08a7c8c2c12886885c665057e276857b3b1da218d2678f43917c343a1a2f03a0",
+    "music-studio.js": "4e18bc87e6e2da1fcfe8167fd5d6c01937036ade9149debd3c838e6ce394888a",
+    "music-studio-ai-assistant-panel.js": "3d268b835d3427611dd72abf6d73483ce25d59682f5698c409ebecdec0a3cdf9",
+    "music-studio-editor.js": "503b92be2b94f3bdd3e68e1f32ceee65565f99568806eba15cf5602714a29355",
+    "music-studio-ai-composition.js": "bb793435a7ccacad83c9278acdf78fa2657524306e2ed3c2f82cafdd0a012e1a",
+    "music-studio-ai-candidate-preview.js": "a5900ed47c9355e246b291762f8111c89d37481165a0db83d663e8d39bfc3ed7",
+    "music-studio-playback.js": "5fd2a8951a58117bffcf425ca4ad2638f55a2c10ae87d109632bf3111d4d645e",
+    "music-studio-measure-locks.js": "dcf6f40ee6466bf4555d58d3f22bd0e96152b7d847e09ea2deff967c2c19de28",
+    "tools/music-local-generation/model-lock.json": "db3e026ef0857d0284e1544a152d680e1f98d691e7e4f6fc21d917ebae4174c6"
+  },
+  "observed": {
+    "single": {
+      "voicings": [
+        [
+          [
+            52,
+            1920
+          ],
+          [
+            55,
+            1920
+          ],
+          [
+            60,
+            1920
+          ],
+          [
+            62,
+            1920
+          ]
+        ],
+        [
+          [
+            40,
+            1920
+          ],
+          [
+            55,
+            2040
+          ],
+          [
+            60,
+            2160
+          ],
+          [
+            62,
+            2280
+          ]
+        ]
+      ],
+      "external": 0,
+      "restart": true,
+      "archive": true,
+      "wavAdd": true,
+      "wavReplace": true,
+      "compare": true,
+      "cancel": true,
+      "undoRedo": true,
+      "multiple": false,
+      "sections": 0
+    },
+    "multiple": {
+      "voicings": [
+        [
+          [
+            52,
+            1920
+          ],
+          [
+            55,
+            1920
+          ],
+          [
+            60,
+            1920
+          ],
+          [
+            62,
+            1920
+          ],
+          [
+            40,
+            1920
+          ]
+        ],
+        [
+          [
+            40,
+            1920
+          ],
+          [
+            55,
+            2040
+          ],
+          [
+            60,
+            2160
+          ],
+          [
+            62,
+            2280
+          ],
+          [
+            40,
+            1920
+          ]
+        ]
+      ],
+      "external": 0,
+      "restart": true,
+      "archive": true,
+      "wavAdd": true,
+      "wavReplace": true,
+      "compare": true,
+      "cancel": true,
+      "undoRedo": true,
+      "multiple": true,
+      "sections": 0
+    },
+    "sections": {
+      "voicings": [],
+      "external": 0,
+      "restart": true,
+      "archive": true,
+      "wavAdd": true,
+      "wavReplace": true,
+      "compare": true,
+      "cancel": true,
+      "undoRedo": true,
+      "multiple": true,
+      "sections": 2
+    }
+  }
+}

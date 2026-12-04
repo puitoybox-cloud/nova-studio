@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-30 JST",
+  "cases": 6,
+  "validDrafts": 1,
+  "audibleSinsy": 1,
+  "accentReviewed": false,
+  "archiveCompared": false,
+  "rows": [
+    {
+      "id": "port",
+      "slots": 7,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "cat",
+      "slots": 8,
+      "valid": true,
+      "text": "冬の子猫",
+      "reading": "きゃ きゃ きゃ きゃ きゃ きゃ きゃ きゃ",
+      "midiAndOutsideUnchanged": true,
+      "vocal": {
+        "ok": true,
+        "assetId": "e793b017-42bb-455f-80b5-ec322e023df2",
+        "peak": 0.05975341796875,
+        "bytes": 720044,
+        "hash": "072ff763ee634463009d095eb9f06ac33b2610cf9214387202169dfae55da2fa"
+      },
+      "reopened": true
+    },
+    {
+      "id": "rain",
+      "slots": 6,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "lamp",
+      "slots": 9,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "hill",
+      "slots": 5,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    },
+    {
+      "id": "water",
+      "slots": 10,
+      "valid": false,
+      "error": "AI歌詞候補を作成できません：lyrics-model-output-invalid"
+    }
+  ]
+}

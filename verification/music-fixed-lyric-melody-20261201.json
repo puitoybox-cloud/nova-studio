@@ -1,0 +1,162 @@
+{
+  "model": "SkyTNT TV2O Medium",
+  "singer": "Sinsy 0.92",
+  "rows": [
+    {
+      "id": "harbor",
+      "notes": 6,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "bbf99649e03d06e02771f036259a76fbc5a52fa58064b48097428c89dab502b3"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "fd31ea94a63c85dfcb53bcfe2c1ce15f39efaae637fe1f74b4ec74c4486c7dc9"
+        }
+      ],
+      "accepted": {
+        "assetId": "bdd14be9-34a2-4cca-ab1d-0f5c999f5a86",
+        "sha256": "fd31ea94a63c85dfcb53bcfe2c1ce15f39efaae637fe1f74b4ec74c4486c7dc9"
+      }
+    },
+    {
+      "id": "cat",
+      "notes": 3,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "ca92440927333cbeb8aa2620af5dc1c8a43fbf3f48d383c4d16ce5f104d08e15"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "dc9f623fcdac540bfb212b1e1ab6f23e52d3448d4b4d5948fd16668c0a7ee7cf"
+        }
+      ],
+      "accepted": {
+        "assetId": "326f4991-741f-40c8-8bf6-94b8abdba110",
+        "sha256": "dc9f623fcdac540bfb212b1e1ab6f23e52d3448d4b4d5948fd16668c0a7ee7cf"
+      }
+    },
+    {
+      "id": "rain",
+      "notes": 5,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "b858a6b0b3dd2f481f98b0d7f26b36b6ffdc4628515f87dda8f0a2ed1a52f4be"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "9f60a05022eb0fbbf1bae2bad050a5d6bc6274b640407b5437ae99340240e205"
+        }
+      ],
+      "accepted": {
+        "assetId": "580d16b6-6c2c-4a78-a50c-c9cbe6572f62",
+        "sha256": "9f60a05022eb0fbbf1bae2bad050a5d6bc6274b640407b5437ae99340240e205"
+      }
+    },
+    {
+      "id": "coffee",
+      "notes": 4,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "8ef7071e58d60de941e65924ac14a4371e62dd7c24a50943e4ac5f1836e35c85"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "44e3ab39682c678c95bf549c6cd690d6b5c5336a24a54a5dc8cf115bc051d2ad"
+        }
+      ],
+      "accepted": {
+        "assetId": "cf0dc1c2-6abd-40ca-bc24-a9e6fce2b02b",
+        "sha256": "44e3ab39682c678c95bf549c6cd690d6b5c5336a24a54a5dc8cf115bc051d2ad"
+      }
+    },
+    {
+      "id": "bridge",
+      "notes": 6,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "35f723ddd2f3368f1e34e605f48486ba420f91f42cbeea8c8f3fd25460caa4ea"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "379fa3ab602cbd216856ba9f990da715d5a4477af25bdd822a37eabb969762f5"
+        }
+      ],
+      "accepted": {
+        "assetId": "d53da392-1184-48bd-b532-36f8bb9c0d63",
+        "sha256": "379fa3ab602cbd216856ba9f990da715d5a4477af25bdd822a37eabb969762f5"
+      }
+    },
+    {
+      "id": "water",
+      "notes": 6,
+      "clips": [
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "703f4c98ac6ca0a6c3395e9c9426a9cafafd6482d23300bb6b7052c845edd4a2"
+        },
+        {
+          "bytes": 240044,
+          "riff": "RIFF",
+          "sha256": "a6e999eda29bc0f9dca6a17488eca8d80173a87bbdefd8a3aa9d5fece2a76329"
+        }
+      ],
+      "accepted": {
+        "assetId": "b4282c72-7439-42c2-8f92-09e3e6e04652",
+        "sha256": "a6e999eda29bc0f9dca6a17488eca8d80173a87bbdefd8a3aa9d5fece2a76329"
+      }
+    }
+  ],
+  "cancellation": true,
+  "lostNotificationRecovered": true,
+  "undoRedo": true,
+  "restart": true,
+  "archive": true,
+  "restoredWavHashes": true,
+  "date": "2026-12-01 JST",
+  "requirement": "MS10-A06",
+  "qualityReview": {
+    "humanLexicalAccentReviewed": false,
+    "musicalQualityAccepted": false
+  },
+  "fixedMelodyQwen2_5": [
+    {
+      "required": [
+        "こーひー",
+        "きっぷ"
+      ],
+      "status": 422,
+      "error": "lyrics-model-output-invalid: required-reading-missing, required-reading-missing"
+    },
+    {
+      "required": [
+        "きっと",
+        "ぼーと"
+      ],
+      "status": 422,
+      "error": "lyrics-model-output-invalid: required-reading-missing, required-reading-missing"
+    }
+  ],
+  "sourceHashes": {
+    "music-studio.js": "40bf493e0468596d1b511df35ed1d548200a3cd9c38f5c05bedddfd3dcdba523",
+    "music-studio.html": "02963553ad87540b5e5547ba867b5318d5b6d651ea9262d4f8f9d3caf79e7be3",
+    "scripts/music-fixed-lyric-melody-browser.cjs": "2ae77fab5e988de48428663ebc8baeac170cf438209b85fff60d9be00f46489d",
+    "tools/music-local-generation/serve.py": "f81f2b615ef05814d13df8f2058d8a55ba480e87fc8f034be3ec5e23e71ddd9a"
+  }
+}
