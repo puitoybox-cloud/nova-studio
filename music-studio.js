@@ -450,7 +450,7 @@
       retryEntry(p){
         const entry=p.songVersions?.checkpoints?.at(-1);
         if(entry?.kind===kind&&entry.name===String(name||'').trim()&&
-          JSON.stringify(entry.snapshot)===JSON.stringify(versionSnapshot(p)))return entry;
+          versionContent(entry.snapshot)===versionContent(p))return entry;
       }
     });
   }
