@@ -31,10 +31,12 @@ async function run() {
       const a = MusicStudio, repo = a.indexedDbRepository(), id = 'automatic-mix';
       const notes = (prefix, pitches, durationTicks=360) => pitches.map((pitch, index) =>
         ({ id: prefix + index, pitch, startTick: index * 480, durationTicks, velocity: 82 }));
-      let project = a.makeProject({ projectId: id, projectName: '朝の光', bpm: 100, midiData: {
+      let project = a.makeProject({ projectId: id, projectName: '朝の光', bpm: 100, key: 'C', midiData: {
         ppq: 480, tempo: 100, editor: { measureCount: 4 }, tracks: [
           { id: 'melody', part: 'melody', notes: notes('m', [60,62,64,67,65,64,62,60,64,65,67,69,67,65,64,60]) },
-          { id: 'piano', name: 'Piano', roleAssignment: 'piano', notes: notes('p', [48,55,52,55,53,57,55,57,48,52,55,52,55,59,50,48]) },
+          { id: 'piano', name: 'Piano', roleAssignment: 'piano',
+            notes: [[48,52,55], [53,57,60], [48,52,55], [55,59,62]].flatMap((chord, bar) =>
+              chord.map((pitch, i) => ({id:'p'+bar+i, pitch, startTick:bar*1920, durationTicks:1800, velocity:65}))) },
           { id: 'bass', part: 'bass', notes: notes('b', [36,36,36,36,41,41,41,41,36,36,36,36,43,43,43,36]) },
           { id: 'drums', part: 'drums', notes: notes('d', [36,42,38,42,36,42,38,42,36,42,38,42,36,42,38,42], 120) },
         ],
@@ -47,11 +49,70 @@ async function run() {
       a.state.projects = [project];
       const lead = await a.generateLocalScoreVocal(id, project.syllableAssignments[0].id);
       if (!lead.ok) throw Error(lead.error);
-      const harmony = await a.vocalLayerSave(id, lead.assetId, 'harmony', 4);
-      if (!harmony.ok) throw Error(harmony.error);
       if (!a.openWorkAction('mix', id)) throw Error('Mix route did not open');
-      return { id, lead: lead.assetId, harmony: harmony.assetId };
+      return { id, lead: lead.assetId };
     });
+    // Compare two routing recipes with identical source bytes in a single project.
+    const fixed = await page.evaluate(async ({id, lead}) => {
+      const a = MusicStudio;
+      const harmony = await a.vocalLayerSave(id, lead, 'harmony', 4);
+      if (!harmony.ok) throw Error(harmony.error);
+      return harmony.assetId;
+    }, fixture);
+    const legacy = await page.evaluate(async ({id, lead, fixed}) => {
+      const a = MusicStudio;
+      const adaptive = await a.finalAutoMix(id);
+      if (!adaptive.ok) throw Error(adaptive.error);
+      const routes = adaptive.candidate.plan.routes.map((route, i) => ({
+        ...route, gainDb: [-11,-11,-11,-14,-5,-12][i],
+        balance: [0,-.12,0,0,0,.15][i],
+      }));
+      const original = await a.finalPreview(id, {...adaptive.candidate.plan, routes, autoMix:false, masterCompressor:undefined});
+      if (!original.ok) throw Error(original.error);
+      for (const [prefix, candidate] of [['Fixed', original.candidate], ['Adaptive', adaptive.candidate]]) {
+        for (const file of candidate.files.filter(file => ['Mix.wav', 'Master.wav'].includes(file.name))) {
+          const link = document.createElement('a');
+          link.id = prefix + '-' + file.name;
+          link.download = link.id;
+          link.href = URL.createObjectURL(file.blob);
+          document.body.append(link);
+        }
+      }
+      return {before:original.candidate.manifest.before, after:original.candidate.manifest.after,
+        adaptive:adaptive.candidate.manifest.before, master:adaptive.candidate.manifest.after};
+    }, {...fixture, fixed});
+    assert.equal(legacy.adaptive.clippingSamples, 0);
+    assert.ok(legacy.adaptive.truePeakDb <= -2.99);
+    assert.ok(legacy.adaptive.lufs > legacy.before.lufs + 3);
+    const comparison = ['Fixed-Mix.wav', 'Adaptive-Mix.wav', 'Fixed-Master.wav', 'Adaptive-Master.wav'];
+    if (process.env.NOVA_AUTO_MIX_OUTPUT) for (const name of comparison) {
+      const download = page.waitForEvent('download');
+      await page.locator('[id="' + name + '"]').evaluate(node => node.click());
+      await (await download).saveAs(join(process.env.NOVA_AUTO_MIX_OUTPUT, name));
+    }
+    await page.evaluate(() => MusicStudio.finalInvalidate());
+    const chord = await page.evaluate(async ({id, lead}) => {
+      const a = MusicStudio, repo = a.indexedDbRepository();
+      const result = await a.vocalLayerSave(id, lead, 'harmony', null);
+      if (!result.ok) throw Error(result.error);
+      const project = await repo.get(id);
+      const layer = project.longWavAssets.find(asset => asset.id === result.assetId);
+      const regions = layer.vocalTake.layerSource.harmonyRegions;
+      const melody = project.midiData.tracks.find(track => track.id === 'melody');
+      const chords = [[0,4,7], [0,5,9], [0,4,7], [2,7,11]];
+      for (const note of melody.notes) {
+        const at = Math.round(note.startTick / 480 * .6 * layer.sampleRate);
+        const region = regions.find(r => r.first <= at && at < r.end);
+        if (!region || !chords[Math.floor(note.startTick / 1920)].includes((note.pitch + region.semitones) % 12)) {
+          throw Error('harmony misses the accompaniment chord at tick ' + note.startTick);
+        }
+      }
+      const retry = await a.vocalLayerSave(id, lead, 'harmony', null);
+      if (!retry.alreadySaved || retry.assetId !== layer.id) throw Error('harmony retry duplicated the take');
+      return {assetId:layer.id, regions};
+    }, fixture);
+    assert.ok(new Set(chord.regions.map(region => region.semitones)).size > 1);
+    fixture.harmony = chord.assetId;
     await page.getByText('ミキサー・自動ミックス・書き出し', { exact: true }).click();
     await page.getByRole('button', { name: '自動ミックス試聴（MIDI・主歌声・ハモリ）' }).click();
     await page.waitForFunction(() => MusicStudio.finalExport.candidate !== null, null, { timeout: 120000 });
@@ -121,6 +182,9 @@ async function run() {
       await compare(await a.finalReplay(fixture.id, saved));
       await compare(await a.finalAutoMix(fixture.id));
       const current = await repo.get(fixture.id);
+      const retry = await a.finalSave(fixture.id);
+      if (!retry.alreadySaved || retry.project.finalExportHistory.at(-1).id !== saved ||
+        JSON.stringify(await repo.get(fixture.id)) !== JSON.stringify(current)) throw Error('retry changed Mix history');
       const stems = current.longWavAssets.filter(asset => asset.midiRender?.sourceFingerprint).map(asset => asset.id);
       if (JSON.stringify(stems) !== JSON.stringify(observed.stemIds)) throw Error('retry added duplicate MIDI stems');
       const backup = await a.createLongWavArchive();
@@ -131,7 +195,7 @@ async function run() {
       await compare(await a.finalReplay(copy.projectId, copy.finalExportHistory.at(-1).id));
       return { restart: true, archive: true, reusedStems: stems.length };
     }, { fixture, saved, observed });
-    console.log(JSON.stringify({ ...observed, ...verified }));
+    console.log(JSON.stringify({ ...observed, ...verified, legacy, harmonyRegions:chord.regions }));
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

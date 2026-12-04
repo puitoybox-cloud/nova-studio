@@ -3780,15 +3780,91 @@
     double:{label:'Double',voices:[{semitones:-.12,delay:.019}]},
     chorus:{label:'Chorus',voices:[{semitones:-.19,delay:.014},{semitones:.16,delay:.027},{semitones:.08,delay:.041}]}
   };
+  function vocalHarmonyRegions(project,source,origin,rate,frames){
+    const midi=project.midiData,composition=root.MusicStudioAIComposition,meter=root.MusicStudioMeterMap;
+    const linkedTrack=project.syllableAssignments?.find(row=>row.id===source.vocalTake.scoreSource?.recordId)?.trackId;
+    const tracks=midi?.tracks||[];
+    const melody=tracks.find(track=>track.id===linkedTrack)||
+      tracks.find(track=>track.roleAssignment==='melody'||track.part==='melody');
+    if(!melody?.notes?.length)throw Error('コードに合わせるには、主旋律のMIDIを保存してください。');
+    const notes=melody.notes.slice().sort((a,b)=>a.startTick-b.startTick);
+    const active=notes.filter(note=>vocalPosition(project,note.startTick)<origin+frames/rate&&
+      vocalPosition(project,note.startTick+note.durationTicks)>origin);
+    if(!active.length)throw Error('テイクの時間範囲に主旋律がありません。');
+    const firstBar=meter.positionAtTick(midi,active[0].startTick).measure;
+    const lastTick=active.reduce((last,note)=>Math.max(last,note.startTick+note.durationTicks-1),0);
+    const lastBar=meter.positionAtTick(midi,lastTick).measure;
+    const measureCount=Math.max(lastBar,midi.editor?.measureCount||1);
+    const accompaniment={...midi,editor:{...midi.editor,measureCount},tracks:tracks.filter(track=>
+      track.id!==melody.id&&!track.muted&&track.roleAssignment!=='vocal'&&track.part!=='vocal')};
+    const chordRows=new Map((project.aiWorkspace?.harmonyReview?.rows||[]).filter(row=>row.symbol).map(row=>[row.startTick,row]));
+    const scale=parseTonalKey(project.musicalSettings?.key)?vocalKeyPitches(project.musicalSettings.key):null;
+    const byMeasure=new Map();
+    // Use the same chord analyzer as the editor, with the real meter map.
+    const core={isDrumTrack:root.MusicStudioEditor.isDrumTrack,
+      measureRangeToTicks:(range,data)=>meter.rangeToTicks(data,range.startMeasure,range.endMeasure)};
+    for(let bar=firstBar;bar<=lastBar;bar+=64){
+      const editRange={startMeasure:bar,endMeasure:Math.min(lastBar,bar+63)};
+      for(const row of composition.analyzeChords({midiData:accompaniment,editRange},core).rows){
+        const reviewed=chordRows.get(row.startTick);
+        const symbol=reviewed?.endTick===row.endTick?reviewed.symbol:row.symbol;
+        byMeasure.set(row.measure,{...row,pcs:symbol?composition.ensembleChords(symbol)[0].pcs:null});
+      }
+    }
+    const regions=[];
+    let previousPitch=null,previousEnd=0;
+    const frameAt=tick=>Math.max(0,Math.min(frames,Math.round((vocalPosition(project,tick)-origin)*rate)));
+    for(const note of active){
+      const endTick=note.startTick+note.durationTicks;
+      let tick=note.startTick;
+      for(let bar=meter.positionAtTick(midi,tick).measure;tick<endTick;bar++){
+        const row=byMeasure.get(bar);
+        const end=Math.min(endTick,row.endTick),first=Math.max(previousEnd,frameAt(tick)),last=frameAt(end);
+        tick=end;
+        if(last<=first)continue;
+        const pitchClass=(note.pitch%12+12)%12;
+        const degree=scale?.indexOf(pitchClass)??-1;
+        const wanted=degree>=0?(scale[(degree+2)%7]-pitchClass+12)%12:4;
+        const shifts=row.pcs?[3,4,5,7,8,9].filter(step=>row.pcs.includes((note.pitch+step)%12)):
+          (scale&&degree>=0?[wanted]:[]);
+        if(!shifts.length)continue;
+        const cost=step=>Math.abs(step-wanted)+
+          (previousPitch===null?0:Math.abs(note.pitch+step-previousPitch)*.2);
+        const semitones=shifts.reduce((best,step)=>cost(step)<cost(best)?step:best);
+        const previous=regions.at(-1);
+        if(previous?.end===first&&previous.semitones===semitones)previous.end=last;
+        else regions.push({first,end:last,semitones});
+        previousPitch=note.pitch+semitones;
+        previousEnd=last;
+      }
+    }
+    if(!regions.length)throw Error('ハモリを作れるコードが見つかりません。コードを確定するか曲の調を設定してください。');
+    return regions;
+  }
+  async function renderVocalHarmony(samples,rate,regions,guard){
+    const output=new Float32Array(samples.length);
+    for(const [index,{first,end,semitones}] of regions.entries()){
+      guard();
+      const shifted=vocalGrain(samples.subarray(first,end),rate,semitones,1);
+      const fade=Math.max(1,Math.min(Math.round(rate*.008),Math.floor(shifted.length/4)));
+      for(let i=0;i<shifted.length;i++){
+        const envelope=Math.min(1,i/fade,(shifted.length-1-i)/fade);
+        output[first+i]=shifted[i]*envelope*.88;
+      }
+      if(index%8===0)await new Promise(resolve=>root.setTimeout(resolve,0));
+    }
+    return output;
+  }
   function vocalLayerView(p,takes,disabled){
     if(!takes.length)return '';
     const handler=escapeHtml(`MusicStudio.vocalLayerSubmit(event,${JSON.stringify(p.projectId)})`);
     return `<details class="music-vocal-layers"><summary>Harmony / Double / Chorus（録音から別テイクを作成）</summary>
-      <p>録音の保存済み編集を反映し、加工した声部を別テイクに保存します。長いテイクは125秒以内にトリムしてください。Harmonyは曲の調に合わせて半音数を指定できます。</p>
+      <p>録音の保存済み編集を反映し、加工した声部を別テイクに保存します。長いテイクは125秒以内にトリムしてください。Harmonyは主旋律とコードに合わせて音程を選びます。半音数を指定して作ることもできます。</p>
       <form onsubmit="${handler}">
         <label>加工元のテイク<select name="source" required ${disabled}>${takes.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></label>
         <label>加工する声部<select name="kind" ${disabled}>${Object.entries(vocalLayers).map(([key,layer])=>`<option value="${key}">${layer.label}</option>`).join('')}</select></label>
-        <label>Harmonyの移調（半音）<input type="number" name="interval" min="-12" max="12" step="1" value="4" required ${disabled}></label>
+        <label>Harmonyの音程<select name="harmonyMode" ${disabled}><option value="chords">コードと主旋律に合わせる</option><option value="fixed">半音数を指定する</option></select></label>
+        <label>Harmonyの移調（固定時の半音数）<input type="number" name="interval" min="-12" max="12" step="1" value="4" required ${disabled}></label>
         <button type="submit" class="music-secondary" ${disabled}>声部をレンダーして保存</button>
       </form>
     </details>`;
@@ -3796,7 +3872,7 @@
   function vocalLayerSubmit(event,id){
     event.preventDefault();
     const fields=new root.FormData(event.target);
-    return vocalLayerSave(id,fields.get('source'),fields.get('kind'),Number(fields.get('interval')));
+    return vocalLayerSave(id,fields.get('source'),fields.get('kind'),fields.get('harmonyMode')==='chords'?null:Number(fields.get('interval')));
   }
   async function vocalLayerSave(id,sourceId,kind,interval=4){
     if(vocalBusy()||pcmEditor.busy||archiveTransfer.busy||finalExport.busy||state.dirty||
@@ -3813,17 +3889,24 @@
     vocal.message='声部をレンダーしています。';
     requestPaint();
     try{
-      if(!Object.hasOwn(vocalLayers,kind)||(kind==='harmony'&&(!Number.isInteger(interval)||!interval||Math.abs(interval)>12)))
+      if(!Object.hasOwn(vocalLayers,kind)||(kind==='harmony'&&interval!==null&&(!Number.isInteger(interval)||!interval||Math.abs(interval)>12)))
         throw Error('Harmonyの移調は−12〜12の範囲で0以外の整数を指定してください。');
       const layer=vocalLayers[kind],source=project?.longWavAssets?.find(asset=>asset.id===sourceId);
       const settings=vocalHistory(source),edit=settings.edits[settings.cursor];
       const {channels,sampleRate,frames}=await vocalProcessTrimmedTake(id,sourceId,edit,guard);
-      const voices=kind==='harmony'?[{semitones:interval,delay:0}]:layer.voices;
+      const start=vocalEditedStart(project,source,edit);
+      const chordHarmony=kind==='harmony'&&interval===null;
+      const regions=chordHarmony?vocalHarmonyRegions(project,source,start,sampleRate,frames):null;
+      const voices=chordHarmony?[]:kind==='harmony'?[{semitones:interval,delay:0}]:layer.voices;
       const delays=voices.map(voice=>Math.round(voice.delay*sampleRate));
-      const length=frames+Math.max(...delays);
+      const length=frames+Math.max(0,...delays);
       if(length>sampleRate*125||length*channels.length>VOCAL_EDIT_SAMPLE_LIMIT)throw Error('vocal-layer-capacity');
       const output=[];
       for(const samples of channels){
+        if(regions){
+          output.push(await renderVocalHarmony(samples,sampleRate,regions,guard));
+          continue;
+        }
         const rendered=new Float32Array(length);
         const pitch=await vocalDetectPitchAsync(samples,sampleRate,guard);
         for(const [index,voice] of voices.entries()){
@@ -3836,7 +3919,6 @@
       }
       guard();
       const wav=vocalWav(output,sampleRate),hashes=await longWavDigest(wav.blob,guard);
-      const start=vocalEditedStart(project,source,edit);
       // Resolve the printed audio's origin against the same tempo map as live takes.
       let low=0,high=100000000;
       while(low<high){
@@ -3852,6 +3934,7 @@
         JSON.stringify(priorLayer.sourceHashes)===JSON.stringify(source.hashes)&&
         JSON.stringify(priorLayer.edit)===JSON.stringify(edit)&&
         JSON.stringify(priorLayer.voices)===JSON.stringify(voices)&&
+        JSON.stringify(priorLayer.harmonyRegions??null)===JSON.stringify(regions)&&
         JSON.stringify(lastAsset.vocalTake.edits[0])===JSON.stringify(nextEdit)&&
         JSON.stringify(lastAsset.hashes)===JSON.stringify(hashes)){
         await pcmLoadLongWav(id,lastAsset.id,guard);
@@ -3867,7 +3950,7 @@
         size:wav.blob.size,frames:wav.frames,sampleRate,channels:wav.channels,hashes,
         vocalTake:{format:'nova-vocal-take-v1',captureMime:'audio/wav',recordedAt:createdAt,
           waveform:wav.waveform,clippedSamples:wav.clipped,cursor:0,edits:[nextEdit],
-          layerSource:{kind,sourceHashes:clone(source.hashes),edit,voices,createdAt}}
+          layerSource:{kind,sourceHashes:clone(source.hashes),edit,voices,createdAt,...(regions?{harmonyRegions:regions}:{})}}
       };
       const updated=clone(project);
       updated.longWavAssets.push(asset);
@@ -3879,7 +3962,10 @@
       const saved=await confirmAudioWrite(target,updated,{id:assetId,blob:wav.blob,hashes},baseline,guard);
       let refreshPending=saved!==updated;
       try{guard()}catch(_){refreshPending=true}
-      if(!refreshPending)state.projects=state.projects.map(item=>item.projectId===id?updated:item);
+      if(!refreshPending){
+        state.projects=state.projects.map(item=>item.projectId===id?updated:item);
+        finalInvalidate();
+      }
       vocal.phase='saved';
       vocal.message=refreshPending?'声部を保存しました。表示の更新が必要です。':`${layer.label}を別テイクに保存しました。`;
       return{ok:true,assetId,...(refreshPending?{committed:true,refreshPending:true}:{})};
@@ -6946,15 +7032,49 @@
     const rendered=tracks.length?await midiRenderStems(id,tracks.map(track=>track.id),{reuse:true}):{ok:true,completed:[]};
     if(!rendered.ok)return fail('MIDI音声化を完了できませんでした：'+rendered.error);
     if(repository!==target||currentRoute()!==route)return{ok:false,error:'final-auto-mix-stale'};
-    const routes=rendered.completed.map(({assetId},index)=>{
-      const role=tracks[index].roleAssignment||tracks[index].part;
-      return {key:'wav:'+assetId,role:'instrument',startSeconds:0,gainDb:role==='drums'?-14:-11,
-        balance:role==='piano'?-.12:0,muted:false};
+    const parts=rendered.completed.map(({assetId},index)=>{
+      const track=tracks[index];
+      return {assetId,part:track.roleAssignment||track.part||'instrument',role:'instrument'};
     });
-    if(lead)routes.push({key:'wav:'+lead.id,role:'vocal',startSeconds:0,gainDb:-5,balance:0,muted:false});
-    if(harmony)routes.push({key:'wav:'+harmony.id,role:'vocal',startSeconds:0,gainDb:-12,balance:.15,muted:false});
-    if(!routes.length)return fail('保存済みの演奏または歌声を用意してください。');
-    return finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false});
+    if(lead)parts.push({assetId:lead.id,part:'lead',role:'vocal'});
+    if(harmony)parts.push({assetId:harmony.id,part:'harmony',role:'vocal'});
+    if(!parts.length)return fail('保存済みの演奏または歌声を用意してください。');
+    const routes=parts.map(({assetId,role})=>({key:'wav:'+assetId,role,startSeconds:0,gainDb:0,muted:false}));
+    return finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false,autoMix:true},parts);
+  }
+  async function balanceAutoMix(plan,sources,parts,frames,guard){
+    const instrumentCount=parts.filter(part=>part.role==='instrument').length;
+    const hasLead=parts.some(part=>part.part==='lead');
+    const ensembleTrim=10*Math.log10(Math.max(1,instrumentCount));
+    const balance={piano:-.12,strings:.12,harmony:.15};
+    for(const [index,source] of sources.entries()){
+      const {part,role}=parts[index];
+      const measured=await mixMeasure(pcmDecodeWavStream(source.blob),{guard});
+      const activeDb=measured.rmsDb===null?null:Math.max(measured.rmsDb,measured.windowP90Db);
+      const targetDb=role==='vocal'?(part==='lead'?-20:-28):
+        (hasLead?-23:-20)-ensembleTrim-(hasLead&&part==='melody'?4:0);
+      const gain=activeDb===null?0:Math.max(-24,Math.min(12,targetDb-activeDb,-5-measured.peakDb));
+      source.gainDb=gain;
+      if(Object.hasOwn(balance,part))source.balance=balance[part];
+    }
+    const summed=await masterMeasure(finalChunks(sources,frames,guard),{guard});
+    // Preserve the measured balance while reserving true-peak headroom on the mix bus.
+    const minimumGain=Math.min(...sources.map(source=>source.gainDb));
+    const busTrim=Math.min(0,-3-(summed.truePeakDb??-120));
+    if(minimumGain+busTrim< -24){
+      // The export plan has a per-channel gain floor. Report a mix that cannot
+      // be represented safely instead of persisting clipped or irreproducible WAVs.
+      throw Error('自動Mixの入力レベルが高すぎます。保存済みトラックの音量を下げてください。');
+    }
+    if(summed.lufs!==null&&summed.truePeakDb-summed.lufs>12.5){
+      plan.masterCompressor={thresholdDb:Math.max(-60,Math.min(0,summed.lufs+busTrim+6)),
+        ratio:1.6,attackMs:4,releaseMs:90};
+    }
+    for(const [index,source] of sources.entries()){
+      source.gainDb+=busTrim;
+      plan.routes[index].gainDb=source.gainDb;
+      if(source.balance)plan.routes[index].balance=source.balance;
+    }
   }
   function finalPlan(p,input,includeUndone=false){
     if(!input||input.format!=='nova-final-export-plan-v1'||!Array.isArray(input.routes)||input.routes.length<1||input.routes.length>32)throw Error('final-route-count');
@@ -6962,7 +7082,7 @@
     const masterCompressor=input.masterCompressor===undefined?null:pcmCompressorSetting(input.masterCompressor);
     masterTargets(input.targetLufs,input.ceilingDb);const sources=finalSources(p,includeUndone),keys=new Set();
     const routes=input.routes.map(r=>{if(!sources.some(s=>s.key===r.key)||keys.has(r.key)||!['vocal','instrument'].includes(r.role)||!Number.isFinite(r.startSeconds)||r.startSeconds<0||r.startSeconds>3600||!Number.isFinite(r.gainDb)||r.gainDb< -24||r.gainDb>24||typeof r.muted!=='boolean'||(r.balance!==undefined&&(!Number.isFinite(r.balance)||Math.abs(r.balance)>1)))throw Error('final-route-invalid');keys.add(r.key);return{key:r.key,role:r.role,startSeconds:r.startSeconds,gainDb:r.gainDb,muted:r.muted,...(r.balance?{balance:r.balance}:{})}});
-    if(!routes.some(r=>!r.muted))throw Error('final-all-muted');const plan={format:input.format,routes,targetLufs:input.targetLufs,ceilingDb:input.ceilingDb,includeMidi:input.includeMidi===true,...(masterCompressor&&masterCompressor.ratio!==1?{masterCompressor}:{}),...(input.mixMasterOnly===true?{mixMasterOnly:true}:{})};
+    if(!routes.some(r=>!r.muted))throw Error('final-all-muted');const plan={format:input.format,routes,targetLufs:input.targetLufs,ceilingDb:input.ceilingDb,includeMidi:input.includeMidi===true,...(masterCompressor&&masterCompressor.ratio!==1?{masterCompressor}:{}),...(input.mixMasterOnly===true?{mixMasterOnly:true}:{}),...(input.autoMix===true?{autoMix:true}:{})};
     if(input.releaseReview===true)plan.releaseDeclarations=finalReleaseReview(p,{...plan,releaseDeclarations:input.releaseDeclarations});
     return plan;
   }
@@ -7218,7 +7338,7 @@
       ...(plan.releaseDeclarations?{userDeclarationsRecorded:true}:{}),
       selectedSources:active.map(route=>({key:route.key,role:route.role})),expectedFiles:[...expected],errors,warnings};
   }
-  async function finalPreview(id,input){
+  async function finalPreview(id,input,autoMixParts=null){
     if(finalExport.busy||vocalBusy()||pcmEditor.busy||archiveTransfer.busy||shutdownPromise)return{ok:false,error:'final-production-busy'};
     finalStop();finalExport.candidate=null;const target=repository,p=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(p),token=++finalExport.generation;finalExport.busy=true;pcmEditor.busy=true;requestPaint();
     const snapshot=audioProjectSnapshot(id,baseline),guard=(force=false)=>{if(token!==finalExport.generation||repository!==target||!snapshot(force)||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting||archiveTransfer.busy||vocalBusy()||shutdownPromise)throw Error('final-cancelled-or-stale')};
@@ -7229,6 +7349,10 @@
       const frames=Math.max(...timings.map(({start,frames})=>start+frames));
       finalCheckCapacity(frames,selected.length,plan);
       for(const [index,r] of selected.entries()){stage(`Preparing sources（音声素材を準備中） ${index+1}/${selected.length}`);sources.push(await finalSource(p,r,guard,timings[index]))}guard();
+      if(autoMixParts){
+        stage('Balancing stems（ステムの音量を測定・調整中）');
+        await balanceAutoMix(plan,sources,autoMixParts,frames,guard);
+      }
       stage('Measuring and rendering mix（元Mixの作成・音量測定中）');const prepared=await finalMeasuredWav(finalChunks(sources,frames,guard),guard,false,plan.masterCompressor,frames),before=prepared.metrics,original=prepared.blob;if(before.lufs===null)throw Error('final-silence-or-short');const masterInput=prepared.masterInput||before;const initial=masterGainPlan(masterInput,plan.targetLufs,plan.ceilingDb);
       stage('Rendering master（Master音声を作成・検査中）');const corrected=await masterConverge(initial.gainDb,plan.targetLufs,plan.ceilingDb,g=>finalMeasuredWav(finalMasterChunks(sources,frames,guard,plan.masterCompressor,g),guard,true,null,frames),result=>result.metrics,{guard});
       const master=corrected.output.blob,after=corrected.after,gainDb=corrected.gainDb,peakLimited=corrected.peakLimited,gainLimited=corrected.gainLimited;
@@ -7275,7 +7399,19 @@
       guard.registerAbort=abort=>{finalExport.abort=abort};
       guard.clearAbort=()=>{finalExport.abort=null};
       guard();
-      const previous=state.projects.find(project=>project.projectId===id),next=clone(previous);
+      const previous=state.projects.find(project=>project.projectId===id);
+      const last=previous.finalExportHistory?.at(-1),lastEdit=previous.songVersions?.edits?.at(-1);
+      if(candidate.plan.autoMix&&last?.sourceRevision===previous.revision-1&&
+        lastEdit?.source==='final-export'&&lastEdit.revision===previous.revision&&
+        JSON.stringify(last.plan)===JSON.stringify(candidate.plan)&&
+        JSON.stringify(last.files)===JSON.stringify(candidate.manifest.files)){
+        const stored=await target.get(id);
+        guard();
+        if(JSON.stringify(stored)!==candidate.baseline)throw Error('final-storage-conflict');
+        finalExport.message='保存済みの自動Mixを確認しました。';
+        return{ok:true,committed:true,alreadySaved:true,project:stored};
+      }
+      const next=clone(previous);
       next.finalExportPlan=clone(candidate.plan);
       next.finalExportHistory=[...(next.finalExportHistory||[]),{id:uuid(),createdAt:now(),status:'prepared',...clone(candidate.manifest)}].slice(-100);
       next.revision++;next.updatedAt=now();

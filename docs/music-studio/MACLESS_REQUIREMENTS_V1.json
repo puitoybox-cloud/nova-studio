@@ -222,7 +222,8 @@
     "tests/music-studio-performance-quality.test.js": "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
     "music-studio-editor.js": [
       "fdf0847ce478c801fe92dc9dbdb5eb66bee933b4",
-      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc"
+      "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc",
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
     ],
     "tools/music-local-generation/serve.py": [
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
@@ -244,6 +245,39 @@
     ],
     "music-studio-ai-assistant-panel.css": [
       "d6176c79f7f872819a36248f61f4fc0b664e3fde"
+    ],
+    "music-studio-audio.js": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "music-studio-dynamic-track-selection.js": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-wav-key-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-full-song-composition-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-production-sequence-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-melody-sections-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-local-real-browser.js": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-arrangement-wav-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-harmony-follow-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-wav-harmony-browser.cjs": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
+    ],
+    "scripts/music-conditional-keyboard-browser.js": [
+      "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
     ]
   },
   "requirements": [
