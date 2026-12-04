@@ -1482,7 +1482,7 @@ loadMusicStudioScript('music-studio-midi','./music-studio-midi.js?v=1.4.2',()=>B
  .then(()=>loadMusicStudioScript('music-studio-logic-instruments','./music-studio-logic-instruments.js?v=1.0.0',()=>typeof window.NovaLogicInstruments?.preview==='function'))
  .then(()=>loadMusicStudioScript('music-studio-instruments','./music-studio-instruments.js?v=1.0.0',()=>typeof window.MusicStudioInstruments?.normalize==='function'))
  .then(()=>loadMusicStudioScript('music-studio-acoustic','./music-studio-acoustic.js?v=1.0.0',()=>typeof window.MusicStudioAcoustic?.install==='function'))
- .then(()=>loadMusicStudioScript('music-studio-editor','./music-studio-editor.js?v=1.4.30',()=>window.MusicStudioEditor?.ASSET_VERSION==='1.4.30'&&typeof window.MusicStudioEditor.externalReviewTracks==='function'))
+ .then(()=>loadMusicStudioScript('music-studio-editor','./music-studio-editor.js?v=1.4.31',()=>window.MusicStudioEditor?.ASSET_VERSION==='1.4.31'&&typeof window.MusicStudioEditor.externalReviewTracks==='function'))
  .then(()=>loadMusicStudioScript('music-studio-meter-map','./music-studio-meter-map.js?v=1.0.0',()=>typeof window.MusicStudioMeterMap?.rangeToTicks==='function'))
  .then(()=>loadMusicStudioScript('music-studio-measure-locks','./music-studio-measure-locks.js?v=1.0.1',()=>window.MusicStudioMeasureLocks?.TRANSACTION_REVISION===1))
  .then(()=>loadMusicStudioScript('music-studio-external-song-import','./music-studio-external-song-import.js?v=1.0.0',()=>Boolean(window.MusicStudioExternalSongImport)))

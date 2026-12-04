@@ -205,7 +205,7 @@ test('Music Studio dependencies load sequentially without querying detached scri
   assert.match(fs.readFileSync(path.join(__dirname,'..','music-studio.css'),'utf8'),/@media\(min-width:1181px\) and \(max-width:1366px\) and \(orientation:landscape\) and \(hover:none\) and \(pointer:coarse\)/);
   assert.match(standaloneSource,/nova-menu\.css\?v=1\.1\.3/);assert.match(standaloneSource,/nova-menu\.js\?v=1\.0\.5/);
   assert.match(hostSource,/music-studio-midi-input\.js\?v=1\.4\.3/);
-  assert.match(hostSource,/music-studio-editor\.js\?v=1\.4\.30/);assert.match(standaloneSource,/music-studio-editor\.js\?v=1\.4\.30/);
+  assert.match(hostSource,/music-studio-editor\.js\?v=1\.4\.31/);assert.match(standaloneSource,/music-studio-editor\.js\?v=1\.4\.31/);
   for(const entry of [hostSource,standaloneSource]){
     assert.match(entry,/music-studio-ai-composition\.js\?v=1\.0\.33/);
     assert.match(entry,/music-studio-ai-candidate-preview\.js\?v=1\.0\.26/);
@@ -214,7 +214,7 @@ test('Music Studio dependencies load sequentially without querying detached scri
   assert.match(hostSource,/music-studio-audio\.js\?v=1\.4\.23/);assert.match(standaloneSource,/music-studio-audio\.js\?v=1\.4\.23/);
   assert.match(hostSource,/music-studio\.css\?v=1\.4\.162/);assert.match(standaloneSource,/music-studio\.css\?v=1\.4\.162/);
   assert.match(hostSource,/music-studio\.js\?v=1\.4\.271/);assert.match(standaloneSource,/music-studio\.js\?v=1\.4\.271/);
-  assert.match(hostSource,/MusicStudioEditor\?\.ASSET_VERSION==='1\.4\.30'&&typeof window\.MusicStudioEditor\.externalReviewTracks==='function'/);
+  assert.match(hostSource,/MusicStudioEditor\?\.ASSET_VERSION==='1\.4\.31'&&typeof window\.MusicStudioEditor\.externalReviewTracks==='function'/);
   assert.match(hostSource,/MusicStudio\?\.ASSET_VERSION==='1\.4\.271'&&typeof window\.MusicStudio\.externalTrackReviewHtml==='function'/);
   assert.match(hostSource,/window\.MusicStudioRuntime=Object\.freeze\(\{hostLoader:'1\.5\.119',stylesheet:'1\.4\.162'/);
   assert.doesNotMatch(hostSource,/const parserScript=document\.querySelector\('script\[data-music-studio-midi-parser\]'\)/);

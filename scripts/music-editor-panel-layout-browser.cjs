@@ -197,7 +197,7 @@ async function checkZoom() {
     await page.evaluate(async () => {
       const project = MusicStudio.makeProject({
         projectId: 'panel-layout', projectName: 'Piano zoom',
-        midiData: { ppq: 480, tempo: 120, editor: { measureCount: 24 }, tracks: [
+        midiData: { ppq: 480, tempo: 120, editor: { measureCount: 24, view: { zoom: 3, pitchScrollLeft: 2112 } }, tracks: [
           { id: 'melody', part: 'melody', notes: [{id:'late',pitch:60,startTick:42240,durationTicks:480,velocity:80}] },
         ] },
       });
@@ -216,14 +216,16 @@ async function checkZoom() {
           offset: element.scrollLeft,
           width: element.scrollWidth,
           zoom: MusicStudio.state.midiEditor.view.zoom,
+          barWidth: document.querySelector('.music-measure').getBoundingClientRect().width,
+          noteWidth: document.querySelector('[data-note-id="late"]').getBoundingClientRect().width,
           ruler: document.querySelector('.music-piano-header-scroll').scrollLeft,
           scrollbar: document.querySelector('.music-piano-scrollbar').scrollLeft,
         };
       }, minimumWidth);
       return settled.jsonValue();
     };
-    await page.evaluate(() => MusicStudio.editorZoom(2));
-    await page.waitForFunction(() => MusicStudio.state.midiEditor.view.zoom===3);
+    const migrated = await position();
+    assert.ok(Math.abs(migrated.fraction - .5) < .001, JSON.stringify(migrated));
     await scroller().evaluate(element => {
       element.scrollLeft = Math.floor(element.scrollWidth / 2);
       element.dispatchEvent(new Event('scroll'));
@@ -234,7 +236,9 @@ async function checkZoom() {
     const after = await position(before.width);
     assert.equal(before.zoom, 3);
     assert.equal(after.zoom, 4);
-    assert.ok(after.width > before.width);
+    for (const field of ['width','barWidth','noteWidth']) {
+      assert.ok(Math.abs(after[field] / before[field] - 4 / 3) < .01, JSON.stringify({ field, before, after }));
+    }
     assert.ok(Math.abs(after.fraction - before.fraction) < .001, JSON.stringify({before,after}));
     assert.equal(after.ruler, after.offset);
     // The horizontal scrollbar may differ by a CSS pixel due to rounding.
@@ -242,7 +246,7 @@ async function checkZoom() {
     await page.waitForFunction(async expected => {
       const project = await MusicStudio.indexedDbRepository().get('panel-layout');
       const view = project?.midiData?.editor?.view;
-      return view?.zoom === expected.zoom && view.pitchScrollLeft === expected.offset;
+      return view?.zoom === expected.zoom && view.pitchScrollLeft === expected.offset && view.pitchScrollWidth === expected.width;
     }, after);
     await session.context.close();
     session = await open(profile, viewport, false);
