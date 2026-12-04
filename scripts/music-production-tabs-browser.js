@@ -41,6 +41,16 @@ if(name!=='midi-editor'){
   assert.equal(await page.locator('.music-mode-close').count(),1);
 }
 const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,documentHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,small:[...document.querySelectorAll('.music-production-navigation button')].filter(e=>e.getBoundingClientRect().height<44).length}));assert.equal(metrics.horizontalOverflow,false,`${width}:${name}`);assert.equal(metrics.small,0);assert.equal(metrics.documentHeight,metrics.viewportHeight,`${name} ${width}`);
+const layout=await page.evaluate(()=>{
+  const line=document.querySelector('.music-production-navigation');
+  const bounds=Array.from(document.querySelectorAll('.music-production-shell > [data-editor-panel]')).map(panel=>{
+    const rect=panel.getBoundingClientRect();
+    return [Math.round(rect.left),Math.round(rect.width),Math.round(rect.height)];
+  });
+  return {modeWidth:line.clientWidth,modeContent:line.scrollWidth,bounds};
+});
+assert.ok(layout.modeContent<=layout.modeWidth+1,JSON.stringify({width,name,layout}));
+assert.deepEqual(layout.bounds,[layout.bounds[0],layout.bounds[0],layout.bounds[0]],JSON.stringify({width,name,layout}));
 assert.equal(await page.locator('.music-production-navigation>button').evaluateAll(buttons=>new Set(buttons.map(button=>button.getBoundingClientRect().top)).size),1);
 if(name==='ai-editor')assert.equal(await page.locator('.music-ai-focused .music-ai-focus').count(),1);
 screens.push({route:name,...metrics});await page.screenshot({path:`verification/music-production-tabs-${width}-${index}.png`,fullPage:true});

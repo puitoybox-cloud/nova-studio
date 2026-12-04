@@ -675,3 +675,19 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   background: #f3f6ff;
   content: '';
 }
+
+.music-studio-shell.music-production-shell > :is(.music-editor-tools-panel, .music-workspace, .music-production-guide) {
+  margin-inline: 0;
+}
+.music-studio-shell.music-production-shell > :is(.music-editor-tools-panel, .music-workspace, .music-production-guide) > summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 600px) {
+  .music-studio-shell.music-production-shell > .music-production-navigation > button {
+    flex: 1 1 auto;
+    padding-inline: 2px;
+    font-size: .72rem;
+  }
+}
