@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.269';
+  const ASSET_VERSION='1.4.270';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -5367,12 +5367,35 @@
   function editorSetQuantize(value){if(!QUANTIZE_VALUES.includes(value)||!state.midiEditor)return false;(state.midiEditor.view||(state.midiEditor.view={})).quantize=value;persistEditorView();repaintEditor();return true}
   function editorToggleQuantize(){if(!state.midiEditor)return false;const view=state.midiEditor.view||(state.midiEditor.view={});view.quantizeEnabled=view.quantizeEnabled!==true;persistEditorView();repaintEditor();return view.quantizeEnabled}
   function editorApplyQuantize(){const session=state.midiEditor;if(!session)return false;if(session.view?.quantizeEnabled!==true)return notice('QuantizeをONにしてください。','info');const context=root.MusicStudioEditor.createEditorContext(session),result=root.MusicStudioEditor.quantizeSelectedStarts(session,QUANTIZE_VALUES.includes(session.view.quantize)?session.view.quantize:'1/16',context);if(!result.ok)return notice(result.reason,'info');if(!result.changed)return notice(`${result.count}ノートはすでに${result.resolution}グリッド上です。`,'info');scheduleMidiEditorSave();notice(`${result.count}ノートの開始位置を${result.resolution}へQuantizeしました。Undo（元に戻す）が使えます。`,'success');return result}
-  function editorResetZoom(){if(state.midiEditor?.view){state.midiEditor.view.zoom=1;persistEditorView();repaintEditor()}}
+  function editorResetZoom(){editorSetZoom(1)}
   function editorMatchDuration(){root.MusicStudioEditor.matchSelectedDuration(state.midiEditor);scheduleMidiEditorSave();repaintEditor()}
   function editorSetSelectedNoteLength(value){const result=root.MusicStudioEditor.setSelectedNoteLength(state.midiEditor,value);if(result.ok&&result.changed)scheduleMidiEditorSave();repaintEditor();return result}
   function editorMatchVelocity(value){root.MusicStudioEditor.matchSelectedVelocity(state.midiEditor,value);scheduleMidiEditorSave();repaintEditor()}
   function editorClearSelection(){root.MusicStudioEditor.clearNoteSelection(state.midiEditor);repaintEditor()}
-  function editorZoom(direction){const view=state.midiEditor.view||(state.midiEditor.view={zoom:1,pitchMin:48,pitchMax:72});view.zoom=Math.max(1,Math.min(30,(Number(view.zoom)||1)+Number(direction)));persistEditorView();repaintEditor()}
+  function editorSetZoom(zoom){
+    const session=state.midiEditor;if(!session||!Number.isFinite(zoom))return;
+    const view=session.view||(session.view={zoom:1,pitchMin:48,pitchMax:72});
+    const next=Math.max(1,Math.min(30,zoom));if(next===view.zoom)return;
+    const before=root.document?.querySelector?.('.music-piano-scroll');
+    const left=before?.scrollWidth>0?before.scrollLeft/before.scrollWidth:0;
+    view.zoom=next;session.viewInteractionStarted=true;
+    repaintEditor();
+    const restore=()=>{
+      if(state.midiEditor!==session||view.zoom!==next)return;
+      const scroller=root.document?.querySelector?.('.music-piano-scroll');
+      if(scroller?.scrollWidth>0){
+        scroller.scrollLeft=left*scroller.scrollWidth;
+        view.pitchScrollLeft=scroller.scrollLeft;
+        scroller.dataset.restoredPitchLeft=String(scroller.scrollLeft);
+        syncEditorPianoPosition(scroller);
+      }
+      persistEditorView();
+    };
+    const after=root.document?.querySelector?.('.music-piano-scroll');
+    if(after&&!after.scrollWidth&&root.requestAnimationFrame)root.requestAnimationFrame(restore);
+    else restore();
+  }
+  function editorZoom(direction){editorSetZoom((Number(state.midiEditor?.view?.zoom)||1)+Number(direction))}
   function editorAddMeasures(){root.MusicStudioEditor.extendTimelineMeasures(state.midiEditor,4);scheduleMidiEditorSave();repaintEditor()}
   function editorRemoveMeasures(){const result=root.MusicStudioEditor.removeTimelineMeasures(state.midiEditor,1);if(!result.ok)return notice(result.reason==='notes'?'削除する小節にノートがあります。':'これ以上小節を減らせません。','info');scheduleMidiEditorSave();notice('1小節削除しました。','success');return result}
   function editorFitPitchRange(){const notes=root.MusicStudioEditor.currentTrack(state.midiEditor)?.notes||[],view=state.midiEditor.view||(state.midiEditor.view={zoom:1});view.pitchMin=notes.length?Math.max(0,Math.min(...notes.map(note=>note.pitch))-3):48;view.pitchMax=notes.length?Math.min(127,Math.max(...notes.map(note=>note.pitch))+3):72;view.pitchScrollTop=null;persistEditorView();requestPaint()}

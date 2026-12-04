@@ -188,6 +188,72 @@ async function check(viewport, touch = false) {
   }
 }
 
+async function checkZoom() {
+  const profile = await mkdtemp(join(tmpdir(), 'nova-piano-zoom-'));
+  const viewport = { width: 1440, height: 900 };
+  let session;
+  try {
+    session = await open(profile, viewport, false);
+    let page = session.page;
+    await page.evaluate(async () => {
+      const project = MusicStudio.makeProject({
+        projectId: 'panel-layout', projectName: 'Piano zoom',
+        midiData: { ppq: 480, tempo: 120, editor: { measureCount: 24 }, tracks: [
+          { id: 'melody', part: 'melody', notes: [{id:'late',pitch:60,startTick:42240,durationTicks:480,velocity:80}] },
+        ] },
+      });
+      await MusicStudio.indexedDbRepository().put(project);
+    });
+    await page.reload();
+    await page.waitForFunction(() => MusicStudio.state.loaded);
+    await page.goto(route);
+    const scroller = () => page.locator('.music-piano-scroll');
+    const position = async (minimumWidth = 0) => {
+      const settled = await page.waitForFunction(minimum => {
+        const element = document.querySelector('.music-piano-scroll');
+        if (!element || element.scrollWidth <= minimum || !element.dataset.scrollReady) return false;
+        return {
+          fraction: element.scrollLeft / element.scrollWidth,
+          offset: element.scrollLeft,
+          width: element.scrollWidth,
+          zoom: MusicStudio.state.midiEditor.view.zoom,
+          ruler: document.querySelector('.music-piano-header-scroll').scrollLeft,
+          scrollbar: document.querySelector('.music-piano-scrollbar').scrollLeft,
+        };
+      }, minimumWidth);
+      return settled.jsonValue();
+    };
+    await scroller().evaluate(element => {
+      element.scrollLeft = Math.floor(element.scrollWidth / 2);
+      element.dispatchEvent(new Event('scroll'));
+    });
+    const before = await position();
+    assert.ok(before.fraction > .4, JSON.stringify(before));
+    await page.evaluate(() => MusicStudio.editorZoom(5));
+    const after = await position(before.width);
+    assert.equal(after.zoom, before.zoom + 5);
+    assert.ok(after.width > before.width);
+    assert.ok(Math.abs(after.fraction - before.fraction) < .001, JSON.stringify({before,after}));
+    assert.equal(after.ruler, after.offset);
+    // The horizontal scrollbar may differ by a CSS pixel due to rounding.
+    assert.ok(Math.abs(after.scrollbar - after.offset) <= 1);
+    await page.waitForFunction(async expected => {
+      const project = await MusicStudio.indexedDbRepository().get('panel-layout');
+      const view = project?.midiData?.editor?.view;
+      return view?.zoom === expected.zoom && view.pitchScrollLeft === expected.offset;
+    }, after);
+    await session.context.close();
+    session = await open(profile, viewport, false);
+    page = session.page;
+    await page.goto(route);
+    assert.deepEqual(await position(before.width), after);
+    return {zoom:after.zoom,offset:after.offset,reopened:true};
+  } finally {
+    await session?.context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   const results = [];
   for (const [viewport, touch] of [
@@ -195,5 +261,6 @@ async function check(viewport, touch = false) {
     [{ width: 1024, height: 768 }, true],
     [{ width: 390, height: 844 }, true],
   ]) results.push(await check(viewport, touch));
+  results.push(await checkZoom());
   console.log(JSON.stringify(results, null, 2));
 })().catch(error => { console.error(error); process.exitCode = 1; });
