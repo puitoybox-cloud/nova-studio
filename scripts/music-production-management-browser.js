@@ -148,7 +148,12 @@ async function verify() {
       await layers.getByLabel('加工元のテイク').selectOption(fixture);
       await layers.getByLabel('加工する声部').selectOption(kind);
       if (kind === 'harmony') await layers.getByLabel('Harmonyの音程').selectOption('fixed');
-      await layers.getByRole('button', {name: '声部をレンダーして保存'}).click();
+      const saveLayer = layers.getByRole('button', {name: '声部をレンダーして保存'});
+      await saveLayer.scrollIntoViewIfNeeded();
+      const beforeHover = await saveLayer.boundingBox();
+      await saveLayer.hover();
+      assert.deepEqual(await saveLayer.boundingBox(), beforeHover, 'Vocal save must stay stationary under the pointer');
+      await saveLayer.click();
       await page.waitForFunction(key => MusicStudio.state.projects.find(p => p.projectId === 'layer-browser')
         ?.longWavAssets.some(a => a.vocalTake?.layerSource?.kind === key), kind);
     }
