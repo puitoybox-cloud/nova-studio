@@ -175,6 +175,26 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
     assert.deepEqual(await history(page),after,`${action}: retry must keep the revision and each history ID`);
    }
   }
+  // A later history entry must not make an identical save in the same session look new.
+  const crossSave=await page.evaluate(async id=>{
+   const check=result=>{if(!result.ok)throw Error(result.error);return result};
+   await app.refresh();
+   check(await app.productionSessionSave(id,'start','Cross-save verification'));
+   const day=['2026-12-05','Daily record before checkpoint'];
+   check(await app.productionDaySave(id,...day));
+   check(await app.versionSave(id,'Working checkpoint after daily record'));
+   if(!check(await app.productionDaySave(id,...day)).alreadySaved)throw Error('daily retry duplicated its receipt');
+   check(await app.productionDaySave(id,'2026-12-05','Separate daily record'));
+   const project=await repo.get(id);
+   const retry=check(await app.versionSave(id,'Working checkpoint after daily record'));
+   const unchanged=JSON.stringify(project)===JSON.stringify(await repo.get(id));
+   check(await app.productionSessionSave(id,'finish','End first session'));
+   check(await app.productionSessionSave(id,'start','New session'));
+   const next=check(await app.versionSave(id,'Working checkpoint after daily record'));
+   return {alreadySaved:retry.alreadySaved,unchanged,nextSessionRecorded:!next.alreadySaved,
+    differentReceipt:next.project.specialSaveReceipts.at(-1).entryId!==project.songVersions.checkpoints.at(-1).id};
+  },historySong);
+  assert.deepEqual(crossSave,{alreadySaved:true,unchanged:true,nextSessionRecorded:true,differentReceipt:true});
   await page.evaluate(id=>repo.delete(id),historySong);
 
   // Exercise the production Archive route against physical IndexedDB. Hold the

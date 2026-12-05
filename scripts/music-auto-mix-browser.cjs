@@ -209,6 +209,8 @@ async function run() {
           if (await hash(file.blob) !== observed.hashes[file.name]) throw Error('different WAV ' + file.name);
         }
       }
+      const day = await a.productionDaySave(fixture.id, '2026-12-05', 'Mix listening notes');
+      if (!day.ok) throw Error(day.error);
       await compare(await a.finalReplay(fixture.id, saved));
       await compare(await a.finalAutoMix(fixture.id));
       const current = await repo.get(fixture.id);
@@ -223,7 +225,7 @@ async function run() {
       const copy = restored.projects.find(project => project.projectId !== fixture.id && project.finalExportHistory?.length);
       if (!copy) throw Error('no independent restored project');
       await compare(await a.finalReplay(copy.projectId, copy.finalExportHistory.at(-1).id));
-      return { restart: true, archive: true, reusedStems: stems.length, mixRollback:true, lostNotificationRetry:true };
+      return { restart: true, archive: true, reusedStems: stems.length, mixRollback:true, lostNotificationRetryAfterDailySave:true };
     }, { fixture, saved, observed });
     console.log(JSON.stringify({ ...observed, ...verified, legacy, harmonyRegions:chord.regions }));
   } finally {

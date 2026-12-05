@@ -394,17 +394,18 @@
     versionPanel.open=true;versionPanel.busy=true;requestPaint();const cancel=()=>versionPanel.abort?.(Error('checkpoint-cancelled'));options.signal?.addEventListener?.('abort',cancel,{once:true});
     try{
       guard();if(!p||!target.compareAndPut)throw Error('checkpoint-atomic-storage-required');
-      const previousReceipt=p.specialSaveReceipts?.at(-1);
-      const alreadySaved=previousReceipt?.revision===p.revision&&
-        previousReceipt.sourceProjectId===id&&previousReceipt.action===options.receiptAction&&
-        options.retryEntry?.(p)?.id===previousReceipt.entryId;
+      const openSession=entry=>entry.songVersions?.sessions?.find(session=>!session.endedAt);
+      const retryEntry=options.retryEntry?.(p);
+      const alreadySaved=retryEntry&&p.specialSaveReceipts?.some(receipt=>
+        receipt.sourceProjectId===id&&receipt.action===options.receiptAction&&
+        receipt.entryId===retryEntry.id&&receipt.sessionId===openSession(p)?.id);
       const next=alreadySaved?p:change(p);guard();
       // Only the named Checkpoint/Session/Day commands create these receipts.
       // Other callers also use versionCommit for Logic/Demucs forks, whose
       // destination revisions may begin at 1 and are not special-save actions.
       let receipt;
       if(options.receiptAction&&!alreadySaved){
-        const linkedSession=next.songVersions?.sessions?.find(s=>!s.endedAt)||p.songVersions?.sessions?.find(s=>!s.endedAt);
+        const linkedSession=openSession(next)||openSession(p);
         const action=options.receiptAction,v=next.songVersions;
         const entryId=action==='daily-save'?v?.days?.at(-1)?.id:
           action==='session-start'||action==='session-finish'?linkedSession?.id:
@@ -7475,10 +7476,14 @@
       guard.clearAbort=()=>{finalExport.abort=null};
       guard();
       const previous=state.projects.find(project=>project.projectId===id);
-      const last=previous.finalExportHistory?.at(-1),lastEdit=previous.songVersions?.edits?.at(-1);
-      if(candidate.plan.autoMix&&last?.sourceRevision===previous.revision-1&&
-        lastEdit?.source==='final-export'&&lastEdit.revision===previous.revision&&
-        JSON.stringify(last.plan)===JSON.stringify(candidate.plan)&&
+      const last=previous.finalExportHistory?.at(-1);
+      const activeSession=previous.songVersions?.sessions?.find(session=>!session.endedAt);
+      const priorMixEdit=last&&previous.songVersions?.edits?.find(edit=>
+        edit.source==='final-export'&&edit.revision===last.sourceRevision+1);
+      const plan=JSON.stringify(candidate.plan);
+      if(candidate.plan.autoMix&&priorMixEdit&&priorMixEdit.sessionId===activeSession?.id&&
+        JSON.stringify(previous.finalExportPlan)===plan&&JSON.stringify(last.plan)===plan&&
+        JSON.stringify(last.handoff)===JSON.stringify(candidate.manifest.handoff)&&
         JSON.stringify(last.files)===JSON.stringify(candidate.manifest.files)){
         const stored=await target.get(id);
         guard();
