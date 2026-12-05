@@ -1,10 +1,10 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),{spawn}=require('node:child_process'),{once}=require('node:events'),{createHash}=require('node:crypto'),{chromium}=require('playwright');
 const {waitForDevToolsPort}=require('./music-chromium-devtools-port.cjs');
-function recoveryBrowser(server){
+function recoveryBrowser(server,{standalone=false}={}){
  const origin='http://127.0.0.1:'+server.address().port,dir=fs.mkdtempSync('/tmp/nova-delete-crash-');let child,connection;
  async function stop(){if(!child)return;if(child.exitCode!==null||child.signalCode!==null){child=null;return}const exit=once(child,'exit');process.kill(-child.pid,'SIGKILL');const result=await exit;assert.equal(result[1],'SIGKILL');child=null;connection=null}
- async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'});assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
+ async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));if(standalone){await page.goto(origin+'/music-studio.html');await page.waitForFunction(()=>window.MusicStudio?.state.loaded)}else{await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'})}assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
  return {dir,open,stop,connection:()=>connection};
 }
   async function snapshot(page){return page.evaluate(async()=>{
@@ -1231,4 +1231,106 @@ test('vocal layers retain one WAV and one edit after SIGKILL and Archive restora
   assert.deepEqual(restoredLayers, layerHashes);
 
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('vocal take replacement survives both SIGKILL boundaries without duplicating WAV or history',{timeout:120000},async()=>{
+ const path=require('node:path'),root=path.resolve(__dirname,'..');
+ const server=http.createServer((req,res)=>{
+  const name=new URL(req.url,'http://127.0.0.1').pathname.slice(1);
+  const file=path.resolve(root,name);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){
+   res.writeHead(404);
+   res.end();
+   return;
+  }
+  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css'};
+  res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');
+  fs.createReadStream(file).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const {dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const fixture=await page.evaluate(async()=>{
+   const id='replace-after-restart',sampleRate=8000;
+   let project=app.makeProject({projectId:id,projectName:'Vocal replacement recovery',midiData:{
+    ppq:480,tempo:120,tracks:[{id:'lead',part:'melody',notes:[{id:'note',pitch:60,startTick:1920,durationTicks:480}]}]
+   }});
+   project=app.adoptLyricsAssignment(project,app.lyricsAssignmentPreview(project,{trackId:'lead',fromNote:1,toNote:1,text:'あ',reading:'あ'}));
+   await repo.put(project);
+   await app.refresh();
+   const wave=(value,seconds)=>new File([app.vocalWav([new Float32Array(seconds*sampleRate).fill(value)],sampleRate).blob],'fixture.wav',{type:'audio/wav'});
+   const record=project.syllableAssignments[0].id;
+   const base=await app.importScoreVocal(wave(.25,6),id,record,'score-zero');
+   const candidate=await app.importScoreVocal(wave(-.125,6),id,record,'score-zero',{
+    generationRange:{startMeasure:2,endMeasure:2},localSinsy:true
+   });
+   if(!base.ok||!candidate.ok)throw Error(base.error||candidate.error);
+   const session=await app.productionSessionSave(id,'start','Vocal replacement recovery');
+   if(!session.ok)throw Error(session.error);
+   return {id,baseId:base.assetId,candidateId:candidate.assetId,options:{fadeMs:10,gainDb:3}};
+  });
+  const before=await snapshot(page);
+  for(const boundary of ['before','after']){
+   await page.evaluate(async({fixture,boundary})=>{
+    await app.refresh();
+    const {id,baseId,candidateId,options}=fixture;
+    if(boundary==='before'){
+     const revision=(await repo.get(id)).revision;
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(this.name==='projects'&&value?.projectId===id&&value.revision===revision+1){
+       const keepOpen=()=>{this.get(id).onsuccess=keepOpen};
+       request.addEventListener('success',()=>{window.replacementHeld=true;keepOpen()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.putLongWav.bind(repo);
+     repo.putLongWav=async(...args)=>{
+      await write(...args);
+      window.replacementHeld=true;
+      await new Promise(()=>{});
+     };
+    }
+    void app.vocalReplacementApply(id,baseId,candidateId,options).then(result=>{window.replacementResult=result});
+   },{fixture,boundary});
+   await page.waitForFunction(()=>window.replacementHeld||window.replacementResult);
+   assert.equal(await page.evaluate(()=>window.replacementHeld),true,JSON.stringify(await page.evaluate(()=>window.replacementResult)));
+   await stop();
+   page=await open();
+   if(boundary==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const committed=await snapshot(page);
+  assert.notDeepEqual(committed,before);
+  const result=await page.evaluate(async({id,baseId,candidateId,options})=>{
+   await app.refresh();
+   const previous=await repo.get(id);
+   const attempt=await app.vocalReplacementApply(id,baseId,candidateId,options);
+   if(!attempt.ok)throw Error(attempt.error);
+   const after=await repo.get(id);
+   const output=after.longWavAssets.find(asset=>asset.id===attempt.assetId);
+   const bytes=await app.pcmLoadLongWav(id,output.id);
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+   return {
+    alreadySaved:attempt.alreadySaved,files:after.longWavAssets.length,cursor:after.vocalReplacement.cursor,
+    assetId:output.id,selected:previous.vocalWorkspace.selectedAssetId,hash,expectedHash:output.hashes[0],
+    edit:after.songVersions.edits.at(-1),previousEdit:previous.songVersions.edits.at(-1),
+    session:previous.songVersions.sessions.find(session=>!session.endedAt).id
+   };
+  },fixture);
+  assert.equal(result.alreadySaved,true);
+  assert.equal(result.files,3);
+  assert.equal(result.cursor,1);
+  assert.equal(result.assetId,result.selected);
+  assert.equal(result.hash,result.expectedHash);
+  assert.deepEqual(result.edit,result.previousEdit);
+  assert.equal(result.edit.sessionId,result.session);
+  assert.deepEqual(await snapshot(page),committed);
+ }finally{
+  await stop();
+  fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>server.close(resolve));
+ }
 });

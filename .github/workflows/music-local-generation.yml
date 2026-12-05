@@ -31,6 +31,11 @@ on:
       - 'music-studio.js'
       - '.github/workflows/music-local-generation.yml'
   workflow_dispatch:
+    inputs:
+      generate_anime_op_previews:
+        description: Generate the five anime OP listening previews
+        type: boolean
+        default: false
 jobs:
   real-generation:
     runs-on: ubuntu-latest
@@ -186,6 +191,7 @@ jobs:
             ${{ runner.temp }}/Hikari-no-Mukou-e-Master.wav
             ${{ runner.temp }}/music-complete-song-host.log
   anime-op-listening-candidates:
+    if: github.event_name == 'workflow_dispatch' && inputs.generate_anime_op_previews
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

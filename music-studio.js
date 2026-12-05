@@ -3387,9 +3387,71 @@
   }
   async function vocalReplacementApply(id,baseId,candidateId,options={}){
     if(vocalBusy()||pcmEditor.busy||archiveTransfer.busy||finalExport.busy||state.dirty||midiEditorHasPendingChanges()||shutdownPromise||state.midiInput.recording||state.midiInput.starting)return{ok:false,error:'vocal-replacement-busy'};
-    const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),generation=vocal.generation,guard=()=>{if(target!==repository||generation!==vocal.generation||shutdownPromise||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-replacement-conflict')};
-    vocal.phase='saving';vocalPlaybackStop();requestPaint();try{const r=await vocalReplacementRender(id,baseId,candidateId,options);guard();const hashes=await longWavDigest(r.blob,guard),updated=clone(p),assetId=uuid(),asset={...clone(r.base),id:assetId,name:r.base.name.replace(/\.wav$/i,'')+'-replacement.wav',size:r.blob.size,hashes,vocalTake:{...clone(r.base.vocalTake),waveform:r.waveform,clippedSamples:r.clipped},replacementSource:{range:r.range,baseHashes:clone(r.base.hashes),candidateHashes:clone(r.candidate.hashes),fadeMs:r.fadeMs,gainDb:r.gainDb,createdAt:now()}};
-    const baseTake=updated.longWavAssets.find(a=>a.id===baseId).vocalTake;baseTake.replacementIdentity??=uuid();asset.vocalTake.replacementIdentity=uuid();updated.longWavAssets.push(asset);const patch=r.candidate.vocalTake.scoreSource.noteCorrection;if(patch)applyVocalNoteCorrection(updated,patch,1);const h=vocalReplacementHistory(p);if(h.cursor>=99)throw Error('vocal-replacement-history-full');h.entries=h.entries.slice(0,h.cursor);h.entries.push({before:clone(r.base.hashes),after:clone(hashes),beforeIdentity:baseTake.replacementIdentity,afterIdentity:asset.vocalTake.replacementIdentity,candidate:clone(r.candidate.hashes),range:r.range,fadeMs:r.fadeMs,gainDb:r.gainDb,...(patch?{noteCorrection:clone(patch)}:{})});h.cursor++;updated.vocalReplacement=h;updated.vocalWorkspace={...vocalWorkspace(updated),selectedAssetId:assetId};updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-replacement-project-invalid');await target.putLongWav(updated,{id:assetId,blob:r.blob,hashes},baseline,guard);state.projects=state.projects.map(x=>x.projectId===id?updated:x);vocal.phase='saved';vocal.message='Apply（選択小節だけを置換して別テイクに保存しました）。元音声は保持しています。';return{ok:true,assetId,project:updated,levelDifferenceDb:r.levelDifferenceDb}}catch(e){vocal.phase='error';vocal.message=e.message;return{ok:false,error:e.message}}finally{requestPaint()}
+    const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),generation=vocal.generation;
+    const guard=()=>{if(target!==repository||generation!==vocal.generation||shutdownPromise||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-replacement-conflict')};
+    vocal.phase='saving';
+    vocalPlaybackStop();
+    requestPaint();
+    try{
+      const rendered=await vocalReplacementRender(id,baseId,candidateId,options);
+      guard();
+      const hashes=await longWavDigest(rendered.blob,guard),history=vocalReplacementHistory(p);
+      const {base,candidate,range,fadeMs,gainDb,levelDifferenceDb}=rendered;
+      const patch=candidate.vocalTake.scoreSource.noteCorrection;
+      const latest=history.entries[history.cursor-1];
+      const selected=p.longWavAssets.find(asset=>asset.id===vocalWorkspace(p).selectedAssetId);
+      if(!patch&&latest?.afterIdentity&&selected&&base.vocalTake.replacementIdentity&&candidate.vocalTake.replacementIdentity
+        &&latest.beforeIdentity===base.vocalTake.replacementIdentity
+        &&latest.candidateIdentity===candidate.vocalTake.replacementIdentity
+        &&latest.afterIdentity===selected?.vocalTake?.replacementIdentity
+        &&latest.fadeMs===fadeMs&&latest.gainDb===gainDb
+        &&JSON.stringify(latest.range)===JSON.stringify(range)
+        &&JSON.stringify(latest.after)===JSON.stringify(hashes)
+        &&JSON.stringify(vocalHistory(selected).edits[selected.vocalTake.cursor])===JSON.stringify(rendered.setting)){
+        const saved=await pcmLoadLongWav(id,selected.id);
+        guard();
+        if(JSON.stringify(await longWavDigest(saved,guard))!==JSON.stringify(hashes))throw Error('vocal-replacement-saved-audio-mismatch');
+        vocal.phase='saved';
+        vocal.message='保存済みの置換テイクを表示しています。';
+        return{ok:true,alreadySaved:true,assetId:selected.id,project:p,levelDifferenceDb};
+      }
+      if(history.cursor>=99)throw Error('vocal-replacement-history-full');
+      const updated=clone(p),assetId=uuid();
+      const baseTake=updated.longWavAssets.find(asset=>asset.id===baseId).vocalTake;
+      const candidateTake=updated.longWavAssets.find(asset=>asset.id===candidateId).vocalTake;
+      baseTake.replacementIdentity??=uuid();
+      candidateTake.replacementIdentity??=uuid();
+      const asset={...clone(base),id:assetId,name:base.name.replace(/\.wav$/i,'')+'-replacement.wav',size:rendered.blob.size,hashes,
+        vocalTake:{...clone(base.vocalTake),waveform:rendered.waveform,clippedSamples:rendered.clipped,replacementIdentity:uuid()},
+        replacementSource:{range,baseHashes:clone(base.hashes),candidateHashes:clone(candidate.hashes),fadeMs,gainDb,createdAt:now()}};
+      updated.longWavAssets.push(asset);
+      if(patch)applyVocalNoteCorrection(updated,patch,1);
+      history.entries=history.entries.slice(0,history.cursor);
+      history.entries.push({before:clone(base.hashes),after:clone(hashes),beforeIdentity:baseTake.replacementIdentity,
+        afterIdentity:asset.vocalTake.replacementIdentity,candidate:clone(candidate.hashes),candidateIdentity:candidateTake.replacementIdentity,
+        range,fadeMs,gainDb,...(patch?{noteCorrection:clone(patch)}:{})});
+      history.cursor++;
+      updated.vocalReplacement=history;
+      updated.vocalWorkspace={...vocalWorkspace(updated),selectedAssetId:assetId};
+      versionTouch(updated);
+      automaticEditRecord(p,updated,'vocal-editor');
+      if(!validateProject(updated).valid)throw Error('vocal-replacement-project-invalid');
+      const saved=await confirmAudioWrite(target,updated,{id:assetId,blob:rendered.blob,hashes},baseline,guard);
+      if(repository!==target||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline){
+        return{ok:true,committed:true,refreshPending:true,assetId,project:saved,levelDifferenceDb};
+      }
+      state.projects=state.projects.map(x=>x.projectId===id?saved:x);
+      vocal.phase='saved';
+      vocal.message='Apply（選択小節だけを置換して別テイクに保存しました）。元音声は保持しています。';
+      return{ok:true,assetId,project:saved,levelDifferenceDb};
+    }catch(error){
+      vocal.phase='error';
+      vocal.message=error.message;
+      return{ok:false,error:error.message};
+    }finally{
+      if(vocal.phase==='saving')vocal.phase='saved';
+      if(repository===target)requestPaint();
+    }
   }
   async function vocalReplacementListen(button,id,baseId,after){
     if(vocalBusy()||pcmEditor.busy||archiveTransfer.busy||state.dirty||midiEditorHasPendingChanges()||shutdownPromise)return{ok:false,error:'vocal-replacement-busy'};
