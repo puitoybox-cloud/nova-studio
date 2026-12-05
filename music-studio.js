@@ -5583,7 +5583,30 @@
   function scheduleMidiEditorSave(delay=0){if(state.midiEditorSaveTimer)root.clearTimeout?.(state.midiEditorSaveTimer);state.midiEditorSaveTimer=null;if(!midiEditorHasPendingChanges()){state.midiEditorSaveRequested=false;return Promise.resolve({ok:true,skipped:true})}state.midiEditorSaveRequested=true;if(delay>0){state.midiEditorSaveTimer=root.setTimeout?.(()=>{state.midiEditorSaveTimer=null;return runMidiEditorAutosave()},delay)||null;return Promise.resolve({ok:true,scheduled:true})}return runMidiEditorAutosave()}
   function flushMidiEditorAutosave(){if(state.midiEditorSaveTimer)root.clearTimeout?.(state.midiEditorSaveTimer);state.midiEditorSaveTimer=null;return runMidiEditorAutosave()}
   function persistEditorView(delay=0){const session=state.midiEditor,view=session?.view;if(!session||!view)return Promise.resolve({ok:true,skipped:true});if(session.coordinatedTimeline&&!session.viewInteractionStarted&&!session.dirty)return Promise.resolve({ok:true,skipped:true});session.midiData.editor||(session.midiData.editor={});session.midiData.editor.view={zoom:Math.max(1,Math.min(30,Number(view.zoom)||1)),pitchMin:view.pitchMin==null?null:Math.max(0,Math.min(126,Math.round(Number(view.pitchMin)))),pitchMax:view.pitchMax==null?null:Math.max(1,Math.min(127,Math.round(Number(view.pitchMax)))),pitchScrollTop:view.pitchScrollTop==null?null:Math.max(0,Number(view.pitchScrollTop)||0),pitchScrollLeft:Math.max(0,Number(view.pitchScrollLeft)||0),...(Number.isFinite(view.pitchScrollWidth)&&view.pitchScrollWidth>0?{pitchScrollWidth:view.pitchScrollWidth}:{}),snapEnabled:view.snapEnabled!==false,snap:SNAP_VALUES.includes(view.snap)?view.snap:'1/16',quantizeEnabled:view.quantizeEnabled===true,quantize:QUANTIZE_VALUES.includes(view.quantize)?view.quantize:'1/16'};session.dirty=JSON.stringify(session.midiData)!==JSON.stringify(session.savedMidiData);if(state.midiEditorViewSaveTimer)root.clearTimeout?.(state.midiEditorViewSaveTimer);state.midiEditorViewSaveTimer=null;if(delay>0){state.midiEditorViewSaveTimer=root.setTimeout?.(()=>{state.midiEditorViewSaveTimer=null;scheduleMidiEditorSave()},delay)||null;return Promise.resolve({ok:true,scheduled:true})}return scheduleMidiEditorSave()}
-  async function runMidiEditorAutosave(){const session=state.midiEditor;if(!midiEditorHasPendingChanges()){state.midiEditorSaveRequested=false;return{ok:true,skipped:true}}if(state.midiEditorSaveInFlight)return{ok:true,deferred:true};state.midiEditorSaveInFlight=true;state.midiEditorSaveRequested=false;const saving=saveMidiEditor({silent:true});state.midiEditorSavePromise=saving;const result=await saving;if(state.midiEditorSavePromise===saving)state.midiEditorSavePromise=null;state.midiEditorSaveInFlight=false;if(state.midiEditor===session){if(midiEditorHasPendingChanges()&&(state.midiEditorSaveRequested||result.stale))scheduleMidiEditorSave();repaintEditor()}return result}
+  async function runMidiEditorAutosave(){
+    const session=state.midiEditor;
+    if(!midiEditorHasPendingChanges()){state.midiEditorSaveRequested=false;return{ok:true,skipped:true}}
+    if(state.midiEditorSaveInFlight)return{ok:true,deferred:true};
+    state.midiEditorSaveInFlight=true;
+    state.midiEditorSaveRequested=false;
+    const saving=saveMidiEditor({silent:true});
+    state.midiEditorSavePromise=saving;
+    const result=await saving;
+    if(state.midiEditorSavePromise===saving)state.midiEditorSavePromise=null;
+    state.midiEditorSaveInFlight=false;
+    if(state.midiEditor===session){
+      const pending=midiEditorHasPendingChanges();
+      if(pending&&(state.midiEditorSaveRequested||result.stale))scheduleMidiEditorSave();
+      const saveButton=isMidiEditorRoute(currentRoute())&&root.document?.querySelector?.('.music-editor-save');
+      if(result.ok&&saveButton){
+        // The edit already painted the notes. Keep the current pointer and focus targets
+        // alive when durable storage acknowledges the write.
+        saveButton.disabled=!pending;
+        saveButton.textContent=pending?'Save（保存）':'Saved（保存済み）';
+      }else if(result.ok)repaintEditor();
+    }
+    return result;
+  }
   function resetAddNoteSequence(session=state.midiEditor){state.midiAddNoteSequence={session,part:session?.part||'',noteIds:[]}}
   function addNoteSequenceAnchor(session){const sequence=state.midiAddNoteSequence;if(sequence.session!==session||sequence.part!==session.part)return null;const notes=new Map((root.MusicStudioEditor.currentTrack(session)?.notes||[]).map(note=>[note.id,note]));for(let index=sequence.noteIds.length-1;index>=0;index--){const note=notes.get(sequence.noteIds[index]);if(note){sequence.noteIds=sequence.noteIds.slice(0,index+1);return note}}sequence.noteIds=[];return null}
   function editorSelectPart(part){const before=root.MusicStudioEditor.currentTrackId(state.midiEditor);if(state.midiEditor?.part!==part){const synth=state.melodyAudio.synth;for(const [pitch,timer] of pitchPreviewTimers){if(timer!=null)root.clearTimeout?.(timer);synth?.noteOff?.(pitch,'piano-roll-preview')}pitchPreviewTimers.clear();synth?.stopPreview?.()}root.MusicStudioEditor.selectPart(state.midiEditor,part);if(root.MusicStudioEditor.currentTrackId(state.midiEditor)!==before)state.partialEditSession=null;editorSelectMidiTarget(part);resetAddNoteSequence();state.midiMultiSelect=false;if(state.midiEditor?.view){state.midiEditor.view.pitchMin=null;state.midiEditor.view.pitchMax=null;state.midiEditor.view.pitchScrollTop=null}requestPaint()}
