@@ -23,7 +23,8 @@ permissions:
 jobs:
   smart-workspace:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # Four populated viewport passes already take over twelve minutes on the runner.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,6 +61,7 @@ jobs:
           NOVA_TESTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/music-accessibility-matrix-browser.js
       - name: Populated conditional disclosures at four viewport widths
+        timeout-minutes: 18
         env:
           NODE_PATH: ${{ runner.temp }}/workspace-browser/node_modules
           CHROME_EXECUTABLE: /usr/bin/google-chrome

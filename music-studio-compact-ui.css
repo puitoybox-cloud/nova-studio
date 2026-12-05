@@ -552,6 +552,11 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
 .music-production-shell .music-history-redo > .music-history-icon {
   transform: scaleX(-1);
 }
+/* Keep the entrance to each production screen and the Undo/Redo hit targets
+   stationary, including when a touch-generated mouse hover lands on the edge. */
+.music-production-shell :is(.music-history-controls, .music-production-navigation) > button:hover {
+  transform: none;
+}
 .music-production-shell .music-history-controls button:disabled {
   color: #8d9bad;
 }

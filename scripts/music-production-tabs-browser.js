@@ -33,6 +33,28 @@ for(const [index,name]of ['midi-editor','ai-editor','lyrics-notes','vocal','mixi
   assert.equal(await page.evaluate(async()=>(await MusicStudio.prepareForShutdown()).ok),true);
   await page.evaluate(()=>MusicStudio.clearNotice());
   assert.equal(await page.evaluate(async()=>(await MusicStudio.indexedDbRepository().get('production-tabs')).syllableAssignments.length),0);
+  // Simulate a slow durable save finishing while the user clicks the Vocal tab.
+  await page.evaluate(()=>{
+    const app=MusicStudio,repo=app.indexedDbRepository(),write=repo.compareAndPut.bind(repo);
+    repo.compareAndPut=async(...args)=>{
+      await new Promise(resolve=>{window.releaseNavigationSave=resolve});
+      repo.compareAndPut=write;
+      return write(...args);
+    };
+    app.setRepository(repo);
+    app.editorAddNote();
+  });
+  await page.waitForFunction(()=>typeof window.releaseNavigationSave==='function');
+  await page.locator('.music-production-navigation button').nth(3).click();
+  assert.equal(await page.evaluate(()=>location.hash),'#music-studio/lyrics-notes/production-tabs');
+  await page.evaluate(()=>window.releaseNavigationSave());
+  await page.waitForFunction(()=>location.hash==='#music-studio/vocal/production-tabs');
+  await page.locator('.music-production-navigation button').nth(2).click();
+  await page.waitForFunction(()=>location.hash==='#music-studio/lyrics-notes/production-tabs');
+  assert.equal(await page.evaluate(async()=>{
+    const project=await MusicStudio.indexedDbRepository().get('production-tabs');
+    return project.midiData.tracks.find(track=>track.id==='melody').notes.length;
+  }),2);
 }
 if(name!=='midi-editor'){
   const order=await page.evaluate(()=>['.music-production-navigation','[data-music-mode-panel]','.music-editor-tools-panel','.music-workspace','.music-production-guide']

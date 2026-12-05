@@ -1217,10 +1217,17 @@
   async function openScoreVocalTake(id,assetId){
     const p=state.projects.find(p=>p.projectId===id);
     if(!p?.longWavAssets?.some(a=>a.id===assetId&&a.vocalTake?.scoreSource))return{ok:false,error:'score-vocal-take-missing'};
+    const origin=currentRoute(),target=repository;
+    if(state.midiEditorSavePromise&&!await settleProductionAutosave(id))return{ok:false,error:'vocal-navigation-blocked'};
     if(!guardLeave())return{ok:false,error:'vocal-navigation-blocked'};
     const result=await vocalSelectTake(id,assetId);
-    if(result.ok)openWorkAction('vocal',id);
-    else notice('歌声テイクを開けません。保存や音声処理を確認してから再試行してください。','error');
+    if(!result.ok){
+      notice('歌声テイクを開けません。保存や音声処理を確認してから再試行してください。','error');
+      return result;
+    }
+    if(origin!==currentRoute()||target!==repository||!openWorkAction('vocal',id)){
+      return{...result,ok:false,committed:true,error:'vocal-navigation-blocked'};
+    }
     return result;
   }
   function exportLyricsScore(id,recordId){
@@ -3120,10 +3127,10 @@
     const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),token=vocal.generation;
     const guard=()=>{if(repository!==target||token!==vocal.generation||state.dirty||midiEditorHasPendingChanges()||archiveTransfer.busy||shutdownPromise||state.midiInput.recording||state.midiInput.starting||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-workspace-stale')};
     vocal.phase='saving';vocalPlaybackStop();requestPaint();
-    try{guard();if(!p||!target.compareAndPut)throw Error('vocal-workspace-storage-required');const updated=clone(p);change(updated);vocalWorkspace(updated);updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-workspace-project-invalid');await target.compareAndPut(updated,baseline,guard);state.projects=state.projects.map(x=>x.projectId===id?updated:x);vocalCorrectionCancel();finalInvalidate();vocal.phase='saved';vocal.message='Save（テイク設定を保存しました）。元音声・編集履歴は保持しています。';return{ok:true,project:updated}}
+    try{guard();if(!p||!target.compareAndPut)throw Error('vocal-workspace-storage-required');const updated=clone(p);if(change(updated)===false){vocal.phase='saved';return{ok:true,unchanged:true,project:p}}vocalWorkspace(updated);updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-workspace-project-invalid');const persisted=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard));state.projects=state.projects.map(x=>x.projectId===id?persisted:x);vocalCorrectionCancel();finalInvalidate();vocal.phase='saved';vocal.message='Save（テイク設定を保存しました）。元音声・編集履歴は保持しています。';return{ok:true,project:updated}}
     catch(e){vocal.phase='error';vocal.message='保存できません：'+e.message;return{ok:false,error:e.message}}finally{requestPaint()}
   }
-  function vocalSelectTake(id,assetId){return vocalWorkspaceWrite(id,p=>{p.vocalWorkspace={...vocalWorkspace(p),selectedAssetId:assetId}})}
+  function vocalSelectTake(id,assetId){return vocalWorkspaceWrite(id,p=>{const workspace=vocalWorkspace(p);if(workspace.selectedAssetId===assetId)return false;p.vocalWorkspace={...workspace,selectedAssetId:assetId}})}
   function vocalStepTake(id,direction){
     if(![-1,1].includes(direction))return Promise.resolve({ok:false,error:'vocal-take-direction-invalid'});
     const p=state.projects.find(x=>x.projectId===id);if(!p)return Promise.resolve({ok:false,error:'vocal-take-project-missing'});
@@ -4527,7 +4534,18 @@
     return `<main class="music-studio-shell music-vocal-focused" aria-label="Vocal（録音・編集）"><header class="music-vocal-focus-heading"><h1>${escapeHtml(p.songTitle||p.projectName)}</h1><button class="music-secondary" onclick="${escapeHtml(`MusicStudio.openVocalSettings(${JSON.stringify(id)})`)}">Project（曲の設定）</button></header>${noticeView()}${vocalView(p,true)}</main>`;
   }
   let productionNavigationSaving=false;
+  async function settleProductionAutosave(id){
+    const session=state.midiEditor,pendingSave=state.midiEditorSavePromise;
+    if(productionNavigationSaving||session?.projectId!==id||!pendingSave)return false;
+    const origin=currentRoute(),target=repository;
+    productionNavigationSaving=true;
+    try{
+      const saved=await pendingSave;
+      return saved.ok&&currentRoute()===origin&&repository===target&&state.midiEditor===session;
+    }finally{productionNavigationSaving=false}
+  }
   async function productionOpenAction(action,id){
+    if(state.midiEditorSavePromise&&!await settleProductionAutosave(id))return false;
     if(lyricsEditor.pending||lyricsEditor.modelDraft){
       notice('未保存の歌詞割付を保存するか、取り消してから移動してください。','error');
       return false;
@@ -5597,7 +5615,7 @@
     if(state.midiEditor===session){
       const pending=midiEditorHasPendingChanges();
       if(pending&&(state.midiEditorSaveRequested||result.stale))scheduleMidiEditorSave();
-      const saveButton=isMidiEditorRoute(currentRoute())&&root.document?.querySelector?.('.music-editor-save');
+      const saveButton=root.document?.querySelector?.('.music-production-shell .music-editor-save');
       if(result.ok&&saveButton){
         // The edit already painted the notes. Keep the current pointer and focus targets
         // alive when durable storage acknowledges the write.
