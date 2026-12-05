@@ -217,6 +217,30 @@ async function run() {
       const retry = await a.finalSave(fixture.id);
       if (!retry.alreadySaved || retry.project.finalExportHistory.at(-1).id !== saved ||
         JSON.stringify(await repo.get(fixture.id)) !== JSON.stringify(current)) throw Error('retry changed Mix history');
+      // Exercise the Save as route with two real file handles, preserving the first output.
+      const directory = await navigator.storage.getDirectory();
+      const targets = await Promise.all(['first', 'second'].map(async name =>
+        (await directory.getDirectoryHandle(name, {create:true})).getFileHandle('Master.wav', {create:true})));
+      let firstDeliveryHash;
+      for (const [index, handle] of targets.entries()) {
+        window.showSaveFilePicker = async () => handle;
+        const delivery = await a.finalDownload(fixture.id, 'Master.wav', true);
+        if (!delivery.ok || !delivery.historySaved || delivery.completion !== 'file-written-verified') {
+          throw Error('selected destination did not commit its file and delivery receipt');
+        }
+        const persistedHash = await hash(await handle.getFile());
+        if (persistedHash !== observed.hashes['Master.wav']) throw Error('delivery bytes differ');
+        if (index === 0) firstDeliveryHash = persistedHash;
+      }
+      if (await targets[0].isSameEntry(targets[1]) || await hash(await targets[0].getFile()) !== firstDeliveryHash) {
+        throw Error('destination switch changed the first output');
+      }
+      const deliveries = (await repo.get(fixture.id)).finalExportDeliveries;
+      if (deliveries.length !== 2 || deliveries[0].id === deliveries[1].id) {
+        throw Error('two distinct exports require two delivery receipts');
+      }
+      await compare(await a.finalAutoMix(fixture.id));
+      if (!(await a.finalSave(fixture.id)).alreadySaved) throw Error('export duplicated Mix preparation');
       const stems = current.longWavAssets.filter(asset => asset.midiRender?.sourceFingerprint).map(asset => asset.id);
       if (JSON.stringify(stems) !== JSON.stringify(observed.stemIds)) throw Error('retry added duplicate MIDI stems');
       const backup = await a.createLongWavArchive();
@@ -225,7 +249,11 @@ async function run() {
       const copy = restored.projects.find(project => project.projectId !== fixture.id && project.finalExportHistory?.length);
       if (!copy) throw Error('no independent restored project');
       await compare(await a.finalReplay(copy.projectId, copy.finalExportHistory.at(-1).id));
-      return { restart: true, archive: true, reusedStems: stems.length, mixRollback:true, lostNotificationRetryAfterDailySave:true };
+      if (JSON.stringify(copy.finalExportDeliveries) !== JSON.stringify(deliveries)) {
+        throw Error('Archive changed the delivery receipts');
+      }
+      return { restart:true, archive:true, reusedStems:stems.length, mixRollback:true,
+        lostNotificationRetryAfterDailySave:true, verifiedDestinationCount:targets.length };
     }, { fixture, saved, observed });
     console.log(JSON.stringify({ ...observed, ...verified, legacy, harmonyRegions:chord.regions }));
   } finally {

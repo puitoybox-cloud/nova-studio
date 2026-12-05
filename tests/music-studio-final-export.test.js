@@ -256,3 +256,27 @@ for(const rate of [8000,24000,32000,44100])test(rate+' Hz input retains duration
   }
   assert.equal((await repo.get('p')).pcmMix.assets[0].original.sampleRate,rate);
 });
+
+test('automatic Mix reuses its receipt after a daily record and publishes changed audio separately', async () => {
+ const {a,repo,plan}=fixture();
+ const autoMix={...plan,autoMix:true};
+ assert.equal((await a.productionSessionSave('p','start','Mix review')).ok,true);
+ assert.equal((await a.finalPreview('p',autoMix)).ok,true);
+ assert.equal((await a.finalSave('p')).ok,true);
+ assert.equal((await a.productionDaySave('p','2026-12-05','Listening notes')).ok,true);
+ const afterNotes=await repo.get('p');
+ assert.equal((await a.finalPreview('p',autoMix)).ok,true);
+ assert.equal((await a.finalSave('p')).alreadySaved,true);
+ assert.deepEqual(await repo.get('p'),afterNotes);
+
+ const quieter=await repo.get('p');
+ quieter.pcmMix.assets[0].original.channels[0]=quieter.pcmMix.assets[0].original.channels[0].map(value=>value/2);
+ quieter.revision++;
+ await repo.put(quieter);
+ await a.refresh();
+ assert.equal((await a.finalPreview('p',autoMix)).ok,true);
+ const saved=await a.finalSave('p');
+ assert.equal(saved.ok,true,saved.error);
+ assert.equal(saved.project.finalExportHistory.length,2);
+ assert.notEqual(saved.project.finalExportHistory[0].id,saved.project.finalExportHistory[1].id);
+});

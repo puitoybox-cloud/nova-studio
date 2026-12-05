@@ -121,3 +121,13 @@ MS22-A04・MS30-A02はopen。保存先切替、別の変更をまたぐ再試行
 
 MS22-A04とMS30-A02には保存先切替、別操作を挟んだ再試行、残る書き出し・管理情報の入口と
 Intel Mac上の実ファイル保存の照合が残る。
+
+## Draft PR #737の追試（2026-12-05 JST）
+
+- [実Chromiumの強制終了試験](../../scripts/music-delete-crash-browser.cjs)に、同じSessionの日次記録と作業Checkpointを交互に保存し、再実行するケースを追加した。同じ内容とSessionでは初回の履歴IDとプロジェクトの全内容を維持した。別Sessionでの同名Checkpointは新規記録した。
+- [実SinsyとChromiumの自動Mix試験](../../scripts/music-auto-mix-browser.cjs)で、commit通知が失われた後にブラウザーを再起動し、日次記録を保存してから自動Mixを再実行した。Mix準備履歴と4本のMIDIステムは初回のIDを使った。
+- Chromiumでは、保存ダイアログの戻り値に別々のOPFSファイルハンドルを渡して、同名Masterを二箇所に書き出した。各ファイルを読み戻し、同じSHA-256と二つの異なる書き出し履歴IDを確認した。二回目の出力後も最初のファイルを読み出せた。Full WAV Archive復元後の再出力と書き出し履歴も一致した。
+- [実モデルのChromium試験](../../scripts/music-local-real-browser.js)で、1440・1180・820・390 CSS pxからローカルSkyTNT作曲、Sinsy歌唱、候補の組み直し、伴奏トラック、WAV出力、Archive音声のバイト一致を確認した。
+- WorkではブラウザーからOSの保存先を選ぶネイティブダイアログ、外付けSSD、iCloud同期、Logic Proとの実ファイル往復、macOSのCommand+Q／ログアウトは確認できない。[Intel Macのチェックリスト](../../verification/music-intel-test-install-20261029.md)に操作と合格条件を記載した。
+
+MS22-A04とMS30-A02はopen。残る書き出し・テイク差し替え・管理データの一部は、入口単位の書き込み中断と履歴照合が必要。

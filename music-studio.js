@@ -7481,9 +7481,10 @@
       const priorMixEdit=last&&previous.songVersions?.edits?.find(edit=>
         edit.source==='final-export'&&edit.revision===last.sourceRevision+1);
       const plan=JSON.stringify(candidate.plan);
+      const handoffContent=handoff=>JSON.stringify({...handoff,sourceRevision:undefined});
       if(candidate.plan.autoMix&&priorMixEdit&&priorMixEdit.sessionId===activeSession?.id&&
         JSON.stringify(previous.finalExportPlan)===plan&&JSON.stringify(last.plan)===plan&&
-        JSON.stringify(last.handoff)===JSON.stringify(candidate.manifest.handoff)&&
+        handoffContent(last.handoff)===handoffContent(candidate.manifest.handoff)&&
         JSON.stringify(last.files)===JSON.stringify(candidate.manifest.files)){
         const stored=await target.get(id);
         guard();
