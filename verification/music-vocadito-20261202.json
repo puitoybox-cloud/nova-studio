@@ -1,0 +1,237 @@
+{
+  "date": "2026-12-02 JST",
+  "source": "https://zenodo.org/records/5578807",
+  "license": "CC BY 4.0",
+  "archiveMd5": "dea40fd18f14d899643c4ba221b33a46",
+  "model": "Spotify Basic Pitch ONNX, production monophonic / voice route",
+  "onsetToleranceSeconds": 0.075,
+  "pitchToleranceCents": 50,
+  "offsetRatio": 0.2,
+  "scope": "Ten monophonic singing recordings, two annotations each. No manual edit timing. Separate from tempo and meter acceptance.",
+  "meanF1": {
+    "pitchOnsetF1": 0.5248,
+    "durationF1": 0.3515
+  },
+  "rows": [
+    {
+      "sample": "vocadito_3",
+      "annotator": 1,
+      "reference": 51,
+      "estimate": 47,
+      "pitchOnsetF1": 0.6531,
+      "durationF1": 0.449,
+      "medianOnsetMs": 12.5,
+      "medianDurationMs": 36.1,
+      "medianPitchCents": 13.3
+    },
+    {
+      "sample": "vocadito_3",
+      "annotator": 2,
+      "reference": 46,
+      "estimate": 47,
+      "pitchOnsetF1": 0.6237,
+      "durationF1": 0.4516,
+      "medianOnsetMs": 9.8,
+      "medianDurationMs": 36.0,
+      "medianPitchCents": 13.4
+    },
+    {
+      "sample": "vocadito_6",
+      "annotator": 1,
+      "reference": 73,
+      "estimate": 61,
+      "pitchOnsetF1": 0.5672,
+      "durationF1": 0.3134,
+      "medianOnsetMs": 18.5,
+      "medianDurationMs": 55.5,
+      "medianPitchCents": 25.2
+    },
+    {
+      "sample": "vocadito_6",
+      "annotator": 2,
+      "reference": 50,
+      "estimate": 61,
+      "pitchOnsetF1": 0.4505,
+      "durationF1": 0.2703,
+      "medianOnsetMs": 16.4,
+      "medianDurationMs": 55.6,
+      "medianPitchCents": 24.3
+    },
+    {
+      "sample": "vocadito_10",
+      "annotator": 1,
+      "reference": 35,
+      "estimate": 28,
+      "pitchOnsetF1": 0.4127,
+      "durationF1": 0.3175,
+      "medianOnsetMs": 23.8,
+      "medianDurationMs": 24.1,
+      "medianPitchCents": 18.7
+    },
+    {
+      "sample": "vocadito_10",
+      "annotator": 2,
+      "reference": 27,
+      "estimate": 28,
+      "pitchOnsetF1": 0.4,
+      "durationF1": 0.3273,
+      "medianOnsetMs": 22.1,
+      "medianDurationMs": 27.1,
+      "medianPitchCents": 25.1
+    },
+    {
+      "sample": "vocadito_14",
+      "annotator": 1,
+      "reference": 34,
+      "estimate": 24,
+      "pitchOnsetF1": 0.6207,
+      "durationF1": 0.2759,
+      "medianOnsetMs": 13.1,
+      "medianDurationMs": 68.3,
+      "medianPitchCents": 28.3
+    },
+    {
+      "sample": "vocadito_14",
+      "annotator": 2,
+      "reference": 26,
+      "estimate": 24,
+      "pitchOnsetF1": 0.52,
+      "durationF1": 0.2,
+      "medianOnsetMs": 7.8,
+      "medianDurationMs": 145.2,
+      "medianPitchCents": 24.7
+    },
+    {
+      "sample": "vocadito_18",
+      "annotator": 1,
+      "reference": 45,
+      "estimate": 49,
+      "pitchOnsetF1": 0.5319,
+      "durationF1": 0.383,
+      "medianOnsetMs": 17.1,
+      "medianDurationMs": 35.2,
+      "medianPitchCents": 11.3
+    },
+    {
+      "sample": "vocadito_18",
+      "annotator": 2,
+      "reference": 34,
+      "estimate": 49,
+      "pitchOnsetF1": 0.4096,
+      "durationF1": 0.2892,
+      "medianOnsetMs": 18.4,
+      "medianDurationMs": 35.8,
+      "medianPitchCents": 11.2
+    },
+    {
+      "sample": "vocadito_22",
+      "annotator": 1,
+      "reference": 45,
+      "estimate": 39,
+      "pitchOnsetF1": 0.5952,
+      "durationF1": 0.3571,
+      "medianOnsetMs": 7.9,
+      "medianDurationMs": 36.5,
+      "medianPitchCents": 27.5
+    },
+    {
+      "sample": "vocadito_22",
+      "annotator": 2,
+      "reference": 47,
+      "estimate": 39,
+      "pitchOnsetF1": 0.5581,
+      "durationF1": 0.3953,
+      "medianOnsetMs": 8.2,
+      "medianDurationMs": 29.5,
+      "medianPitchCents": 18.8
+    },
+    {
+      "sample": "vocadito_26",
+      "annotator": 1,
+      "reference": 73,
+      "estimate": 30,
+      "pitchOnsetF1": 0.5437,
+      "durationF1": 0.3495,
+      "medianOnsetMs": 16.0,
+      "medianDurationMs": 61.0,
+      "medianPitchCents": 20.2
+    },
+    {
+      "sample": "vocadito_26",
+      "annotator": 2,
+      "reference": 56,
+      "estimate": 30,
+      "pitchOnsetF1": 0.6047,
+      "durationF1": 0.4186,
+      "medianOnsetMs": 12.0,
+      "medianDurationMs": 40.6,
+      "medianPitchCents": 23.3
+    },
+    {
+      "sample": "vocadito_30",
+      "annotator": 1,
+      "reference": 58,
+      "estimate": 22,
+      "pitchOnsetF1": 0.3,
+      "durationF1": 0.25,
+      "medianOnsetMs": 15.0,
+      "medianDurationMs": 18.4,
+      "medianPitchCents": 10.2
+    },
+    {
+      "sample": "vocadito_30",
+      "annotator": 2,
+      "reference": 40,
+      "estimate": 22,
+      "pitchOnsetF1": 0.4194,
+      "durationF1": 0.3871,
+      "medianOnsetMs": 8.0,
+      "medianDurationMs": 22.3,
+      "medianPitchCents": 18.6
+    },
+    {
+      "sample": "vocadito_34",
+      "annotator": 1,
+      "reference": 89,
+      "estimate": 77,
+      "pitchOnsetF1": 0.5181,
+      "durationF1": 0.2892,
+      "medianOnsetMs": 15.3,
+      "medianDurationMs": 59.2,
+      "medianPitchCents": 20.2
+    },
+    {
+      "sample": "vocadito_34",
+      "annotator": 2,
+      "reference": 95,
+      "estimate": 77,
+      "pitchOnsetF1": 0.5465,
+      "durationF1": 0.3837,
+      "medianOnsetMs": 14.0,
+      "medianDurationMs": 36.2,
+      "medianPitchCents": 15.5
+    },
+    {
+      "sample": "vocadito_38",
+      "annotator": 1,
+      "reference": 78,
+      "estimate": 62,
+      "pitchOnsetF1": 0.5857,
+      "durationF1": 0.4143,
+      "medianOnsetMs": 10.1,
+      "medianDurationMs": 34.9,
+      "medianPitchCents": 30.0
+    },
+    {
+      "sample": "vocadito_38",
+      "annotator": 2,
+      "reference": 64,
+      "estimate": 62,
+      "pitchOnsetF1": 0.6349,
+      "durationF1": 0.5079,
+      "medianOnsetMs": 10.5,
+      "medianDurationMs": 22.9,
+      "medianPitchCents": 29.9
+    }
+  ]
+}

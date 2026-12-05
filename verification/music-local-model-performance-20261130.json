@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-30 JST",
+  "model": "skytnt/midi-model-tv2o-medium",
+  "revision": "0f8f265d4330f4e46527ac2313200254c5757f5f",
+  "runtime": "1.23.2",
+  "architecture": "x86_64",
+  "system": "Linux",
+  "provider": "CPUExecutionProvider",
+  "scope": "One fixed model version; three fresh Linux processes; network connection initiation blocked before runtime loads",
+  "input": {
+    "seed": 703,
+    "events": 64,
+    "bpm": 108,
+    "maxTicks": 3840
+  },
+  "modelBytes": 938377284,
+  "elapsedMedianSeconds": 8.559504034999918,
+  "elapsedP95NearestRankSeconds": 9.074085236999963,
+  "maximumProcessPeakRssBytes": 1200795648,
+  "runs": [
+    {
+      "performance": {
+        "modelBytes": 938377284,
+        "memoryBefore": {
+          "processPeakRssBytes": 12058624,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 12189696
+        },
+        "memoryAfter": {
+          "processPeakRssBytes": 1200795648,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 1201164288
+        },
+        "sessionReused": false,
+        "loadSeconds": 4.524361766000311,
+        "elapsedSeconds": 9.074085236999963,
+        "onnxCalls": {
+          "base": 65,
+          "token": 480
+        },
+        "midiBytes": 528
+      },
+      "candidateNoteCounts": [
+        5,
+        3,
+        40
+      ],
+      "candidateHashes": [
+        "66e9744856b278c2a424e762a10dce9d0e195c29cdc4d2b5470a241581b746d9",
+        "2cabad44f2a7df892ad2309b91cde56a398bbefa50c7649cf6f0345be819c9be",
+        "e07500da1bddcf73d542005e8c299f31a4b9d8369aad56fbe64eeda1ebbe83a2"
+      ]
+    },
+    {
+      "performance": {
+        "modelBytes": 938377284,
+        "memoryBefore": {
+          "processPeakRssBytes": 12058624,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 12189696
+        },
+        "memoryAfter": {
+          "processPeakRssBytes": 1185480704,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 1185845248
+        },
+        "sessionReused": false,
+        "loadSeconds": 4.729019949999838,
+        "elapsedSeconds": 8.559504034999918,
+        "onnxCalls": {
+          "base": 65,
+          "token": 480
+        },
+        "midiBytes": 528
+      },
+      "candidateNoteCounts": [
+        5,
+        3,
+        40
+      ],
+      "candidateHashes": [
+        "66e9744856b278c2a424e762a10dce9d0e195c29cdc4d2b5470a241581b746d9",
+        "2cabad44f2a7df892ad2309b91cde56a398bbefa50c7649cf6f0345be819c9be",
+        "e07500da1bddcf73d542005e8c299f31a4b9d8369aad56fbe64eeda1ebbe83a2"
+      ]
+    },
+    {
+      "performance": {
+        "modelBytes": 938377284,
+        "memoryBefore": {
+          "processPeakRssBytes": 12058624,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 12181504
+        },
+        "memoryAfter": {
+          "processPeakRssBytes": 1178382336,
+          "peakScope": "host-process-lifetime",
+          "rssBytes": 1178804224
+        },
+        "sessionReused": false,
+        "loadSeconds": 2.094681110000238,
+        "elapsedSeconds": 6.318615531999967,
+        "onnxCalls": {
+          "base": 65,
+          "token": 480
+        },
+        "midiBytes": 528
+      },
+      "candidateNoteCounts": [
+        5,
+        3,
+        40
+      ],
+      "candidateHashes": [
+        "66e9744856b278c2a424e762a10dce9d0e195c29cdc4d2b5470a241581b746d9",
+        "2cabad44f2a7df892ad2309b91cde56a398bbefa50c7649cf6f0345be819c9be",
+        "e07500da1bddcf73d542005e8c299f31a4b9d8369aad56fbe64eeda1ebbe83a2"
+      ]
+    }
+  ],
+  "sourceHashes": {
+    "tools/music-local-generation/compose.py": "b631213a02d34242c12f321d14cb26318eb347e58445a0ce575aa21fcb360efb",
+    "tools/music-local-generation/model-lock.json": "db3e026ef0857d0284e1544a152d680e1f98d691e7e4f6fc21d917ebae4174c6",
+    "scripts/music-linux-deny-model-egress.py": "b6a204de74c972255fec2a40ae63fba87233d6c1628a4933edeb4487225debd0"
+  }
+}
