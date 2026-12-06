@@ -117,6 +117,10 @@ class PlannerTest(unittest.TestCase):
         prompt = json.loads(body['messages'][1]['content'])
         self.assertEqual(prompt['直前の歌詞'], 'うみをみる そらへ')
         self.assertIn('区間の役割', prompt)
+        retry = json.loads(connection.return_value.request.call_args_list[1].args[2])
+        retry_pattern = retry['response_format']['json_schema']['schema']['properties']['text']['pattern']
+        self.assertIsNone(re.fullmatch(retry_pattern, 'そらをみる'))
+        self.assertTrue(re.fullmatch(retry_pattern, 'ひかりをおう'))
 
     @patch('serve.HTTPConnection')
     def test_required_reading_rejects_lost_long_vowels_and_sokuon(self, connection):

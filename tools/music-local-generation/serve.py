@@ -215,15 +215,17 @@ SMALL_LYRIC_KANA = 'ぁぃぅぇぉゃゅょゎ'
 COMBINING_LYRIC_KANA = 'きぎしじちぢにひびぴみりふうてでとどゔくぐすずつ'
 
 
-def lyric_mora_atoms():
+def lyric_mora_atoms(excluded_openings=()):
     full = ''.join(chr(code) for code in range(ord('ぁ'), ord('ゖ') + 1)
                    if chr(code) not in SMALL_LYRIC_KANA)
-    compound = f'[{COMBINING_LYRIC_KANA}][{SMALL_LYRIC_KANA}]'
-    return f'({compound}|[{full}])', f'({compound}|[{full}ー])'
+    opening = ''.join(char for char in full if char not in excluded_openings)
+    opening_compound = ''.join(char for char in COMBINING_LYRIC_KANA if char not in excluded_openings)
+    small = f'[{SMALL_LYRIC_KANA}]'
+    return f'([{opening_compound}]{small}|[{opening}])', f'([{COMBINING_LYRIC_KANA}]{small}|[{full}ー])'
 
 
-def lyric_mora_pattern(slots):
-    first, subsequent = lyric_mora_atoms()
+def lyric_mora_pattern(slots, excluded_openings=()):
+    first, subsequent = lyric_mora_atoms(excluded_openings)
     return f'^{first}{subsequent}{{0,{slots - 1}}}$' if slots > 1 else f'^{first}$'
 
 
@@ -313,10 +315,17 @@ def draft_japanese_lyrics(port, data):
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
         'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
     }
+    if context:
+        body['messages'][0]['content'] = (
+            '日本語の歌詞を一節だけ作る。指示された場面を前に進め、誰かの動きや気持ちを自然な日本語で歌う。'
+            '直前の歌詞は物語の手がかりであり、新しい歌詞に書き写さない。言葉を引き伸ばすための水増しはしない。'
+            '歌うときの読みをひらがなと長音だけでtextに返す。説明は書かず、音符数より多いモーラは使わない。'
+        )
     recent_lines = {
         re.sub(r'[、。!?]', '', unicodedata.normalize('NFKC', line))
         for line in context['previousLyrics'].split()
     } if context else set()
+    recent_openings = {line[0] for line in recent_lines if line}
     if context:
         body.update(temperature=.38, seed=sum(ord(char) for char in context['position'] + instruction))
     failures = []
@@ -346,7 +355,9 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
-                if spelling in recent_lines:
+                if spelling in recent_lines or any(len(line) >= 4 and line in spelling
+                                                   and not any(line in term for term in required)
+                                                   for line in recent_lines):
                     raise ValueError('duplicate-lyric-phrase')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
@@ -365,6 +376,12 @@ def draft_japanese_lyrics(port, data):
                 failures.append(reason)
                 if attempt:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
+                if reason == 'duplicate-lyric-phrase':
+                    retry_prompt = {key: value for key, value in prompt.items() if key != '直前の歌詞'}
+                    body['messages'][1]['content'] = json.dumps(retry_prompt, ensure_ascii=False)
+                    body['seed'] += 1
+                    if not required:
+                        schema['properties']['text']['pattern'] = lyric_mora_pattern(slots, recent_openings)
                 guidance = {
                     'duplicate-lyric-phrase': '直前と同じ一節を出さず、指示に沿う別の動きや情景を書いてください。',
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
