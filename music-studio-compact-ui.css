@@ -481,7 +481,9 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
 }
 .music-production-shell .music-editor-chrome .music-editor-heading {
   min-width: 0;
+  height: 34px;
   min-height: 34px;
+  max-height: 34px;
   gap: 4px;
   overflow: visible;
 }
@@ -500,6 +502,7 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   min-width: 0;
   height: 32px;
   min-height: 32px;
+  max-height: 32px;
 }
 .music-production-shell .music-editor-chrome .music-editor-topbar {
   display: flex;

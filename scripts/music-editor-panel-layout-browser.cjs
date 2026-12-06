@@ -79,16 +79,22 @@ async function check(viewport, touch = false) {
     await closeMode.click();
     assert.equal(await instruction.inputValue(), '選択した旋律を編集する');
     await instruction.fill('');
+    // A wide workspace can fit the complete AI panel. Use a shorter
+    // window to exercise independent scrolling even when it fits at rest.
+    const compactViewport = { ...viewport, height: Math.min(viewport.height, 580) };
+    await page.setViewportSize(compactViewport);
+    if (!await tools.evaluate(panel => panel.open)) await toggle(tools);
     for (const panel of [aiScroll, tools.locator('.music-editor-bottom')]) {
       const box = await panel.boundingBox();
       await panel.evaluate(node => { node.scrollTop = 0; });
-      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, JSON.stringify({ viewport, box }));
+      assert.ok(box.y >= 0 && box.y + box.height <= compactViewport.height + 1, JSON.stringify({ compactViewport, box }));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height - 10);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(selector => document.querySelector(selector).scrollTop > 0,
         panel === aiScroll ? '[data-music-mode-panel]' : '.music-editor-bottom', { timeout: 3500 });
       assert.equal(await page.evaluate(() => scrollY), 0);
     }
+    await page.setViewportSize(viewport);
     await closeMode.click();
     await toggle(tools);
     const closed = await dimensions(page);
