@@ -34,5 +34,7 @@ test('full Nova Studio retains its existing menu routes',()=>{
 test('standalone document exposes only packaged destinations',()=>{
  const html=fs.readFileSync('music-studio.html','utf8');
  const routes=[...html.matchAll(/data-route="([^"]+)"/g)].map(x=>x[1]);
- assert.deepEqual(routes,['home','projects','music-studio','backup','settings']);
+ assert.deepEqual(routes,['home','projects','backup','settings']);
+ assert.deepEqual([...html.matchAll(/data-music-menu="([^"]+)">([^<]+)<\/button>/g)].map(match=>match.slice(1)),
+   [['saveFromMenu','保存'],['quitFromMenu','終了'],['backFromMenu','戻る']]);
 });
