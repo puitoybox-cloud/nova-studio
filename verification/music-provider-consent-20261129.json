@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-29 JST",
+  "passed": 2,
+  "failed": 0,
+  "acceptedCases": [
+    "project permission defaults to deny and resets across projects and reload",
+    "OpenAI and Gemini show scoped payload before consent and cancel in-flight preview"
+  ],
+  "sourceHashes": {
+    "scripts/music-provider-consent-browser.cjs": "6afe6b9ea7ab01dac5f673673515c265951e18547f89a878ff600becde5d80a7"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "591b4f8169d580097c4e43bd65f760f3765f74984dda79dab963628a4de4b1f6",
+    "music-studio.js": "a9752328776c1011b1b33e63d538de193f26f854691841f28fa233397aa066ed",
+    "music-studio-editor.js": "fa9ea9fbb59e74fa23ddc1d4d09ca3f054f903d5ddcffce916e08d40026c0e31",
+    "music-studio-dynamic-track-selection.js": "6de79076d4d13e1b57e3b6c66f0c32486c5ab1cf6aa07c3877c5a1badb276332"
+  }
+}

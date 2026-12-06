@@ -1,0 +1,393 @@
+{
+  "date": "2026-12-02 JST",
+  "baselineHead": "d732480ac55ec7dcd23a89a53116eba9e8067d1a",
+  "environment": {
+    "cpu": "Linux x86_64",
+    "chromium": "143.0.7499.4",
+    "llama.cpp": "b12843",
+    "onnxruntime": "1.23.2",
+    "inferenceTransport": "loopback",
+    "audioInput": "synthetic fixtures"
+  },
+  "sourceHashes": {
+    "scripts/music-japanese-song-acceptance-browser.cjs": "55bda6af6d8d92c7562993b50a1dae659e4b7445cd24937832bfa78dbda9cf5e",
+    "scripts/music-planner-switch-browser.cjs": "98bb8714603da238549b5be9df2f846587f0d356499ac41acced317117cfe0fd",
+    "scripts/music-delete-crash-browser.cjs": "b18360e5a561d941ca74b0ff7c7aa6934d2256d8766976bac4bacaf0dc6670a5",
+    "music-studio-ai-workflow.js": "b59feb389862dd3541dc11db4d6bbd40a23e0612f87ab0fb7dcfe29075ffc01d",
+    "music-studio-ai-assistant-panel.js": "b2ab5a42214ef5b74eaa8e947c874a7e75c0517b6c4eb54a966e21ee9063781c",
+    "music-studio.js": "b3468ce315aa8688f99337d6e5106e8bc5bc0d0aec631fa8bc1787594b9d2937",
+    "tools/music-local-generation/serve.py": "6f8e01667a06f01ceb626b9756187d5a3e8da9772684e22154474b6e4194f3b3",
+    "tools/music-local-generation/test_japanese_planner.py": "948171931f6f8787c7fd87ecd49a570de723ef881c4476f386b5e0cc504c11d0"
+  },
+  "japaneseSongComposition": {
+    "beforeFix": {
+      "cases": 12,
+      "matchedSettings": 11,
+      "saved": 11,
+      "restarted": 11,
+      "restored": 11
+    },
+    "excludedSettingsFailureBeforeFix": {
+      "title": "夏の手紙",
+      "error": "文章モデルの提案を作成できません：planner-excluded-setting"
+    },
+    "runtime": {
+      "planner": "Qwen2.5-1.5B-Instruct Q4_K_M",
+      "composer": "skytnt/midi-model-tv2o-medium",
+      "composerRevision": "0f8f265d4330f4e46527ac2313200254c5757f5f"
+    },
+    "afterFix": {
+      "cases": 12,
+      "matchedSettings": 12,
+      "saved": 12,
+      "restarted": 12,
+      "restored": 12
+    },
+    "rows": [
+      {
+        "title": "雨の窓",
+        "model": "nova-qwen25",
+        "bpm": 82,
+        "key": "Bb",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "Bb F Bb F",
+            "notes": 14
+          },
+          {
+            "variant": "B",
+            "chords": "Bb F Bb F",
+            "notes": 19
+          },
+          {
+            "variant": "C",
+            "chords": "Bb F Bb F",
+            "notes": 21
+          }
+        ]
+      },
+      {
+        "title": "夜明けの坂",
+        "model": "nova-qwen25",
+        "bpm": 96,
+        "key": "Dm",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "Dm A# Dm A#",
+            "notes": 29
+          },
+          {
+            "variant": "B",
+            "chords": "Dm A# Dm A#",
+            "notes": 12
+          },
+          {
+            "variant": "C",
+            "chords": "Dm A# Dm A#",
+            "notes": 28
+          }
+        ]
+      },
+      {
+        "title": "鈴の風",
+        "model": "nova-qwen25",
+        "bpm": 104,
+        "key": "F",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "F C F C",
+            "notes": 17
+          },
+          {
+            "variant": "B",
+            "chords": "F C F C",
+            "notes": 13
+          },
+          {
+            "variant": "C",
+            "chords": "F C F C",
+            "notes": 50
+          }
+        ]
+      },
+      {
+        "title": "紙の舟",
+        "model": "nova-qwen25",
+        "bpm": 88,
+        "key": "F#m",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "F#m D F#m D",
+            "notes": 31
+          },
+          {
+            "variant": "B",
+            "chords": "F#m D F#m D",
+            "notes": 31
+          },
+          {
+            "variant": "C",
+            "chords": "F#m D F#m D",
+            "notes": 45
+          }
+        ]
+      },
+      {
+        "title": "遠い坂",
+        "model": "nova-qwen25",
+        "bpm": 101,
+        "key": "Eb",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "Eb Bb Eb Bb",
+            "notes": 31
+          },
+          {
+            "variant": "B",
+            "chords": "Eb Bb Eb Bb",
+            "notes": 14
+          },
+          {
+            "variant": "C",
+            "chords": "Eb Bb Eb Bb",
+            "notes": 63
+          }
+        ]
+      },
+      {
+        "title": "春の便り",
+        "model": "nova-qwen25",
+        "bpm": 74,
+        "key": "C",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "C G C G",
+            "notes": 15
+          },
+          {
+            "variant": "B",
+            "chords": "C G C G",
+            "notes": 32
+          },
+          {
+            "variant": "C",
+            "chords": "C G C G",
+            "notes": 20
+          }
+        ]
+      },
+      {
+        "title": "月の堤防",
+        "model": "nova-qwen25",
+        "bpm": 90,
+        "key": "Em",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "Em C Em C",
+            "notes": 10
+          },
+          {
+            "variant": "B",
+            "chords": "Em C Em C",
+            "notes": 32
+          },
+          {
+            "variant": "C",
+            "chords": "Em C Em C",
+            "notes": 45
+          }
+        ]
+      },
+      {
+        "title": "青い橋",
+        "model": "nova-qwen25",
+        "bpm": 125,
+        "key": "D",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "D A D A",
+            "notes": 16
+          },
+          {
+            "variant": "B",
+            "chords": "D A D A",
+            "notes": 20
+          },
+          {
+            "variant": "C",
+            "chords": "D A D A",
+            "notes": 34
+          }
+        ]
+      },
+      {
+        "title": "丘の口笛",
+        "model": "nova-qwen25",
+        "bpm": 108,
+        "key": "B",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "B F# B F#",
+            "notes": 16
+          },
+          {
+            "variant": "B",
+            "chords": "B F# B F#",
+            "notes": 29
+          },
+          {
+            "variant": "C",
+            "chords": "B F# B F#",
+            "notes": 32
+          }
+        ]
+      },
+      {
+        "title": "灯のない道",
+        "model": "nova-qwen25",
+        "bpm": 83,
+        "key": "C#m",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "C#m A C#m A",
+            "notes": 22
+          },
+          {
+            "variant": "B",
+            "chords": "C#m A C#m A",
+            "notes": 25
+          },
+          {
+            "variant": "C",
+            "chords": "C#m A C#m A",
+            "notes": 40
+          }
+        ]
+      },
+      {
+        "title": "霧の港",
+        "model": "nova-qwen25",
+        "bpm": 84,
+        "key": "Ab",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "Ab Eb Ab Eb",
+            "notes": 67
+          },
+          {
+            "variant": "B",
+            "chords": "Ab Eb Ab Eb",
+            "notes": 21
+          },
+          {
+            "variant": "C",
+            "chords": "Ab Eb Ab Eb",
+            "notes": 30
+          }
+        ]
+      },
+      {
+        "title": "夏の手紙",
+        "model": "nova-qwen25",
+        "bpm": 126,
+        "key": "C#",
+        "matches": true,
+        "variants": [
+          {
+            "variant": "A",
+            "chords": "C# G# C# G#",
+            "notes": 34
+          },
+          {
+            "variant": "B",
+            "chords": "C# G# C# G#",
+            "notes": 15
+          },
+          {
+            "variant": "C",
+            "chords": "C# G# C# G#",
+            "notes": 38
+          }
+        ]
+      }
+    ],
+    "scope": "Four-measure candidates. A and B preview playback, explicit approval, complete browser restart and Full WAV Archive restore were observed. Musical listening quality and long-form development are pending."
+  },
+  "plannerQualification": {
+    "modelSwitchBrowser": {
+      "restore": false,
+      "candidate": {
+        "error": "planner-lyric-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "existingProjectUnchanged": true,
+      "browserReopened": true,
+      "beforeModel": "nova-qwen25",
+      "afterModel": "nova-qwen25",
+      "unknownProfileRejected": true
+    },
+    "models": [
+      {
+        "model": "qwen25",
+        "settingsMatched": 6,
+        "settingsTotal": 6,
+        "observedLyricDrafts": [
+          "こーひーきっぷこーひー",
+          "きっとぼーとゆっくりと"
+        ],
+        "qualificationError": "planner-lyric-fixture-failed"
+      },
+      {
+        "model": "qwen3",
+        "settingsMatched": 6,
+        "settingsTotal": 6,
+        "observedLyricDrafts": [
+          "こーひーきっぷをみつめ",
+          "きっとぼーとをさようそ"
+        ],
+        "qualificationError": "planner-lyric-fixture-failed"
+      },
+      {
+        "model": "Qwen3-4B-Q4_K_M",
+        "settingsMatched": 6,
+        "settingsTotal": 6,
+        "observedLyricDrafts": [
+          "こーひーがきっぷをみてる",
+          "きっとぼーとてのうみを"
+        ],
+        "qualificationError": "planner-lyric-fixture-failed"
+      }
+    ],
+    "alternativeRevision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
+    "alternativeWeightSha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+    "alternativeSource": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b",
+    "scope": "The two original profiles were tested before the combined-exclusion fix. That fix does not modify lyric generation or the qualification conditions. The 4B alternative was benchmarked without activating a production profile. Intel Mac execution and positive qualification are pending."
+  },
+  "status": {
+    "verified": 110,
+    "total": 135,
+    "addedVerified": []
+  }
+}
