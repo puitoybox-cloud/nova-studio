@@ -36,6 +36,16 @@ if(input.phase==='write'){
  p=await a.createAIProject({projectInput:{projectId:id,projectName:'Native lifecycle acceptance',bpm:midi.tempo,key:'C'},midiData:midi});
  // Open the existing imported song and actually edit before generation/save.
  a.openMidiEditor(id);await wait(()=>a.state.midiEditor?.projectId===id);
+ const midiInput=document.querySelector('.music-midi-input-menu > summary');
+ assert(midiInput,'native MIDI settings control missing');
+ midiInput.click();
+ await wait(()=>{
+  const panel=document.querySelector('.music-midi-input-popover'),rect=panel?.getBoundingClientRect();
+  return panel?.closest('details').open&&rect.width>0&&rect.height>0&&rect.left>=0&&rect.right<=innerWidth&&
+   panel.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+Math.min(rect.height/2,30)));
+ });
+ document.querySelector('.music-midi-input-popover .music-popup-close').click();
+ await wait(()=>!document.querySelector('.music-midi-input-menu').open);
  const session=a.state.midiEditor;core.selectPart(session,'melody');
  core.addNote(session,{pitch:67,startTick:1920,durationTicks:480,velocity:83});session.midiData.tempo=96;session.dirty=true;
  assert((await a.saveMidiEditor({silent:true})).ok,'edited song save failed');

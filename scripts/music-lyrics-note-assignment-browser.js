@@ -10,6 +10,30 @@ await page.getByRole('button',{name:'末尾の読みを残りの音符へ伸ば�
 assert.equal(await page.locator('[name=reading]').inputValue(),'き み ~');
 assert.match(await page.locator('[data-lyrics-fit]').textContent(),/読み 2枠 ＋ 伸ばす 1枠/);await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();assert.equal(await page.evaluate(async()=>(await __lyricsRepo.get('lyrics-browser')).syllableAssignments.length),0);await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).click();await page.waitForFunction(()=>MusicStudio.lyricsEditor.message.includes('保存しました'));assert.equal(await page.evaluate(async()=>(await __lyricsRepo.get('lyrics-browser')).syllableAssignments[0].assignments.length),3);await page.reload();await page.waitForSelector('#musicLyricsForm');assert.match(await page.locator('main').innerText(),/君/);
 await page.evaluate(async()=>{
+ const a=MusicStudio,repo=a.indexedDbRepository();
+ const notes=Array.from({length:84},(_,i)=>({id:'lead-'+(i+1),pitch:60+i%5,startTick:i*240,durationTicks:240,velocity:80}));
+ const project=a.makeProject({projectId:'lyrics-intel-range',projectName:'Intel lyrics range',midiData:{ppq:480,tracks:[{id:'range-lead',part:'melody',name:'メロディー',notes}]}});
+ await repo.put(project);
+ a.state.projects.push(project);
+ a.openLyricsAssignment(project.projectId);
+});
+await page.waitForFunction(()=>MusicStudio.lyricsEditor.projectId==='lyrics-intel-range');
+await page.selectOption('[name=trackId]','range-lead');
+await page.fill('[name=toNote]','');
+await page.evaluate(()=>MusicStudio.state.notice=null);
+await page.locator('[name=toNote]').press('7');
+await page.fill('[name=text]','夢を追いかけ');
+await page.fill('[name=reading]','ゆ め を お い か け');
+assert.match(await page.locator('[data-lyrics-fit]').textContent(),/読み 7枠.*選択音符 7個/);
+await page.getByRole('button',{name:'Preview（割付を確認）',exact:true}).click();
+assert.equal(await page.locator('[name=toNote]').inputValue(),'7');
+await page.getByRole('button',{name:'Apply / Save（採用・保存）',exact:true}).click();
+await page.waitForFunction(()=>MusicStudio.lyricsEditor.message.includes('保存しました'));
+const range=await page.evaluate(async()=>(await MusicStudio.indexedDbRepository().get('lyrics-intel-range')).syllableAssignments[0]);
+assert.deepEqual(range.assignments.map(note=>note.noteId),['lead-1','lead-2','lead-3','lead-4','lead-5','lead-6','lead-7']);
+await page.reload();
+await page.getByText('夢を追いかけ / range-lead',{exact:true}).waitFor();
+await page.evaluate(async()=>{
  const repo=MusicStudio.indexedDbRepository();
  const project=await repo.get('lyrics-browser');
  const overlap=MusicStudio.makeProject({projectId:'lyrics-overlap',projectName:'Overlap',midiData:project.midiData});

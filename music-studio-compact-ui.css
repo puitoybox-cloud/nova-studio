@@ -471,64 +471,76 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   color: var(--music-production-ink);
   color-scheme: dark;
 }
-.music-production-shell > .music-editor-chrome {
+.music-studio-shell.music-production-shell > .music-editor-chrome {
   position: relative;
-  flex: 0 0 38px;
-  min-height: 38px;
+  z-index: 21;
+  flex: 0 0 34px;
+  min-height: 34px;
   margin: 0;
-  padding: 0 48px;
+  padding: 0 !important;
 }
 .music-production-shell .music-editor-chrome .music-editor-heading {
-  min-height: 38px;
-  gap: 5px;
+  min-width: 0;
+  min-height: 34px;
+  gap: 4px;
+  overflow: visible;
 }
 .music-production-shell .music-editor-heading h1 {
+  min-width: 90px;
+  max-width: 27vw;
   font-size: .95rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.music-production-shell .music-mode-close {
-  position: absolute;
-  right: 0;
-  inset-block: 0;
-  min-width: 42px;
-  min-height: 0;
-  font-size: 1.2rem;
-}
-.music-production-shell > .music-editor-topbar {
-  display: flex;
+.music-production-shell .music-editor-heading > :is(.music-midi-input-menu, button) {
+  position: static;
   flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+}
+.music-production-shell .music-editor-chrome .music-editor-topbar {
+  display: flex;
+  flex: 1 1 auto;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: start;
+  position: static;
   gap: 3px;
   min-width: 0;
   max-height: none;
   margin: 0;
-  padding: 1px;
+  padding: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  border: 0;
+  box-shadow: none;
   overscroll-behavior-inline: contain;
 }
-.music-production-shell > .music-editor-topbar > :is(button, details) {
+.music-production-shell .music-editor-topbar > :is(button, details, h1) {
   flex: 0 0 auto;
   margin: 0;
   width: auto;
 }
-.music-production-shell > .music-editor-topbar > :is(button, details > summary) {
+.music-production-shell .music-editor-heading :is(.music-editor-topbar > button, details > summary) {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
+  height: 32px;
+  min-height: 32px;
   white-space: nowrap;
 }
-.music-production-shell > .music-editor-topbar > details > .music-editor-popover {
+.music-production-shell .music-editor-heading .music-editor-popover {
   position: fixed;
-  top: var(--music-toolbar-popup-top, 86px);
-  max-height: calc(100dvh - var(--music-toolbar-popup-top, 86px) - 12px);
+  top: var(--music-toolbar-popup-top, 42px);
+  max-height: calc(100dvh - var(--music-toolbar-popup-top, 42px) - 12px);
   overflow-y: auto;
+}
+.music-production-shell .music-editor-heading .music-midi-input-popover {
+  right: 8px;
+  left: auto;
 }
 .music-production-shell > .music-part-tabs,
 .music-production-shell > .music-part-tabs > .music-part-tab-list {
@@ -580,8 +592,7 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--music-production-border);
-  border-radius: 8px;
+  border: 0;
   background: var(--music-production-surface);
 }
 .music-production-shell .music-mode-panel > .music-studio-shell,
@@ -698,4 +709,72 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
     padding-inline: 2px;
     font-size: .72rem;
   }
+}
+
+.music-studio-shell.music-production-shell > .music-production-transport {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+}
+.music-production-transport > *,
+.music-production-transport :is(.music-transport-main, .music-count-in-options) > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.music-production-transport :is(.music-transport-main, .music-count-in-group, .music-count-in-options, label) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+.music-production-transport input[type=range] {
+  width: 72px;
+  margin: 0;
+}
+.music-studio-shell.music-production-shell > :is(.music-production-navigation, .music-production-transport, .music-part-tabs) button {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding-block: 2px;
+  white-space: nowrap;
+}
+.music-studio-shell.music-production-shell > .music-part-tabs {
+  flex: 0 0 auto;
+  min-height: 32px;
+  border: 0;
+}
+.music-studio-shell.music-production-shell > .music-editor-tools-panel > .music-editor-bottom {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.music-studio-shell.music-production-shell > .music-editor-tools-panel > .music-editor-bottom > section {
+  grid-column: auto;
+  grid-row: auto !important;
+}
+
+.music-studio-shell.music-production-shell > :is(.music-production-navigation, .music-production-transport, .music-part-tabs) {
+  box-sizing: border-box;
+  flex: 0 0 32px;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  align-items: center;
+  padding: 0;
+}
+.music-studio-shell.music-production-shell > .music-part-tabs > .music-part-tab-list {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0;
+}
+.music-production-shell .music-editor-topbar > .music-project-menu > summary::before {
+  content: none;
 }

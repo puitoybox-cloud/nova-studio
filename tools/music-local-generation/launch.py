@@ -53,7 +53,7 @@ def paths(asset_root):
     return result
 
 
-def main():
+def main(packaged=False):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('assets', type=Path, nargs='?'); p.add_argument('--config', type=Path); p.add_argument('--port', type=int, default=8766)
     p.add_argument('--lan-ip'); p.add_argument('--tls-cert', type=Path); p.add_argument('--tls-key', type=Path)
@@ -86,6 +86,10 @@ def main():
     for key, value in resolved.items(): command += ['--' + key, str(value)]
     for key in ('lan_ip', 'tls_cert', 'tls_key'):
         if getattr(args, key): command += ['--' + key.replace('_', '-'), str(getattr(args, key))]
+    if packaged and not args.lan_ip:
+        planner = args.assets.resolve() / 'planner'
+        if planner.is_dir():
+            command += ['--packaged-planner', str(planner)]
     returncode = run_engine(command)
     if returncode: raise SystemExit(returncode)
 

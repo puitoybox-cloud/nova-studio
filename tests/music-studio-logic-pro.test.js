@@ -887,7 +887,7 @@ test('editor shell removes the persistent note inspector and keeps a full-width 
   assert.match(html,/<h2>編集ツール<\/h2>/);
   assert.match(html,/Lock（固定）/);assert.match(html,/Unlock（固定解除）/);
   assert.match(html,/<h2>表示・編集補助<\/h2>/);
-  assert.match(html,/<h2>再生<\/h2>/);
+  assert.match(html,/class="music-production-transport" aria-label="共通再生操作"/);
   assert.match(css,/\.music-editor-layout\{[^}]*grid-template-columns:minmax\(0,1fr\);/);
   assert.match(css,/\.music-editor-popover\{position:absolute/);
   assert.match(css,/@media\(max-width:900px\)\{\.music-editor-bottom\{grid-template-columns:1fr 1fr\}/);
@@ -985,7 +985,7 @@ test('Melody Editor visual polish keeps semantic controls while styling piano ke
   assert.match(html,/music-count-in-group[\s\S]*?music-count-in-display[\s\S]*?music-metronome-group/);
   for(const label of ['Project（プロジェクト情報）','Shortcuts（ショートカット）','Import / Export（読み込み／書き出し）','Melody Correction（メロディ補正）','Saved（保存済み）','MIDI入力'])assert.ok(html.includes(label));
   assert.match(html,/onclick="MusicStudio\.editorStopTransport\(\)"/);
-  const transport=html.match(/<div class="music-transport-controls">([\s\S]*?)<\/div>/)?.[1]||'',transportLabels=['Record（録音）','Play（再生）','Stop（停止）','Loop ','Clear Loop（ループ解除）'];
+  const transport=html.match(/<div class="music-transport-main">([\s\S]*?)<\/div>/)?.[1]||'',transportLabels=['曲頭','Record（録音）','Play（再生）','Stop（停止）','Loop ','Clear Loop（ループ解除）'];
   transportLabels.reduce((previous,label)=>{const index=transport.indexOf(label);assert.ok(index>previous,`${label} should follow the previous transport control`);return index},-1);
   assert.match(css,/\.music-midi-editor-page \.music-editor-bottom \.music-transport-controls\{display:flex;flex-wrap:wrap/);
   assert.match(css,/\.music-midi-editor-page \.music-record-dot\{color:#ef4444/);

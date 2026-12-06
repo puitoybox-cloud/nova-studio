@@ -17,6 +17,27 @@ server.stdout.on('data',data=>process.stdout.write(data));server.stderr.on('data
   await new Promise(resolve=>setTimeout(resolve,200));
  }
  if(packageApp)console.log(JSON.stringify({packageOrigin:true,app:fs.realpathSync(packageApp),helper:executable,externalFallback:false}));
+ if(packageApp){
+  const status=await(await fetch(base+'/__nova_generation/status')).json();
+  assert.equal(status.planner,true);
+  assert.equal(status.plannerProfile,'qwen2.5');
+  const request=async(kind,body)=>{
+   const response=await fetch(base+'/__nova_generation/'+kind,{method:'POST',
+    headers:{Origin:base,'Content-Type':'application/json','X-Nova-Generation':status.token},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(155000)});
+   const result=await response.json();
+   assert.equal(response.ok,true,JSON.stringify(result));
+   assert.match(result.model,/^nova-qwen2\.5-/);
+   return result;
+  };
+  const plan=await request('plan',{brief:'明るい曲。変ロ長調。BPM 82。',lyrics:''});
+  assert.equal(plan.plan.bpm,82);
+  assert.equal(plan.plan.key,'Bb');
+  const lyrics=await request('lyrics',{instruction:'春の空を見上げる気持ち',source:'',requiredReadings:[],slots:7});
+  assert.equal(lyrics.draft.tokens.length,7);
+  assert.match(lyrics.draft.text,/^[ぁ-ゖー]+$/u);
+  console.log(JSON.stringify({packagedJapanesePlanner:true,plan:plan.plan,lyrics:lyrics.draft,provider:lyrics.provider}));
+ }
  const source=fs.readFileSync('tests/music-studio-ai-midi-candidate-import.test.js','utf8').split('\ntest(')[0],fixture=new Function('require',source+'\nreturn fixture;')(require),f=fixture();
  const measurements=[];
  f.w.location.hostname='127.0.0.1';f.w.File=File;f.w.atob=atob;f.w.fetch=async(url,options={})=>{

@@ -12,8 +12,14 @@
   function tempoTimeline(items=[],initialTempo=120){const byTick=new Map();for(const item of Array.isArray(items)?items:[]){const tick=Math.round(Number(item?.tick)),bpm=Number(item?.bpm);if(Number.isInteger(tick)&&tick>=0&&Number.isFinite(bpm)&&bpm>=20&&bpm<=400)byTick.set(tick,{tick,bpm})}byTick.set(0,{tick:0,bpm:clamp(initialTempo,20,400)});return[...byTick.values()].sort((a,b)=>a.tick-b.tick)}
   function durationBetween(startTick,endTick,ppq,map,initialTempo){let tick=startTick,seconds=0,index=0;while(index+1<map.length&&map[index+1].tick<=tick)index++;while(tick<endTick){const next=Math.min(endTick,map[index+1]?.tick??endTick);seconds+=(next-tick)*60/((map[index]?.bpm||initialTempo)*ppq);tick=next;if(map[index+1]?.tick===tick)index++}return seconds}
   function createSynth(options={}){
-    const Context=options.AudioContext||root.AudioContext||root.webkitAudioContext,volume=clamp(options.volume??0.12,0.01,0.2);
+    const Context=options.AudioContext||root.AudioContext||root.webkitAudioContext;
+    let volume=clamp(options.volume??0.12,0,0.2);
     let context=null,master=null,noiseBuffer=null;const live=new Map(),liveSamples=new Set(),playback=new Set(),preview=new Set(),metronome=new Set(),diagnostics={voiceCalls:0,oscillatorsCreated:0,noiseSourcesCreated:0,liveVoicesCreated:0,playbackVoicesCreated:0,previewVoicesCreated:0,bassVoicesCreated:0,drumVoicesCreated:0,metronomeClicks:0,soundPaths:{melody:0,bass:0,kick:0,snare:0,'closed-hat':0,'open-hat':0,tom:0,cymbal:0}};
+    function setVolume(value){
+      if(!Number.isFinite(value))return;
+      volume=clamp(value,0,0.2);
+      if(master)master.gain.setValueAtTime(volume,context.currentTime);
+    }
     function supported(){return Boolean(options.context?.createGain)||typeof Context==='function'}
     function ensure(){if(context)return context;if(!supported())return null;context=options.context||new Context();master=context.createGain();master.gain.setValueAtTime(volume,context.currentTime);master.connect(context.destination);return context}
     async function unlock(){const ctx=ensure();if(!ctx)return false;if(ctx.state==='suspended')await ctx.resume();return true}
@@ -87,7 +93,7 @@
     function previewNote(pitch,velocity=100,duration=.35){const ctx=ensure();if(!ctx)return false;voice(pitch,velocity,ctx.currentTime,ctx.currentTime+clamp(duration,.05,2),preview,'preview');return true}
     function previewTrackNote(part,pitch,velocity=100,duration=.35){const ctx=ensure();if(!ctx)return false;const start=ctx.currentTime,stop=start+clamp(duration,.05,2);if(part==='drums')return Boolean(drumVoice(pitch,velocity,start,stop,preview));if(part==='bass')return Boolean(bassVoice(pitch,velocity,start,stop,preview));return previewNote(pitch,velocity,duration)}
     function dispose(){allNotesOff();stopPreview();stopPlayback();stopMetronome();if(!options.context)context?.close?.();context=null;master?.disconnect?.();master=null;noiseBuffer=null;sampleBank.clear()}
-    return{setSampleBank,previewInstrument,supported,unlock,noteOn,noteOff,allNotesOff,playTracks,playNotes,stopPreview,stopPlayback,metronomeClick,stopMetronome,previewTrackNote,previewNote,dispose,frequency,drumSoundPath,volume,get diagnostics(){return{...diagnostics,soundPaths:{...diagnostics.soundPaths}}},get context(){return context},get liveVoices(){return live.size},get playingVoices(){return playback.size+preview.size}};
+    return{setSampleBank,previewInstrument,supported,unlock,noteOn,noteOff,allNotesOff,playTracks,playNotes,stopPreview,stopPlayback,metronomeClick,stopMetronome,previewTrackNote,previewNote,dispose,frequency,drumSoundPath,setVolume,get volume(){return volume},get diagnostics(){return{...diagnostics,soundPaths:{...diagnostics.soundPaths}}},get context(){return context},get liveVoices(){return live.size},get playingVoices(){return playback.size+preview.size}};
   }
   // Same instrument scheduler as live playback, rendered locally without microphone capture.
   function midiRenderPlan(midi,entries=[],options={}){

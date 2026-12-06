@@ -6,7 +6,7 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,new URL(
 for(const width of [1440,1180,820,390]){const context=await browser.newContext({viewport:{width,height:820},hasTouch:width===1180}),page=await context.newPage(),errors=[],external=[];page.on('console',m=>{if(['error','warning'].includes(m.type()))errors.push(m.text())});page.on('pageerror',e=>errors.push(e.message));await context.route('**/*',r=>{if(r.request().url().startsWith(base+'/')||/^(data:|blob:)/.test(r.request().url()))return r.continue();external.push(r.request().url());return r.abort()});await page.goto(base+'/music-studio.html');await page.waitForFunction(()=>MusicStudio.state.loaded);await page.evaluate(async()=>{const a=MusicStudio,p=a.makeProject({projectId:'production-tabs',projectName:'制作画面切替',midiData:{ppq:480,tempo:72,editor:{measureCount:24},tracks:[{id:'melody',part:'melody',notes:[{id:'n',pitch:60,startTick:0,durationTicks:480,velocity:80}]},{id:'piano',name:'Piano',roleAssignment:'piano',trackType:'midi-melodic',notes:[{id:'p',pitch:67,startTick:0,durationTicks:480,velocity:80}]}]}});await a.indexedDbRepository().put(p);a.state.projects=[p];a.openWorkAction('midi',p.projectId)});await page.waitForSelector('.music-production-navigation');const screens=[];
 await page.locator('.music-editor-tools-panel > summary').click();
 for(const [index,name]of ['midi-editor','ai-editor','lyrics-notes','vocal','mixing-workspace','mixing-master','mixing-long-master','mixing-export'].entries()){await page.locator('.music-production-navigation button').nth(index).click();await page.waitForFunction(route=>location.hash===`#music-studio/${route}/production-tabs`,name);await page.waitForTimeout(100);assert.equal(await page.locator('.music-production-navigation [aria-current="page"]').count(),1);if(name==='midi-editor'){
-  const positions=await page.evaluate(()=>['.music-editor-layout','.music-production-navigation','.music-editor-tools-panel','.music-workspace','.music-production-guide'].map(selector=>document.querySelector(selector).getBoundingClientRect().top));
+  const positions=await page.evaluate(()=>['.music-editor-chrome','.music-production-navigation','.music-editor-layout','.music-production-transport','.music-part-tabs','.music-editor-tools-panel','.music-workspace','.music-production-guide'].map(selector=>document.querySelector(selector).getBoundingClientRect().top));
   assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
   assert.equal(await page.locator('.music-production-navigation > button').count(),8);
   assert.equal(await page.locator('.music-ai-panel').count(),0);
@@ -57,23 +57,36 @@ for(const [index,name]of ['midi-editor','ai-editor','lyrics-notes','vocal','mixi
   }),2);
 }
 if(name!=='midi-editor'){
-  const order=await page.evaluate(()=>['.music-production-navigation','[data-music-mode-panel]','.music-editor-tools-panel','.music-workspace','.music-production-guide']
+  const order=await page.evaluate(()=>['.music-editor-chrome','.music-production-navigation','[data-music-mode-panel]','.music-production-transport','.music-part-tabs','.music-editor-tools-panel','.music-workspace','.music-production-guide']
     .map(selector=>document.querySelector(selector).getBoundingClientRect().top));
   assert.deepEqual(order,[...order].sort((a,b)=>a-b));
   assert.equal(await page.locator('.music-mode-close').count(),1);
 }
-const metrics=await page.evaluate(()=>({horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,documentHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,small:[...document.querySelectorAll('.music-production-navigation button')].filter(e=>e.getBoundingClientRect().height<44).length}));assert.equal(metrics.horizontalOverflow,false,`${width}:${name}`);assert.equal(metrics.small,0);assert.equal(metrics.documentHeight,metrics.viewportHeight,`${name} ${width}`);
-const layout=await page.evaluate(()=>{
-  const line=document.querySelector('.music-production-navigation');
-  const bounds=Array.from(document.querySelectorAll('.music-production-shell > [data-editor-panel]')).map(panel=>{
-    const rect=panel.getBoundingClientRect();
-    return [Math.round(rect.left),Math.round(rect.width),Math.round(rect.height)];
+const metrics=await page.evaluate(()=>{
+  const rows=['.music-production-navigation','.music-production-transport','.music-part-tabs'].map(selector=>{
+    const element=document.querySelector(selector),rect=element.getBoundingClientRect();
+    return {height:rect.height,wrap:getComputedStyle(element).flexWrap,
+      buttonHeight:[...element.querySelectorAll('button')].map(button=>button.getBoundingClientRect().height)};
   });
-  return {modeWidth:line.clientWidth,modeContent:line.scrollWidth,bounds};
+  return {horizontalOverflow:document.documentElement.scrollWidth>innerWidth+1,
+    documentHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,rows};
 });
-assert.ok(layout.modeContent<=layout.modeWidth+1,JSON.stringify({width,name,layout}));
-assert.deepEqual(layout.bounds,[layout.bounds[0],layout.bounds[0],layout.bounds[0]],JSON.stringify({width,name,layout}));
-assert.equal(await page.locator('.music-production-navigation>button').evaluateAll(buttons=>new Set(buttons.map(button=>button.getBoundingClientRect().top)).size),1);
+assert.equal(metrics.horizontalOverflow,false,`${width}:${name}`);
+assert.equal(metrics.documentHeight,metrics.viewportHeight,`${name} ${width}`);
+for(const row of metrics.rows){
+  assert.equal(row.wrap,'nowrap',JSON.stringify({width,name,row}));
+  assert.ok(row.height>=28&&row.height<=34,JSON.stringify({width,name,row}));
+  assert.ok(row.buttonHeight.every(height=>height>=28&&height<=32),JSON.stringify({width,name,row}));
+}
+assert.equal(await page.locator('.music-editor-tools-panel').evaluate(el=>el.open),false);
+const midi=page.locator('.music-midi-input-menu > summary');
+await midi.click();
+const popup=page.locator('.music-midi-input-popover');
+await popup.waitFor({state:'visible'});
+const box=await popup.boundingBox();
+assert.ok(box&&box.x>=0&&box.x+box.width<=width&&box.y>=0&&box.y+box.height<=820,JSON.stringify({width,name,box}));
+await popup.getByRole('button',{name:'× Close（閉じる）'}).click();
+await popup.waitFor({state:'hidden'});
 if(name==='ai-editor')assert.equal(await page.locator('.music-ai-focused .music-ai-focus').count(),1);
 screens.push({route:name,...metrics});await page.screenshot({path:`verification/music-production-tabs-${width}-${index}.png`,fullPage:true});
 if(name!=='midi-editor'){

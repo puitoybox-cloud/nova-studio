@@ -77,7 +77,7 @@ def main():
             sys.argv += ['--' + name.replace('_', '-'), getattr(args, name)]
     if args.check:
         sys.argv += ['--check']
-    launch.main()
+    launch.main(packaged=True)
 
 
 if __name__ == '__main__':

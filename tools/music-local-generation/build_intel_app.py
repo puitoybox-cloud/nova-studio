@@ -16,6 +16,8 @@ import sys
 import tarfile
 
 from prepare import download, prepare
+from packaged_planner import MODEL_FILE, MODEL_NAME
+from planner_selection import PLANNER_WEIGHTS
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -80,6 +82,36 @@ def check_models(assets):
             raise ValueError('Model identity mismatch: ' + name)
 
 
+QWEN_SOURCE = ('https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/'
+               'resolve/a615a81362316d7b9f5a7a9c4313adfdf9b54588/')
+LLAMA_ARCHIVE = 'https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-macos-x64.tar.gz'
+LLAMA_SHA = '673affdd509fadf07b73533cf56de24f6ddbc0617b09623ca48616090612a64b'
+QWEN_LICENSE_SHA = '832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e'
+
+
+def prepare_planner(work, destination, notices):
+    archive = work / 'llama-intel.tar.gz'
+    download(LLAMA_ARCHIVE, archive, LLAMA_SHA)
+    with tarfile.open(archive) as tar:
+        members = [member for member in tar.getmembers()
+                   if member.name.endswith('.dylib') or Path(member.name).name in ('llama-server', 'LICENSE')]
+        tar.extractall(work, members=members, filter='data')
+    source = work / 'llama-b12843'
+    destination.mkdir()
+    for entry in source.iterdir():
+        if entry.name == 'LICENSE':
+            shutil.copy2(entry, notices / 'llama.cpp-LICENSE')
+        else:
+            shutil.copy2(entry, destination / entry.name, follow_symlinks=False)
+    download(QWEN_SOURCE + MODEL_FILE, destination / MODEL_FILE, PLANNER_WEIGHTS[MODEL_NAME])
+    download(QWEN_SOURCE + 'LICENSE', notices / 'Qwen2.5-LICENSE', QWEN_LICENSE_SHA)
+    (notices / 'Japanese-planner-sources.txt').write_text(
+        f'Qwen2.5-1.5B-Instruct-GGUF (Apache-2.0): {QWEN_SOURCE}\n'
+        f'llama.cpp Intel b12843 (MIT): {LLAMA_ARCHIVE}\n')
+    if not os.access(destination / 'llama-server', os.X_OK):
+        raise ValueError('Japanese planner runtime is not executable')
+
+
 def verify_wheel_notices(runtime):
     site = runtime / 'lib/python3.12/site-packages'
     for wheel in json.loads((HERE / 'intel-wheels.json').read_text()):
@@ -142,6 +174,7 @@ def build(work, output, native_acceptance=False):
     for name in ('weights', 'runtime', 'hts_voice_nitech_jp_song070_f001-0.90', 'notices'):
         shutil.copytree(assets / name, target / name, symlinks=True)
     check_models(target)
+    prepare_planner(work, target / 'planner', contents / 'Resources/Notices')
     (contents / 'Helpers').mkdir(exist_ok=True)
     run('/usr/bin/clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
         '-DNOVA_BOOT_SCRIPT="package_boot.py"', HERE / 'native_launcher.c',
@@ -178,6 +211,8 @@ def build(work, output, native_acceptance=False):
               'buildRevision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'pythonSource': {'url': PYTHON_URL, 'sha256': PYTHON_SHA},
               'architecture': 'x86_64', 'files': files,
+              'japanesePlanner': {'model': MODEL_NAME, 'modelSHA256': PLANNER_WEIGHTS[MODEL_NAME],
+                                  'runtime': LLAMA_ARCHIVE, 'runtimeSHA256': LLAMA_SHA},
               'byteLength': sum(f.get('byteLength', 0) for f in files), 'nativeImages': native,
               'nativeAcceptanceInstrumentation': native_acceptance,
               'publicationEligible': False, 'signed': False, 'notarized': False,

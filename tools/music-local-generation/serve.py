@@ -23,6 +23,7 @@ from cancellation import ComposerJobs
 from synthesis_process import run_synthesis
 from semantic_search import MaterialRanker
 from planner_selection import PlannerSelection
+from packaged_planner import MODEL_NAME, PackagedPlanner
 
 from package_paths import web_root
 ROOT = web_root(Path(__file__).resolve().parent)
@@ -134,6 +135,14 @@ def validated_model_plan(reply, fields):
     return plan
 
 
+def planner_connection(endpoint):
+    port, token = endpoint if isinstance(endpoint, tuple) else (endpoint, None)
+    headers = {'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    return HTTPConnection('127.0.0.1', port, timeout=45), headers
+
+
 def plan_japanese_song(port, data):
     brief, lyrics = data.get('brief'), data.get('lyrics')
     if not isinstance(brief, str) or not isinstance(lyrics, str) or not (brief.strip() or lyrics.strip()):
@@ -166,10 +175,10 @@ def plan_japanese_song(port, data):
         'temperature': 0, 'max_tokens': 160, 'stream': False,
     }
     for attempt in range(2):
-        connection = HTTPConnection('127.0.0.1', port, timeout=45)
+        connection, headers = planner_connection(port)
         try:
             connection.request('POST', '/v1/chat/completions', json.dumps(body),
-                               {'Content-Type': 'application/json'})
+                               headers)
             response = connection.getresponse()
             raw = response.read(65537)
             if response.status != 200 or len(raw) > 65536:
@@ -242,9 +251,9 @@ def plan_lyric_scene(port, instruction, source, required, slots):
             'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}}},
         'temperature':0, 'max_tokens':128, 'stream':False,
     }
-    connection = HTTPConnection('127.0.0.1', port, timeout=45)
+    connection, headers = planner_connection(port)
     try:
-        connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type':'application/json'})
+        connection.request('POST', '/v1/chat/completions', json.dumps(body), headers)
         response = connection.getresponse()
         raw = response.read(65537)
         if response.status != 200 or len(raw) > 65536:
@@ -292,9 +301,9 @@ def draft_japanese_lyrics(port, data):
     }
     failures = []
     for attempt in range(2):
-        connection = HTTPConnection('127.0.0.1', port, timeout=45)
+        connection, headers = planner_connection(port)
         try:
-            connection.request('POST', '/v1/chat/completions', json.dumps(body), {'Content-Type': 'application/json'})
+            connection.request('POST', '/v1/chat/completions', json.dumps(body), headers)
             response = connection.getresponse()
             raw = response.read(65537)
             if response.status != 200 or len(raw) > 65536:
@@ -443,6 +452,7 @@ def handler(options, port, token):
     semantic_directory = getattr(options, 'semantic_model', None)
     semantic_ranker = MaterialRanker(semantic_directory, family=getattr(options, 'semantic_model_family', 'ruri')) if semantic_directory else None
     selection = getattr(options, 'planner_selection', None)
+    packaged_planner = getattr(options, 'packaged_planner', None)
     composer_jobs = ComposerJobs()
     singer_jobs = ComposerJobs(kind="sing", timeout=125)
     pairing = getattr(options, 'pairing', None)
@@ -514,8 +524,8 @@ def handler(options, port, token):
                 planner_state = selection.state if selection and not remote else {}
                 return self.reply(200, {
                     'token': token, 'semanticSearch': bool(semantic_ranker and not remote),
-                    'composer': bool(options.weights), 'planner': bool(selection or getattr(options, 'planner_port', None)),
-                    'plannerProfile': planner_state.get('active'),
+                    'composer': bool(options.weights), 'planner': bool(selection or packaged_planner or getattr(options, 'planner_port', None)),
+                    'plannerProfile': planner_state.get('active') or (MODEL_NAME if packaged_planner else None),
                     'plannerProfiles': list(selection.profiles) if planner_state else [],
                     'previousPlannerProfile': planner_state.get('previous'),
                     'singer': bool(options.sinsy and options.dictionary and options.voice),
@@ -573,7 +583,11 @@ def handler(options, port, token):
                     if not LOCK.acquire(blocking=False): return self.reply(409, {'error': 'generation-busy'})
                     try:
                         planner = selection.port() if selection else getattr(options, 'planner_port', None)
-                        if not planner or len(json.dumps(data)) > 36000:
+                        if len(json.dumps(data)) > 36000:
+                            raise ValueError('planner-text-limit')
+                        if packaged_planner:
+                            planner = packaged_planner.connect()
+                        if not planner:
                             raise ValueError('local-planner-unavailable')
                         operation = draft_japanese_lyrics if self.path.endswith('/lyrics') else plan_japanese_song
                         started = time.monotonic()
@@ -619,6 +633,7 @@ if __name__ == '__main__':
     p.add_argument('--sinsy', type=Path); p.add_argument('--dictionary', type=Path); p.add_argument('--voice', type=Path)
     p.add_argument('--semantic-model', type=Path, help='Local Ruri ONNX model and tokenizer directory')
     p.add_argument('--semantic-model-family', choices=['ruri', 'e5', 'minilm'], default='ruri')
+    p.add_argument('--packaged-planner', type=Path)
     p.add_argument('--planner-manifest', type=Path)
     p.add_argument('--planner-state', type=Path)
     p.add_argument('--planner-port', type=int, help='Local chat-completions model server bound to 127.0.0.1')
@@ -630,6 +645,10 @@ if __name__ == '__main__':
         if options.planner_port or options.lan_ip or not (options.planner_manifest and options.planner_state):
             p.error('planner profiles require manifest and state, and a loopback Music Studio host')
         options.planner_selection = PlannerSelection(options.planner_manifest, options.planner_state, ROOT, options.port)
+    if options.packaged_planner:
+        if any((options.planner_port, options.planner_manifest, options.lan_ip)):
+            p.error('Packaged planner requires exclusive loopback configuration')
+        options.packaged_planner = PackagedPlanner(options.packaged_planner.resolve(strict=True))
     bind = '127.0.0.1'
     if options.lan_ip:
         address = ipaddress.ip_address(options.lan_ip)
@@ -660,4 +679,7 @@ if __name__ == '__main__':
     print(f'{getattr(options, "origin", None) or f"http://127.0.0.1:{options.port}"}/music-studio.html', flush=True)
     try: server.serve_forever()
     except KeyboardInterrupt: pass
-    finally: server.server_close()
+    finally:
+        server.server_close()
+        if options.packaged_planner:
+            options.packaged_planner.close()
