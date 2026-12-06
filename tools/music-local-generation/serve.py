@@ -284,6 +284,16 @@ def draft_japanese_lyrics(port, data):
         raise ValueError('invalid-required-lyric-reading')
     anchored = anchored_lyric_pattern(required, slots) if len(required) > 1 else None
     prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
+    context = data.get('context')
+    if context is not None:
+        caps = {'section': 64, 'previousLyrics': 240, 'position': 24}
+        if (not isinstance(context, dict) or context.keys() != caps.keys()
+                or any(not isinstance(context[key], str) or len(context[key]) > size
+                       for key, size in caps.items())):
+            raise ValueError('invalid-lyrics-continuation-context')
+        prompt['区間'] = context['section'] + ' ' + context['position']
+        prompt['直前の歌詞'] = context['previousLyrics']
+        prompt['つながり'] = '同じ登場人物と場面を引き継ぐ。直前の歌詞を繰り返さず、この区間の新しい短い一節を作る。'
     if required:
         prompt['必ずそのまま含める読み'] = required
     if anchored:

@@ -88,6 +88,13 @@
   root.querySelectorAll('.nova-menu-group>summary').forEach(summary=>summary.addEventListener('click',toggleGroup));
   root.querySelectorAll('[data-route]').forEach(button=>button.addEventListener('click',()=>go(button.dataset.route)));
   root.querySelectorAll('[data-command]').forEach(button=>button.addEventListener('click',()=>runCommand(button.dataset.command)));
+  root.querySelectorAll('[data-music-menu]').forEach(button=>button.addEventListener('click',()=>{
+    const action=button.dataset.musicMenu;
+    if(!['saveFromMenu','quitFromMenu','backFromMenu'].includes(action))return;
+    closeMenu(false);
+    window.MusicStudio?.[action]?.();
+  }));
+
   document.addEventListener('keydown',event=>{
     if(!root.classList.contains('is-open'))return;
     if(event.key==='Escape'){event.preventDefault();closeMenu();return}

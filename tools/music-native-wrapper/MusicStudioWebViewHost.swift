@@ -57,6 +57,9 @@ public final class MusicStudioWebViewHost: NSObject, WKNavigationDelegate, WKUID
         super.init()
         #if os(macOS)
         Self.activeHosts.add(self)
+        if configuration.startURL.isFileURL || (configuration.startURL.scheme == "http" && configuration.startURL.host == "127.0.0.1") {
+            webConfiguration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "novaQuit")
+        }
         #endif
         if let credential = configuration.ownedCredential, let session = configuration.ownedSession,
            let port = configuration.startURL.port, let origin = URL(string: "http://127.0.0.1:\(port)") {
@@ -163,6 +166,20 @@ public final class MusicStudioWebViewHost: NSObject, WKNavigationDelegate, WKUID
     public func userContentController(_ userContentController: WKUserContentController,
                                       didReceive message: WKScriptMessage,
                                       replyHandler: @escaping (Any?, String?) -> Void) {
+        #if os(macOS)
+        if message.name == "novaQuit" {
+            guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+                  configuration.startURL.isFileURL || (configuration.startURL.scheme == "http" && configuration.startURL.host == "127.0.0.1"),
+                  configuration.allows(url), url.path == configuration.startURL.path,
+                  message.body as? Bool == true else {
+                replyHandler(nil, "invalid-quit-request")
+                return
+            }
+            replyHandler(true, nil)
+            DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+            return
+        }
+        #endif
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               configuration.allows(url), url.scheme == "http", url.host == "127.0.0.1",
               url.port == configuration.startURL.port, let owner = ownedLifecycle,
