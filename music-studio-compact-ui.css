@@ -477,7 +477,7 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
   flex: 0 0 34px;
   min-height: 34px;
   margin: 0;
-  padding: 0 !important;
+  padding: 0 0 0 48px !important;
 }
 .music-production-shell .music-editor-chrome .music-editor-heading {
   min-width: 0;
@@ -777,4 +777,23 @@ body[data-music-studio-standalone] button[data-gemini-bridge="header"] { backgro
 }
 .music-production-shell .music-editor-topbar > .music-project-menu > summary::before {
   content: none;
+}
+
+body:has(.music-production-shell) .nova-menu-toggle {
+  top: max(3px, env(safe-area-inset-top)) !important;
+  left: 6px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+}
+.music-production-transport {
+  font-size: .82rem;
+}
+.music-studio-shell.music-production-shell > .music-production-transport button {
+  font-size: inherit;
+  padding-inline: 6px;
+}
+.music-production-transport .music-count-in-display:not(.is-counting) {
+  display: none;
 }

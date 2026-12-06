@@ -985,7 +985,7 @@ test('Melody Editor visual polish keeps semantic controls while styling piano ke
   assert.match(html,/music-count-in-group[\s\S]*?music-count-in-display[\s\S]*?music-metronome-group/);
   for(const label of ['Project（プロジェクト情報）','Shortcuts（ショートカット）','Import / Export（読み込み／書き出し）','Melody Correction（メロディ補正）','Saved（保存済み）','MIDI入力'])assert.ok(html.includes(label));
   assert.match(html,/onclick="MusicStudio\.editorStopTransport\(\)"/);
-  const transport=html.match(/<div class="music-transport-main">([\s\S]*?)<\/div>/)?.[1]||'',transportLabels=['曲頭','Record（録音）','Play（再生）','Stop（停止）','Loop ','Clear Loop（ループ解除）'];
+  const transport=html.match(/<div class="music-transport-main">([\s\S]*?)<\/div>/)?.[1]||'',transportLabels=['曲頭','Play（再生）','Stop（停止）','Record（録音）','Loop ','Clear Loop（ループ解除）'];
   transportLabels.reduce((previous,label)=>{const index=transport.indexOf(label);assert.ok(index>previous,`${label} should follow the previous transport control`);return index},-1);
   assert.match(css,/\.music-midi-editor-page \.music-editor-bottom \.music-transport-controls\{display:flex;flex-wrap:wrap/);
   assert.match(css,/\.music-midi-editor-page \.music-record-dot\{color:#ef4444/);
