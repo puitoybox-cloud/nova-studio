@@ -99,6 +99,26 @@ class PlannerTest(unittest.TestCase):
                 connection.return_value.close.assert_called()
 
     @patch('serve.HTTPConnection')
+    def test_lyrics_continuation_retries_a_repeated_phrase(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        def payload(text):
+            return json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
+        response.read.side_effect = [payload('そらへ！'), payload('ひかりをおう')]
+        result = draft_japanese_lyrics(8791, {
+            'instruction': '旅立ちの歌', 'source': '', 'slots': 16,
+            'context': {'section': 'サビ', 'previousLyrics': 'うみをみる そらへ', 'position': '3/5'},
+        })
+        self.assertEqual(result['draft']['text'], 'ひかりをおう')
+        self.assertEqual(len(result['draft']['tokens']), 16)
+        self.assertEqual(result['rejectedAttempts'], ['duplicate-lyric-phrase'])
+        first_call = connection.return_value.request.call_args_list[0]
+        body = json.loads(first_call.args[2])
+        prompt = json.loads(body['messages'][1]['content'])
+        self.assertEqual(prompt['直前の歌詞'], 'うみをみる そらへ')
+        self.assertIn('区間の役割', prompt)
+
+    @patch('serve.HTTPConnection')
     def test_required_reading_rejects_lost_long_vowels_and_sokuon(self, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 200

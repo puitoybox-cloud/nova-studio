@@ -293,7 +293,11 @@ def draft_japanese_lyrics(port, data):
             raise ValueError('invalid-lyrics-continuation-context')
         prompt['区間'] = context['section'] + ' ' + context['position']
         prompt['直前の歌詞'] = context['previousLyrics']
-        prompt['つながり'] = '同じ登場人物と場面を引き継ぐ。直前の歌詞を繰り返さず、この区間の新しい短い一節を作る。'
+        prompt['つながり'] = '同じ登場人物と場面を引き継ぐ。直前の歌詞を繰り返さず、この区間の新しい一節を作る。自然な言葉で、できるだけ音符数に近い長さにする。'
+        if 'サビ' in context['section']:
+            prompt['区間の役割'] = '指示の中心となる気持ちを、短い歌詞で歌う。'
+        elif 'Bメロ' in context['section']:
+            prompt['区間の役割'] = '気持ちや行動が動き出す直前の情景を描く。'
     if required:
         prompt['必ずそのまま含める読み'] = required
     if anchored:
@@ -309,6 +313,12 @@ def draft_japanese_lyrics(port, data):
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyrics_draft', 'schema': schema}},
         'temperature': 0, 'max_tokens': 32 + slots * 4, 'stream': False,
     }
+    recent_lines = {
+        re.sub(r'[、。!?]', '', unicodedata.normalize('NFKC', line))
+        for line in context['previousLyrics'].split()
+    } if context else set()
+    if context:
+        body.update(temperature=.38, seed=sum(ord(char) for char in context['position'] + instruction))
     failures = []
     for attempt in range(2):
         connection, headers = planner_connection(port)
@@ -336,6 +346,8 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
+                if spelling in recent_lines:
+                    raise ValueError('duplicate-lyric-phrase')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
                 if anchored and not re.fullmatch(anchored, spelling):
@@ -354,6 +366,7 @@ def draft_japanese_lyrics(port, data):
                 if attempt:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 guidance = {
+                    'duplicate-lyric-phrase': '直前と同じ一節を出さず、指示に沿う別の動きや情景を書いてください。',
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
                     'required-readings-need-connected-phrase': '指定順の読みを使い、構想に合う短い述語で結んでください。',
                     'incomplete-lyric-phrase': '最後を助詞や語の途中にせず、場面の動作を短い終止形で言い切ってください。',

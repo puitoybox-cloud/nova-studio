@@ -88,7 +88,7 @@ async function run(){
       if(JSON.stringify(undone.project.midiData)!==JSON.stringify(p.midiData))throw Error('Undo did not restore score');
       const redone=ok(await a.vocalReplacementUndo(id,1));
       if(JSON.stringify(redone.project.midiData)!==JSON.stringify(saved.project.midiData))throw Error('Redo did not restore corrected score');
-      return {id,originalId:original.assetId,newId:saved.assetId,originalHash,candidateHash,first,end};
+      return {id,originalId:original.assetId,candidateId:regenerated.assetId,newId:saved.assetId,originalHash,candidateHash,first,end};
     });
     await browser.close();
     page=await open();
@@ -96,6 +96,10 @@ async function run(){
       const a=MusicStudio,hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
       if(await hash(await a.pcmLoadLongWav(expected.id,expected.originalId))!==expected.originalHash||
          await hash(await a.pcmLoadLongWav(expected.id,expected.newId))!==expected.candidateHash)return false;
+      const repository=a.indexedDbRepository(),before=await repository.get(expected.id);
+      const retry=await a.vocalReplacementApply(expected.id,expected.originalId,expected.candidateId);
+      if(!retry.ok||!retry.alreadySaved||retry.assetId!==expected.newId||
+         JSON.stringify(await repository.get(expected.id))!==JSON.stringify(before))throw Error('corrected take retry: '+retry.error);
       const restored=await a.restoreLongWavArchive(await a.createLongWavArchive(),{settings:false});
       const project=restored.projects?.find(p=>p.vocalReplacement?.entries.length);
       const asset=project?.longWavAssets.find(x=>x.replacementSource);

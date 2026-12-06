@@ -146,6 +146,7 @@ jobs:
           curl --retry 15 --retry-connrefused --retry-delay 1 -fsS \
             http://127.0.0.1:8790/music-studio.html -o /dev/null
           node scripts/music-vocal-regeneration-browser.cjs
+          node scripts/music-live-vocal-correction-browser.cjs
           node scripts/music-auto-mix-browser.cjs
       - name: Complete a Japanese song through Chromium and restore its audio
         env:

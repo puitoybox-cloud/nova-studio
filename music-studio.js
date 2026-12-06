@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.274';
+  const ASSET_VERSION='1.4.275';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -1718,9 +1718,9 @@
       const endOfSection=next?assignments.findIndex(note=>note.startTick>=next.tick):-1;
       const limit=endOfSection<0?assignments.length:endOfSection;
       let end=limit;
-      if(limit-start>40){
-        const target=Math.min(limit,start+32);
-        const options=Array.from({length:17},(_,i)=>target-8+i).filter(index=>index>start&&index<limit);
+      if(limit-start>24){
+        const target=start+16;
+        const options=Array.from({length:9},(_,i)=>target-4+i);
         const gap=index=>assignments[index].startTick-assignments[index-1].startTick-assignments[index-1].durationTicks;
         end=options.sort((a,b)=>gap(b)-gap(a)||Math.abs(a-target)-Math.abs(b-target))[0]??target;
       }
@@ -3425,19 +3425,31 @@
     for await(const pcm of pcmDecodeWavStream(blob)){guard();if(pcm.sampleRate!==asset.sampleRate||pcm.channels.length!==asset.channels)throw Error('vocal-pcm-metadata-mismatch');for(let i=0;i<pcm.channels[0].length;i++)for(const c of pcm.channels){const x=c[i];if(x>=32767/32768||x<=-1)clipped++;const bin=Math.min(239,Math.floor((frames+i)*240/asset.frames));waveform[bin]=Math.max(waveform[bin],Math.abs(x))}frames+=pcm.channels[0].length;}
     guard();if(frames!==asset.frames)throw Error('vocal-pcm-frame-mismatch');return{blob,frames,sampleRate:asset.sampleRate,channels:asset.channels,waveform,clipped};
   }
+  function matchingVocalReplacement(p,base,candidate,range,fadeMs,gainDb){
+    const history=vocalReplacementHistory(p),entry=history.entries[history.cursor-1];
+    const selected=p.longWavAssets.find(asset=>asset.id===vocalWorkspace(p).selectedAssetId);
+    if(!entry?.afterIdentity||!selected||!base.vocalTake.replacementIdentity||!candidate.vocalTake.replacementIdentity)return null;
+    if(entry.beforeIdentity!==base.vocalTake.replacementIdentity||entry.candidateIdentity!==candidate.vocalTake.replacementIdentity||
+        entry.afterIdentity!==selected.vocalTake?.replacementIdentity||entry.fadeMs!==fadeMs||entry.gainDb!==gainDb||
+        JSON.stringify(entry.range)!==JSON.stringify(range)||
+        JSON.stringify(entry.noteCorrection)!==JSON.stringify(candidate.vocalTake.scoreSource.noteCorrection))return null;
+    return {entry,selected};
+  }
   async function vocalReplacementRender(id,baseId,candidateId,options={}){
     const p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),target=repository,generation=vocal.generation;
     const guard=()=>{if(repository!==target||generation!==vocal.generation||state.dirty||midiEditorHasPendingChanges()||shutdownPromise||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-replacement-stale')};guard();
     const base=p?.longWavAssets?.find(a=>a.id===baseId),candidate=p?.longWavAssets?.find(a=>a.id===candidateId),source=candidate?.vocalTake?.scoreSource,range=source?.generationRange;
     if(!base||baseId===candidateId||!range||source.engine!=='Sinsy-0.92')throw Error('vocal-replacement-select-generated-range: 小節指定で生成した別テイクを選んでください。');
-    const scoreProject=source.noteCorrection?clone(p):p;
-    if(source.noteCorrection)applyVocalNoteCorrection(scoreProject,source.noteCorrection,1);
+    const fadeMs=options.fadeMs??10,gainDb=options.gainDb??0;
+    if(!Number.isFinite(fadeMs)||fadeMs<0||fadeMs>100||!Number.isFinite(gainDb)||gainDb< -24||gainDb>12)throw Error('vocal-replacement-settings-invalid');
+    const existing=matchingVocalReplacement(p,base,candidate,range,fadeMs,gainDb);
+    const needsScoreEdit=source.noteCorrection&&!existing;
+    const scoreProject=needsScoreEdit?clone(p):p;
+    if(needsScoreEdit)applyVocalNoteCorrection(scoreProject,source.noteCorrection,1);
     const selected=vocalRangeProject(scoreProject,source.recordId,range),xml=lyricsScoreXML(japaneseVocalProject(selected,source.recordId),source.recordId).text;
     if(xml!==source.scoreXML)throw Error('vocal-replacement-score-changed: 歌詞・音符を変更した後は再生成してください。');
     const bs=vocalHistory(base).edits[base.vocalTake.cursor],cs=vocalHistory(candidate).edits[candidate.vocalTake.cursor];
     if(bs.regions?.some(r=>r.ratio!==1)||cs.regions?.length||cs.gainDb!==0)throw Error('vocal-replacement-render-edits-first: 時間編集済み音声や候補の補正を先に書き出してください。');
-    const fadeMs=options.fadeMs??10,gainDb=options.gainDb??0;
-    if(!Number.isFinite(fadeMs)||fadeMs<0||fadeMs>100||!Number.isFinite(gainDb)||gainDb< -24||gainDb>12)throw Error('vocal-replacement-settings-invalid');
     const startTick=root.MusicStudioMeterMap.tickAtMeasure(p.midiData,range.startMeasure),endTick=root.MusicStudioMeterMap.tickAtMeasure(p.midiData,range.endMeasure+1),origin=vocalSourceOrigin(p,base,bs),candidateOrigin=vocalSourceOrigin(p,candidate,cs),start=vocalPosition(p,startTick),end=vocalPosition(p,endTick),first=Math.round((start-origin)*base.sampleRate),last=Math.round((end-origin)*base.sampleRate);
     if(first<bs.first||last>bs.end||last<=first||(start-candidateOrigin)*candidate.sampleRate<cs.first||(end-candidateOrigin)*candidate.sampleRate>cs.end+1)throw Error('vocal-replacement-range-outside-audio: 選択小節全体を含む音声が必要です。');
     const candidateFirst=Math.floor((origin+first/base.sampleRate-candidateOrigin)*candidate.sampleRate),candidateEnd=Math.min(candidate.frames,Math.floor((origin+(last-1)/base.sampleRate-candidateOrigin)*candidate.sampleRate)+2);
@@ -3467,16 +3479,12 @@
       const hashes=await longWavDigest(rendered.blob,guard),history=vocalReplacementHistory(p);
       const {base,candidate,range,fadeMs,gainDb,levelDifferenceDb}=rendered;
       const patch=candidate.vocalTake.scoreSource.noteCorrection;
-      const latest=history.entries[history.cursor-1];
-      const selected=p.longWavAssets.find(asset=>asset.id===vocalWorkspace(p).selectedAssetId);
-      if(!patch&&latest?.afterIdentity&&selected&&base.vocalTake.replacementIdentity&&candidate.vocalTake.replacementIdentity
-        &&latest.beforeIdentity===base.vocalTake.replacementIdentity
-        &&latest.candidateIdentity===candidate.vocalTake.replacementIdentity
-        &&latest.afterIdentity===selected?.vocalTake?.replacementIdentity
-        &&latest.fadeMs===fadeMs&&latest.gainDb===gainDb
-        &&JSON.stringify(latest.range)===JSON.stringify(range)
-        &&JSON.stringify(latest.after)===JSON.stringify(hashes)
-        &&JSON.stringify(vocalHistory(selected).edits[selected.vocalTake.cursor])===JSON.stringify(rendered.setting)){
+      const match=matchingVocalReplacement(p,base,candidate,range,fadeMs,gainDb);
+      const matchingAudio=match&&JSON.stringify(match.entry.after)===JSON.stringify(hashes)&&
+        JSON.stringify(vocalHistory(match.selected).edits[match.selected.vocalTake.cursor])===JSON.stringify(rendered.setting);
+      if(patch&&match&&!matchingAudio)throw Error('vocal-replacement-saved-audio-mismatch');
+      if(matchingAudio){
+        const {selected}=match;
         const saved=await pcmLoadLongWav(id,selected.id);
         guard();
         if(JSON.stringify(await longWavDigest(saved,guard))!==JSON.stringify(hashes))throw Error('vocal-replacement-saved-audio-mismatch');
