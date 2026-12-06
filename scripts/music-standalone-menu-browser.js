@@ -15,18 +15,33 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   await page.goto(url);await page.waitForFunction(()=>window.MusicStudio?.state.loaded);
   await page.evaluate(async()=>{const a=MusicStudio,p=a.makeProject({projectId:'menu-regression',projectName:'Menu persistence',bpm:117});await a.indexedDbRepository().put(p);await a.refresh();a.openProject(p.projectId)});
   const original=await page.evaluate(async()=>JSON.stringify(await MusicStudio.indexedDbRepository().get('menu-regression')));
-  const click=async route=>{await page.locator('.nova-menu-toggle').click();await page.locator('.nova-menu-panel [data-route="'+route+'"]').click()};
+  const clickMenu=async selector=>{await page.locator('.nova-menu-toggle').click();await page.locator('.nova-menu-panel').locator(selector).click()};
+  const click=route=>clickMenu('[data-route="'+route+'"]');
+  const action=name=>clickMenu('[data-music-menu="'+name+'"]');
   // Unstored MIDI edits must prevent menu navigation via the existing guard.
   const before=page.url();await page.evaluate(()=>{MusicStudio.state.midiEditor={dirty:true}});await click('projects');assert.equal(page.url(),before);await page.evaluate(()=>{MusicStudio.state.midiEditor=null});
-  for(const [route,target] of [['projects','recent-projects'],['settings','settings'],['backup','backup'],['home',''],['music-studio','']]){
+  for(const [route,target] of [['projects','recent-projects'],['settings','settings'],['backup','backup'],['home','']]){
    await click(route);await page.waitForFunction(hash=>location.hash===hash,'#music-studio'+(target?'/'+target:''));
    assert.equal(page.url().split('#')[0],url);
    assert.equal(await page.evaluate(async()=>(await MusicStudio.prepareForShutdown()).ok),true);
   }
   assert.equal(await page.evaluate(async()=>JSON.stringify(await MusicStudio.indexedDbRepository().get('menu-regression'))),original);
+  await page.evaluate(()=>MusicStudio.openProject('menu-regression'));
+  await page.getByText('Project settings（曲の設定）',{exact:true}).click();
+  const renamed='Menu persistence after Save';
+  await page.locator('#musicProjectForm [name="projectName"]').fill(renamed);
+  await action('saveFromMenu');
+  await page.waitForFunction(async name=>(await MusicStudio.indexedDbRepository().get('menu-regression')).projectName===name,renamed);
+  const saved=await page.evaluate(async()=>JSON.stringify(await MusicStudio.indexedDbRepository().get('menu-regression')));
+  assert.equal(JSON.parse(saved).musicalSettings.bpm,117);
+  await action('backFromMenu');
+  await page.waitForFunction(()=>location.hash==='#music-studio/recent-projects');
+  await action('quitFromMenu');
+  await page.getByText('保存状態を確認しました。ブラウザーのタブを閉じられます。',{exact:true}).waitFor();
+  assert.equal(page.url().split('#')[0],url);
   await page.reload();await page.waitForFunction(()=>window.MusicStudio?.state.loaded);
-  assert.equal(await page.evaluate(async()=>JSON.stringify(await MusicStudio.indexedDbRepository().get('menu-regression'))),original);
+  assert.equal(await page.evaluate(async()=>JSON.stringify(await MusicStudio.indexedDbRepository().get('menu-regression'))),saved);
   assert.deepEqual(missing,[]);assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({stagedNativeResources:true,menuDestinations:5,dirtyMidiBlocked:true,shutdownSave:true,reloadPersistence:true,missing,errors}));
+  console.log(JSON.stringify({stagedNativeResources:true,menuDestinations:4,menuActions:['save','back','quit'],dirtyMidiBlocked:true,shutdownSave:true,reloadPersistence:true,missing,errors}));
  }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));fs.rmSync(staged,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

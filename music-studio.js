@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.275';
+  const ASSET_VERSION='1.4.276';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -6213,9 +6213,10 @@
     return true;
   }
   function backFromMenu(){
-    const route=currentRoute(),project=productionNavigation(route)?.id;
-    if(project)return api.openProject(project);
+    const route=currentRoute();
     if(parseEditId(route))return api.goProjects();
+    const project=productionNavigation(route)?.id;
+    if(project)return api.openProject(project);
     return api.goHome();
   }
   async function quitFromMenu(){
