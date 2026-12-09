@@ -1,0 +1,72 @@
+{
+  "passed": 2,
+  "failed": 0,
+  "acceptedCases": [
+    "Japanese assistant guides new vocal and instrumental projects through approved production, Master WAV delivery, browser restart and Archive restore"
+  ],
+  "sourceHashes": {
+    "scripts/music-complete-song-browser.js": "221dc270b859500d186454211405b0689404e36062b6ac2659d1155a8f35be70"
+  },
+  "runtimeHashes": {
+    "music-studio-ai-assistant-panel.js": "5757a9ea3d8e0a2777bd9aab59f300117ac021b78bedb050683c9c4eb02b6f27",
+    "music-studio.js": "d8ab017295610114bbbd4cc2d705739494a7c3ed81ea57528ed85d055c1a1c4b",
+    "music-studio-editor.js": "fa9ea9fbb59e74fa23ddc1d4d09ca3f054f903d5ddcffce916e08d40026c0e31",
+    "music-studio-ai-composition.js": "395e34735de7881e5e93d3fe94cd947e4a2e3cf23f7639a1c03eff50c4fc5b9b",
+    "tools/music-local-generation/serve.py": "579bbf0d4e570db98737460fa8885d0b176915d79247cca93663c7c9470b66c2"
+  },
+  "observed": {
+    "vocal": {
+      "title": "光の向こうへ",
+      "bars": 40,
+      "bpm": 128,
+      "key": "D",
+      "steps": [
+        "曲を作る",
+        "メロディーを作る",
+        "コードと編曲を考える",
+        "日本語歌詞を割り付ける",
+        "メロディーを作る",
+        "Sinsyで歌唱を生成する",
+        "歌唱を録音・編集する",
+        "音量と音のバランスを整える",
+        "曲全体を仕上げる",
+        "完成WAVを書き出す"
+      ],
+      "assets": 6,
+      "archiveBytes": 68637734,
+      "master": {
+        "hash": "2a4085f97431720fa0fcd3caec2f37811467d9438a9f24a355c81269a5649dfb",
+        "peak": 0.891143798828125,
+        "bytes": 14553644,
+        "frames": 3638400,
+        "rate": 48000
+      }
+    },
+    "instrumental": {
+      "title": "光の向こうへ（器楽曲）",
+      "bars": 40,
+      "bpm": 128,
+      "key": "D",
+      "steps": [
+        "曲を作る",
+        "メロディーを作る",
+        "コードと編曲を考える",
+        "メロディーを作る",
+        "音量と音のバランスを整える",
+        "曲全体を仕上げる",
+        "完成WAVを書き出す"
+      ],
+      "assets": 5,
+      "archiveBytes": 72965563,
+      "master": {
+        "hash": "8a0cf591463f6a03503af54fa03b488da33855237fe8c5ef16d4342723a652d5",
+        "peak": 0.7156982421875,
+        "bytes": 14553644,
+        "frames": 3638400,
+        "rate": 48000
+      }
+    },
+    "noWritesOnGuideNavigation": true,
+    "downloadAndRestoreSha256Match": true
+  }
+}

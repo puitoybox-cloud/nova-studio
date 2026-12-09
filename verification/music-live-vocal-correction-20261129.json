@@ -1,0 +1,28 @@
+{
+  "date": "2026-11-29 JST",
+  "baselineHead": "564ba5d83a4cb533ab2da1e6031788d5a1ac4be2",
+  "passed": 1,
+  "failed": 0,
+  "acceptedCases": [
+    "Playback-selected Japanese score correction with real Sinsy range A/B, cancellation, non-destructive adoption and persistent Undo/Redo"
+  ],
+  "sourceHashes": {
+    "scripts/music-live-vocal-correction-browser.cjs": "4a8f05d4c54b7b9de2bf744f98e9af59b0ef50dbed4a189d6a42889d485252cf"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "dba83d55009c6357305a24a947a76291eea6b24b443776ed381f87671d75f2ea",
+    "music-studio.js": "c1d0d765f689df7045287ae86f6100c9dac1f8a29ed74b26080f794d3c571999",
+    "music-studio-editor.js": "503b92be2b94f3bdd3e68e1f32ceee65565f99568806eba15cf5602714a29355",
+    "music-studio-measure-locks.js": "dcf6f40ee6466bf4555d58d3f22bd0e96152b7d847e09ea2deff967c2c19de28",
+    "tools/music-local-generation/serve.py": "b84705c129b07fb64f9eae4f5754c96525bacb2bcb3c3a5fff451db9006fef38"
+  },
+  "observed": {
+    "originalHash": "8514d01f269806dba07c81d2d47986f2ccb2580d136c38a9239fe883d6cccf42",
+    "candidateHash": "5587fd1ce0f73d64a64ec6a47ef5a4d30c860a31d1e11a56473892c0e90447e5",
+    "first": 256044,
+    "end": 512044,
+    "restart": true,
+    "archive": true,
+    "external": 0
+  }
+}
