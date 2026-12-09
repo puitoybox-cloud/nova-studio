@@ -813,6 +813,7 @@ body:has(.music-production-shell) .nova-menu-toggle {
   width: min(1041px, 100%);
   margin-inline: auto;
   padding: 12px clamp(12px, 2vw, 20px) 20px;
+  --music-home-surface: #15243b;
   background: #111a2b;
   color: #eef2ff;
   border: 1px solid #344761;
@@ -828,11 +829,16 @@ body:has(.music-production-shell) .nova-menu-toggle {
   width: 100%;
   padding: 0;
   transform: none;
+  background: #111a2b;
+  border-color: #344761;
 }
 .is-studio-route .music-studio-home > .music-home-production > .music-section-heading {
   margin: 0;
   padding: 5px 0 7px;
   align-items: start;
+}
+.is-studio-route .music-studio-shell.music-studio-home .music-home-production #musicFeaturesTitle {
+  color: #eef2ff;
 }
 .is-studio-route .music-studio-home .music-home-production .music-kicker {
   width: auto;
@@ -878,10 +884,19 @@ body:has(.music-production-shell) .nova-menu-toggle {
   color: #eef2ff;
   border-color: #415a79;
 }
-.music-studio-home :is(.music-recent, .music-status-summary > div, .music-recent-item) {
-  background: #15243b;
+.is-studio-route .music-studio-shell.music-studio-home :is(.music-recent, .music-status-summary > div, .music-recent-item, .music-quick-nav > .music-secondary) {
+  background: var(--music-home-surface);
   border-color: #415a79;
   color: #eef2ff;
+}
+.is-studio-route .music-studio-shell.music-studio-home > .music-status-summary {
+  background: #111a2b;
+  padding: 0;
+  gap: 6px;
+}
+.is-studio-route .music-studio-shell.music-studio-home > .music-status-summary > div {
+  min-height: 38px;
+  padding: 6px 8px;
 }
 .music-studio-home .music-home-production .music-feature-card :is(h2, p) {
   margin-block: 3px;
@@ -889,6 +904,16 @@ body:has(.music-production-shell) .nova-menu-toggle {
 }
 .music-studio-home :is(.music-recent-item span, .music-feature-card p, .music-status-summary span, .music-footer) {
   color: #c2d0e2;
+}
+.is-studio-route .music-studio-shell.music-studio-home > .music-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-inline: 0;
+}
+.is-studio-route .music-studio-shell.music-studio-home > .music-footer > p {
+  margin: 0;
+  text-align: start;
 }
 .is-studio-route .music-studio-shell.music-studio-home > .music-footer :is(p,b,code) {
   color: #c2d0e2;

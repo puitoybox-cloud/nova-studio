@@ -412,7 +412,8 @@ def draft_japanese_lyrics(port, data):
                 if context and len(tokens) >= 4:
                     if spelling.endswith(('っ', 'を', 'ーー', 'だから', 'けれど')):
                         raise ValueError('incomplete-lyric-phrase')
-                    if re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling):
+                    if (re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling)
+                            or re.fullmatch(r'([ぁ-ゖー]{4,12})\1', spelling)):
                         raise ValueError('mechanical-lyric-repeat')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')

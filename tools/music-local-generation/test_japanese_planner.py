@@ -130,7 +130,7 @@ class PlannerTest(unittest.TestCase):
         response.status = 200
         response.read.side_effect = [
             json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
-            for text in ('ひかりみえたけれど', 'ゆめゆめゆめ', 'あしたにむかう')
+            for text in ('ひかりみえたけれど', 'このままのままこのままのまま', 'あしたにむかう')
         ]
         result = draft_japanese_lyrics(8791, {
             'instruction': '夢に向かう歌', 'source': '', 'slots': 16,
