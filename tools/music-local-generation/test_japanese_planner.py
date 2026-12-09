@@ -147,6 +147,24 @@ class PlannerTest(unittest.TestCase):
         line.assert_called_once()
 
     @patch('serve.HTTPConnection')
+    @patch('serve.plan_continuation_line', return_value='朝の風に乗る')
+    def test_long_lyrics_keep_a_single_whole_line_after_repeated_echo(self, line, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        repeated = 'あさのかぜにのる' * 2
+        response.read.return_value = json.dumps({
+            'choices': [{'message': {'content': json.dumps({'text': repeated})}}]
+        }).encode()
+        result = draft_japanese_lyrics(8791, {
+            'instruction': '夢に向かう歌', 'source': '', 'slots': 16,
+            'context': {'section': 'サビ', 'previousLyrics': 'そらをみる', 'position': '5/5'},
+        })
+        self.assertEqual(result['draft']['text'], 'あさのかぜにのる')
+        self.assertEqual(len(result['draft']['tokens']), 16)
+        self.assertEqual(result['rejectedAttempts'],
+                         ['mechanical-lyric-repeat', 'mechanical-lyric-repeat', 'removed-complete-line-echo'])
+
+    @patch('serve.HTTPConnection')
     def test_required_reading_rejects_lost_long_vowels_and_sokuon(self, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 200

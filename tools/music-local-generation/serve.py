@@ -377,6 +377,12 @@ def draft_japanese_lyrics(port, data):
     recent_openings = {line[0] for line in recent_lines if line}
     if context:
         body.update(temperature=.38, seed=sum(ord(char) for char in context['position'] + instruction))
+    def copied_line(spelling):
+        return spelling in recent_lines or any(
+            (len(line) >= 4 and line in spelling or len(spelling) >= 6 and spelling in line)
+            and not any(line in term for term in required) for line in recent_lines
+        )
+
     attempts = 3 if context else 2
     for attempt in range(attempts):
         connection, headers = planner_connection(port)
@@ -404,17 +410,24 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
-                if spelling in recent_lines or any((len(line) >= 4 and line in spelling
-                                                    or len(spelling) >= 6 and spelling in line)
-                                                   and not any(line in term for term in required)
-                                                   for line in recent_lines):
+                if copied_line(spelling):
                     raise ValueError('duplicate-lyric-phrase')
                 if context and len(tokens) >= 4:
                     if spelling.endswith(('っ', 'を', 'ーー', 'だから', 'けれど')):
                         raise ValueError('incomplete-lyric-phrase')
-                    if (re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling)
-                            or re.fullmatch(r'([ぁ-ゖー]{4,12})\1', spelling)):
-                        raise ValueError('mechanical-lyric-repeat')
+                    run = re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling)
+                    echoed = re.fullmatch(r'([ぁ-ゖー]{4,12})\1', spelling)
+                    if run or echoed:
+                        if attempt + 1 != attempts or required or not echoed or run:
+                            raise ValueError('mechanical-lyric-repeat')
+                        # Retain one whole generated line when the decoder has
+                        # appended the complete line a second time.
+                        spelling = echoed[1]
+                        if copied_line(spelling) or spelling.endswith(('っ', 'を', 'ー', 'だから', 'けれど')):
+                            raise ValueError('mechanical-lyric-repeat')
+                        text = spelling
+                        tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)
+                        failures.append('removed-complete-line-echo')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
                 if anchored and not re.fullmatch(anchored, spelling):
@@ -434,10 +447,13 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
                 if context:
                     body['seed'] += 1
-                if reason == 'duplicate-lyric-phrase':
-                    retry_prompt = {key: value for key, value in prompt.items() if key != '直前の歌詞'}
+                if reason in ('duplicate-lyric-phrase', 'mechanical-lyric-repeat', 'incomplete-lyric-phrase'):
+                    ignored = {'この区間で歌う一行'}
+                    if reason == 'duplicate-lyric-phrase':
+                        ignored.add('直前の歌詞')
+                    retry_prompt = {key: value for key, value in prompt.items() if key not in ignored}
                     body['messages'][1]['content'] = json.dumps(retry_prompt, ensure_ascii=False)
-                    if not required:
+                    if reason == 'duplicate-lyric-phrase' and not required:
                         schema['properties']['text']['pattern'] = lyric_mora_pattern(slots, recent_openings)
                 guidance = {
                     'duplicate-lyric-phrase': '直前と同じ一節を出さず、指示に沿う別の動きや情景を書いてください。',

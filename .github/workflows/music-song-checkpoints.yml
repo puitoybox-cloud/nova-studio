@@ -6,6 +6,8 @@ on:
       - 'music-studio.js'
       - 'scripts/music-chromium-devtools-port.cjs'
       - 'music-studio.html'
+      - 'music-studio-ai-assistant-panel.js'
+      - 'tools/music-local-generation/serve.py'
       - 'tests/music-song-checkpoints.test.js'
       - 'scripts/music-song-checkpoints-browser.js'
       - 'scripts/music-finished-immutability-browser.js'
