@@ -57,6 +57,12 @@ async function open(){
       if(spec.preChorus&&take.notes.melody.some((note,i,all)=>note.startTick>4*1920&&all[i-1]&&
         note.startTick-all[i-1].startTick<240&&Math.floor(note.startTick/15360)===Math.floor(all[i-1].startTick/15360)))
         throw Error('lead contains rapid attacks after the opening four bars');
+      if(spec.preChorus){
+        const quality=take.leadQuality;
+        if(!quality||quality.after.overlaps||quality.after.largeLeaps||quality.after.fastAttacks||
+          !quality.chorusHookBeats.length||JSON.stringify(quality.chorusHookBeats)!==JSON.stringify(quality.repriseHookBeats))
+          throw Error('vocal phrase or chorus reprise failed: '+JSON.stringify(quality));
+      }
       for(const part of ['piano','bass','drums'])for(let bar=0;bar<spec.bars;bar++){
         if(!take.notes[part]?.some(n=>n.startTick>=bar*1920&&n.startTick<(bar+1)*1920))throw Error(`missing ${take.variant} ${part} bar ${bar+1}`);
       }

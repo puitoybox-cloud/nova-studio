@@ -271,6 +271,40 @@ def plan_lyric_scene(port, instruction, source, required, slots):
         connection.close()
 
 
+def plan_continuation_line(port, instruction, source, context, slots):
+    """Let the planner write a natural line before fitting its pronunciation."""
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['line'],
+              'properties': {'line': {'type': 'string', 'pattern': r'^[一-龯々ぁ-ゖァ-ヺー]{2,40}$'}}}
+    body = {
+        'messages': [
+            {'role': 'system', 'content': 'あなたは日本語の作詞家です。指定されたテーマと前の行を踏まえて、次に歌う短い一行をlineに書いてください。主題に沿って情景や気持ちを一つだけ表現します。普通の漢字かな交じり表記で、文を言い切ってください。曲の説明や別の話題は書きません。'},
+            {'role': 'user', 'content': json.dumps({
+                'テーマ': instruction, '参考歌詞': source, '今の区間': context['section'],
+                '曲中の位置': context['position'], '直前までの歌詞': context['previousLyrics'],
+                '読みのおよその長さ': slots,
+            }, ensure_ascii=False)},
+        ],
+        'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lyric_line', 'schema': schema}},
+        'temperature': 0, 'max_tokens': 80, 'stream': False,
+    }
+    connection, headers = planner_connection(port)
+    try:
+        connection.request('POST', '/v1/chat/completions', json.dumps(body), headers)
+        response = connection.getresponse()
+        raw = response.read(65537)
+        if response.status != 200 or len(raw) > 65536:
+            raise ValueError('lyric-line-response')
+        result = json.loads(json.loads(raw)['choices'][0]['message']['content'])
+        line = unicodedata.normalize('NFKC', result['line'])
+        if not re.fullmatch(schema['properties']['line']['pattern'], line):
+            raise ValueError('lyric-line-invalid')
+        return line
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError('lyric-line-invalid') from error
+    finally:
+        connection.close()
+
+
 def draft_japanese_lyrics(port, data):
     instruction, source, slots = (data.get(key) for key in ('instruction', 'source', 'slots'))
     if (not isinstance(instruction, str) or not 1 <= len(instruction.strip()) <= 1000
@@ -287,6 +321,7 @@ def draft_japanese_lyrics(port, data):
     anchored = anchored_lyric_pattern(required, slots) if len(required) > 1 else None
     prompt = {'指示': instruction, '選択範囲の参考歌詞': source, '音符数': slots}
     context = data.get('context')
+    failures = []
     if context is not None:
         caps = {'section': 64, 'previousLyrics': 240, 'position': 24}
         if (not isinstance(context, dict) or context.keys() != caps.keys()
@@ -306,6 +341,11 @@ def draft_japanese_lyrics(port, data):
             prompt['区間の役割'] = '指示の中心となる気持ちを、短い歌詞で歌う。'
         elif 'Bメロ' in context['section']:
             prompt['区間の役割'] = '気持ちや行動が動き出す直前の情景を描く。'
+        if not required:
+            try:
+                prompt['この区間で歌う一行'] = plan_continuation_line(port, instruction, source, context, slots)
+            except ValueError as error:
+                failures.append(str(error) if str(error).startswith('lyric-line-') else 'lyric-line-invalid')
     if required:
         prompt['必ずそのまま含める読み'] = required
     if anchored:
@@ -327,6 +367,7 @@ def draft_japanese_lyrics(port, data):
             '直前の歌詞は物語の手がかりであり、新しい歌詞に書き写さない。言葉を引き伸ばすための水増しはしない。'
             '一節の中で情景か動作が伝わるようにして、助詞や活用の途中で切らずに歌い切る。'
             '歌うときの読みをひらがなと長音だけでtextに返す。助詞の「は」「へ」「を」は発音どおりに書く。'
+            '「この区間で歌う一行」があれば、その行の発音だけを書く。長すぎるときは意味の通る短い言い方に整える。'
             '説明は書かず、音符数より多いモーラは使わない。'
         )
     recent_lines = {
@@ -336,7 +377,6 @@ def draft_japanese_lyrics(port, data):
     recent_openings = {line[0] for line in recent_lines if line}
     if context:
         body.update(temperature=.38, seed=sum(ord(char) for char in context['position'] + instruction))
-    failures = []
     attempts = 3 if context else 2
     for attempt in range(attempts):
         connection, headers = planner_connection(port)
@@ -364,7 +404,8 @@ def draft_japanese_lyrics(port, data):
                     raise ValueError('invalid-kana-reading')
                 if len(tokens) > slots:
                     raise ValueError('mora-overflow')
-                if spelling in recent_lines or any(len(line) >= 4 and line in spelling
+                if spelling in recent_lines or any((len(line) >= 4 and line in spelling
+                                                    or len(spelling) >= 6 and spelling in line)
                                                    and not any(line in term for term in required)
                                                    for line in recent_lines):
                     raise ValueError('duplicate-lyric-phrase')

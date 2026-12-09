@@ -99,7 +99,8 @@ class PlannerTest(unittest.TestCase):
                 connection.return_value.close.assert_called()
 
     @patch('serve.HTTPConnection')
-    def test_lyrics_continuation_retries_a_repeated_phrase(self, connection):
+    @patch('serve.plan_continuation_line', return_value='明日に向かう')
+    def test_lyrics_continuation_retries_a_repeated_phrase(self, line, connection):
         response = connection.return_value.getresponse.return_value
         response.status = 200
         def payload(text):
@@ -121,6 +122,29 @@ class PlannerTest(unittest.TestCase):
         retry_pattern = retry['response_format']['json_schema']['schema']['properties']['text']['pattern']
         self.assertIsNone(re.fullmatch(retry_pattern, 'そらをみる'))
         self.assertTrue(re.fullmatch(retry_pattern, 'ひかりをおう'))
+
+    @patch('serve.HTTPConnection')
+    @patch('serve.plan_continuation_line', return_value='明日に向かう')
+    def test_long_lyric_retries_incomplete_and_mechanical_endings(self, line, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [
+            json.dumps({'choices': [{'message': {'content': json.dumps({'text': text})}}]}).encode()
+            for text in ('ひかりみえたけれど', 'ゆめゆめゆめ', 'あしたにむかう')
+        ]
+        result = draft_japanese_lyrics(8791, {
+            'instruction': '夢に向かう歌', 'source': '', 'slots': 16,
+            'context': {'section': 'サビ', 'previousLyrics': 'そらをみる', 'position': '5/5'},
+        })
+        self.assertEqual(result['draft']['text'], 'あしたにむかう')
+        self.assertEqual(len(result['draft']['tokens']), 16)
+        self.assertEqual(result['rejectedAttempts'], ['incomplete-lyric-phrase', 'mechanical-lyric-repeat'])
+        bodies = [json.loads(call.args[2]) for call in connection.return_value.request.call_args_list]
+        self.assertEqual([body['seed'] for body in bodies], list(range(bodies[0]['seed'], bodies[0]['seed'] + 3)))
+        prompt = json.loads(bodies[0]['messages'][1]['content'])
+        self.assertIn('曲全体での役割', prompt)
+        self.assertEqual(prompt['この区間で歌う一行'], '明日に向かう')
+        line.assert_called_once()
 
     @patch('serve.HTTPConnection')
     def test_required_reading_rejects_lost_long_vowels_and_sokuon(self, connection):

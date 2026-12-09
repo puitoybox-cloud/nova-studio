@@ -7,6 +7,7 @@ on:
       - 'assets/music-acoustic-v1/**'
       - music-studio.js
       - music-studio.css
+      - music-studio-compact-ui.css
       - scripts/music-vocal-edit-browser.js
       - tools/music-native-wrapper/**
       - .github/workflows/music-native-file-import-offline.yml

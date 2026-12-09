@@ -26,3 +26,10 @@
 | MS26-A05 失敗・取消の精算 | 成功・失敗・取消ごとに、アプリ内の仮予約額と実際の請求額を照合する。取消時の請求はProviderの仕様を実請求で確かめる。正式受入には採用先とテスト請求が必要。[Google公式課金案内](https://ai.google.dev/gemini-api/docs/billing) |
 
 有料APIは将来の比較候補。現時点では購入・契約なしで、ローカル生成を継続できる。
+
+## 2026年12月9日の再確認
+
+- 作曲には SkyTNT TV2O Medium の公開ONNXと既存のローカル実行経路を使用する。旧 SkyTNT midi-model もApache-2.0の比較候補。今回は実機試聴で指摘された箇所を切り分けるため、同じモデル出力に前後の旋律補正を適用して比較する。歌詞用の Qwen2.5-1.5B-Instruct-GGUF も公式モデルカードではApache-2.0。[TV2O Medium](https://huggingface.co/skytnt/midi-model-tv2o-medium)・[旧SkyTNT](https://huggingface.co/skytnt/midi-model)・[Qwen公式](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF)
+- MS14-A05は、ティアが許諾した録音だけを使う端末内学習を候補とする。RVC本体のMITに加え、初期重み・特徴抽出器・音高推定器の個別ライセンスが揃う構成だけを商用候補にする。候補一式の許諾と本人の実生成は未確認。[RVC公式ライセンス](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE)・[学習手順](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/docs/en/training_tips_en.md)
+- MS16-A02・A03は、許諾条件を確認しやすいSpleeterの5ステムと、許諾済み素材から別に取得するギターWAVを併用できる。自動6分離の受入条件には、独立ギター出力を持つ重みと実素材検証が必要。第三者がDemucsを別の形式に変換した重みの表示も、上流重みの商用配布許諾の証拠には使えない。[Spleeter論文](https://github.com/deezer/spleeter/blob/master/paper.md)・[Demucs開発元の論点](https://github.com/facebookresearch/demucs/issues/327)
+- MS25-A04は端末内モデルの取得・表示義務、依存のライセンス、Developer ID署名と公証を配布構成ごとに確認する。Apple Developer Program公式価格は年99米ドル。MS26-A02〜A05は端末内実行を維持するとAPI料金は発生しない。外部有料機能の4要件を受け入れるには、採用先と実請求の照合が必要。[Apple公式](https://developer.apple.com/get-started/)・[Apple公証](https://developer.apple.com/documentation/notaryapi)・[Google公式料金](https://ai.google.dev/gemini-api/docs/pricing?hl=en)
