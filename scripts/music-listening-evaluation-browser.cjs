@@ -83,7 +83,7 @@ async function open(){
           throw Error('saved candidate MIDI differs from preview');
     }
   }
-  return {id:song.projectId,midiData:song.midiData,sections:song.sections,phrases,notes:song.midiData.tracks.map(t=>[t.id,t.notes.length]),bars:song.midiData.editor.measureCount,title:spec.title};
+  return {id:song.projectId,midiData:song.midiData,sections:song.sections,phrases,notes:song.midiData.tracks.map(t=>[t.id,t.notes.length]),leadQuality:record.songCandidates?.map(t=>[t.variant,t.leadQuality]),bars:song.midiData.editor.measureCount,title:spec.title};
  },spec);
  if(process.env.NOVA_FULL_SONG_OUTPUT&&spec.variant)
    await page.screenshot({path:join(process.env.NOVA_FULL_SONG_OUTPUT,'Music-Studio-MIDI.png')});

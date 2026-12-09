@@ -295,6 +295,12 @@ def draft_japanese_lyrics(port, data):
             raise ValueError('invalid-lyrics-continuation-context')
         prompt['区間'] = context['section'] + ' ' + context['position']
         prompt['直前の歌詞'] = context['previousLyrics']
+        if re.fullmatch(r'[1-9]\d*/[1-9]\d*', context['position']):
+            current, total = map(int, context['position'].split('/'))
+            if current == total:
+                prompt['曲全体での役割'] = 'これまでの場面を受けて、気持ちか行動の着地点を描く。'
+            elif current == 1:
+                prompt['曲全体での役割'] = '歌い手が見た景色や起こした行動から始める。'
         prompt['つながり'] = '同じ登場人物と場面を引き継ぐ。直前の歌詞を繰り返さず、この区間の新しい一節を作る。自然な言葉で、できるだけ音符数に近い長さにする。'
         if 'サビ' in context['section']:
             prompt['区間の役割'] = '指示の中心となる気持ちを、短い歌詞で歌う。'
@@ -319,7 +325,9 @@ def draft_japanese_lyrics(port, data):
         body['messages'][0]['content'] = (
             '日本語の歌詞を一節だけ作る。指示された場面を前に進め、誰かの動きや気持ちを自然な日本語で歌う。'
             '直前の歌詞は物語の手がかりであり、新しい歌詞に書き写さない。言葉を引き伸ばすための水増しはしない。'
-            '歌うときの読みをひらがなと長音だけでtextに返す。説明は書かず、音符数より多いモーラは使わない。'
+            '一節の中で情景か動作が伝わるようにして、助詞や活用の途中で切らずに歌い切る。'
+            '歌うときの読みをひらがなと長音だけでtextに返す。助詞の「は」「へ」「を」は発音どおりに書く。'
+            '説明は書かず、音符数より多いモーラは使わない。'
         )
     recent_lines = {
         re.sub(r'[、。!?]', '', unicodedata.normalize('NFKC', line))
@@ -329,7 +337,8 @@ def draft_japanese_lyrics(port, data):
     if context:
         body.update(temperature=.38, seed=sum(ord(char) for char in context['position'] + instruction))
     failures = []
-    for attempt in range(2):
+    attempts = 3 if context else 2
+    for attempt in range(attempts):
         connection, headers = planner_connection(port)
         try:
             connection.request('POST', '/v1/chat/completions', json.dumps(body), headers)
@@ -359,6 +368,11 @@ def draft_japanese_lyrics(port, data):
                                                    and not any(line in term for term in required)
                                                    for line in recent_lines):
                     raise ValueError('duplicate-lyric-phrase')
+                if context and len(tokens) >= 4:
+                    if spelling.endswith(('っ', 'を', 'ーー', 'だから', 'けれど')):
+                        raise ValueError('incomplete-lyric-phrase')
+                    if re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling):
+                        raise ValueError('mechanical-lyric-repeat')
                 if any(term not in spelling for term in required):
                     raise ValueError('required-reading-missing')
                 if anchored and not re.fullmatch(anchored, spelling):
@@ -374,18 +388,20 @@ def draft_japanese_lyrics(port, data):
             except (KeyError, IndexError, TypeError, ValueError) as error:
                 reason = str(error) if type(error) is ValueError else 'schema'
                 failures.append(reason)
-                if attempt:
+                if attempt + 1 == attempts:
                     raise ValueError('lyrics-model-output-invalid: ' + ', '.join(failures)) from None
+                if context:
+                    body['seed'] += 1
                 if reason == 'duplicate-lyric-phrase':
                     retry_prompt = {key: value for key, value in prompt.items() if key != '直前の歌詞'}
                     body['messages'][1]['content'] = json.dumps(retry_prompt, ensure_ascii=False)
-                    body['seed'] += 1
                     if not required:
                         schema['properties']['text']['pattern'] = lyric_mora_pattern(slots, recent_openings)
                 guidance = {
                     'duplicate-lyric-phrase': '直前と同じ一節を出さず、指示に沿う別の動きや情景を書いてください。',
                     'required-reading-missing': f'指定された読み（{"、".join(required)}）をすべて一字も変えずにtextへ入れてください。',
                     'required-readings-need-connected-phrase': '指定順の読みを使い、構想に合う短い述語で結んでください。',
+                    'mechanical-lyric-repeat': '同じ音や言葉を三回続けず、場面に合う別の言葉で歌ってください。',
                     'incomplete-lyric-phrase': '最後を助詞や語の途中にせず、場面の動作を短い終止形で言い切ってください。',
                     'repeated-required-lyric-reading': '必須の読みは指定された回数だけにして、最後に場面の動作を入れてください。',
                     'non-kana': '漢字とカタカナは使わず、すべてひらがなに直してください。',

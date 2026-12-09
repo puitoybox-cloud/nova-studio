@@ -1200,13 +1200,82 @@
       return {...note,durationTicks:Math.max(1,Math.min(Math.round(note.durationTicks),Math.floor(next-note.startTick-rest)))};
     });
   }
+  function animeVocalPhrase(notes, chords, key, ppq, low, high, first, previous, hook){
+    const eighth=ppq/2, bar=ppq*4, end=chords.length*bar;
+    const scale=(key.mode==='minor'?[0,2,3,5,7,8,10]:[0,2,4,5,7,9,11]).map(n=>(key.pc+n)%12);
+    const pitches=Array.from({length:high-low+1},(_,i)=>low+i).filter(pitch=>scale.includes(pitch%12));
+    const slots=new Map();
+    const hookEnd=hook.length?2*bar:0;
+    const center=low+(high-low)*(first===1?.36:first===9?.56:.65);
+    for(const note of notes){
+      const startTick=Math.round(note.startTick/eighth)*eighth;
+      if(startTick<hookEnd||startTick>=end)continue;
+      const strength=note.velocity+Math.min(15,note.durationTicks/ppq*10)-Math.abs(startTick-note.startTick)/eighth*18;
+      if(!slots.has(startTick)||strength>slots.get(startTick).strength)slots.set(startTick,{...note,startTick,strength});
+    }
+    const hasIntroAttack=[...slots.keys()].some(tick=>tick<=eighth);
+    if(first===9&&!hasIntroAttack){
+      const opening=slots.values().next().value;
+      slots.set(0,{startTick:0,durationTicks:ppq,pitch:opening?.pitch??Math.round(center),velocity:89});
+    }
+    const ending=first===17?end-bar:null;
+    if(ending!==null){
+      const cadence=slots.get(ending);
+      slots.set(ending,{startTick:ending,pitch:cadence?.pitch??Math.round(center),durationTicks:3*ppq,velocity:cadence?.velocity??88});
+      for(const tick of slots.keys())if(tick>ending)slots.delete(tick);
+    }
+    const result=[];
+    const append=(note,bridge=false,reprise=false)=>{
+      const prior=result.at(-1)??previous;
+      const chord=chords[Math.floor(note.startTick/bar)];
+      const delta=pitch=>prior?Math.abs(pitch-prior.pitch):0;
+      const nearby=pitches.filter(pitch=>delta(pitch)<=7);
+      const strong=note.startTick%bar===0||note.durationTicks>=ppq*1.5;
+      const tonic=note.startTick===ending;
+      const answers=(nearby.length?nearby:pitches);
+      const score=pitch=>Math.abs(pitch-note.pitch)*(reprise?5:1)+Math.abs(pitch-center)*(reprise?0:.48)+
+        Math.max(0,delta(pitch)-3)*1.8+(pitch===prior?.pitch&&pitch===result.at(-2)?.pitch?12:0)+
+        ((bridge||strong)&&!chord.pcs.includes(pitch%12)?5:0)+(tonic&&pitch%12!==chord.root?22:0);
+      const pitch=answers.reduce((best,candidate)=>score(candidate)<score(best)?candidate:best);
+      const accent=note.startTick%bar===0?5:note.startTick%ppq===0?1:-4;
+      result.push({startTick:note.startTick,pitch,durationTicks:Math.max(eighth*.86,Math.min(ppq*3,note.durationTicks)),
+        velocity:Math.max(1,Math.min(127,note.velocity+accent))});
+    };
+    const bridgeTo=(tick,target,velocity)=>{
+      let last=result.at(-1);
+      if(!last&&tick>3*ppq){
+        append({startTick:ppq,durationTicks:ppq*1.75,pitch:target,velocity},true);
+        last=result.at(-1);
+      }
+      while(last&&tick-last.startTick-last.durationTicks>3*ppq){
+        const startTick=Math.min(tick-ppq,Math.ceil((last.startTick+last.durationTicks+ppq)/ppq)*ppq);
+        append({startTick,durationTicks:ppq*1.5,pitch:Math.round((last.pitch+target)/2),velocity},true);
+        last=result.at(-1);
+      }
+    };
+    for(const note of hook)append(note,false,true);
+    for(const note of [...slots.values()].sort((a,b)=>a.startTick-b.startTick)){
+      bridgeTo(note.startTick,note.pitch,note.velocity);
+      append(note);
+    }
+    const last=result.at(-1);
+    if(last)bridgeTo(end,last.pitch,last.velocity);
+    return result.map((note,index)=>{
+      const next=result[index+1]?.startTick??end;
+      const breath=next%(bar*2)===0&&next-note.startTick>=ppq?ppq*.22:ppq*.035;
+      return {...note,durationTicks:Math.max(1,Math.min(Math.round(note.durationTicks),Math.floor(next-note.startTick-breath)))};
+    });
+  }
   function leadQuality(notes,total,ppq){
-    let overlaps=0,largeLeaps=0,fastAttacks=0,repeatRuns=0,maxGap=0,rangeMin=127,rangeMax=0,end=0;
+    notes=[...notes].sort((a,b)=>a.startTick-b.startTick);
+    let overlaps=0,largeLeaps=0,stepwise=0,fastAttacks=0,repeatRuns=0,maxGap=0,rangeMin=127,rangeMax=0,end=0;
     for(const [index,note] of notes.entries()){
       const previous=notes[index-1];
       if(previous){
         if(note.startTick<end)overlaps++;
-        if(Math.abs(note.pitch-previous.pitch)>7)largeLeaps++;
+        const interval=Math.abs(note.pitch-previous.pitch);
+        if(interval>7)largeLeaps++;
+        if(interval>0&&interval<=4)stepwise++;
         if(note.startTick-previous.startTick<ppq/2)fastAttacks++;
         if(note.pitch===previous.pitch&&note.pitch===notes[index-2]?.pitch)repeatRuns++;
       }
@@ -1214,8 +1283,18 @@
       end=Math.max(end,note.startTick+note.durationTicks);
       rangeMin=Math.min(rangeMin,note.pitch);rangeMax=Math.max(rangeMax,note.pitch);
     }
-    return {notes:notes.length,overlaps,largeLeaps,fastAttacks,repeatRuns,
+    return {notes:notes.length,overlaps,largeLeaps,stepwise,fastAttacks,repeatRuns,
       maxGapBeats:Number((Math.max(maxGap,total-end)/ppq).toFixed(2)),range:[rangeMin,rangeMax]};
+  }
+  function joinVocalPhrases(notes,ppq){
+    const lead=[];
+    for(const note of notes){
+      const previous=lead.at(-1);
+      if(previous&&note.startTick-previous.startTick<ppq/2)continue;
+      if(previous)previous.durationTicks=Math.min(previous.durationTicks,note.startTick-previous.startTick);
+      lead.push({...note});
+    }
+    return lead;
   }
   async function generateSong(id){
     const p=project(id),record=stateFor(p),session=app().state.midiEditor,plan=record.state.newSongPreview;
@@ -1292,19 +1371,27 @@
               const take=takes[batch*3+index];
               if(!take)break;
               const bytes=Uint8Array.from(root.atob(candidate.midiBase64),char=>char.charCodeAt(0));
-              let phrase=generatedLeadNotes(model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes);
+              const raw=model.midiCandidate(bytes,{size:bytes.length,name:`SkyTNT-${candidate.variant}.mid`},{range,key:key.label},index).importedMidi.notes;
+              let phrase=generatedLeadNotes(raw);
               if(animeExcerpt){
                 const chorusHook=take.notes.melody.filter(note=>note.startTick>=8*ticksPerBar&&note.startTick<10*ticksPerBar)
                   .map(note=>({...note,startTick:note.startTick-8*ticksPerBar}));
                 const chordRows=model.ensembleChords(chords);
-                phrase=shapeAnimeLead(phrase,first,chordRows,midi.ppq,chorusHook).filter(note=>note.durationTicks>0);
                 if(vocalMode){
-                  const prior=comparisons.get(take.variant)||[];
-                  prior.push(...phrase.map(note=>({...note,startTick:note.startTick+startTick})));
-                  comparisons.set(take.variant,prior);
+                  const comparison=comparisons.get(take.variant)||{raw:[],previous:[]};
+                  const offsetNotes=notes=>notes.map(note=>({...note,startTick:note.startTick+startTick}));
+                  const oldHook=comparison.previous.filter(note=>note.startTick>=8*ticksPerBar&&note.startTick<10*ticksPerBar)
+                    .map(note=>({...note,startTick:note.startTick-8*ticksPerBar}));
+                  const oldShape=shapeAnimeLead(phrase,first,chordRows,midi.ppq,oldHook).filter(note=>note.durationTicks>0);
+                  comparison.raw.push(...offsetNotes(raw));
+                  comparison.previous.push(...offsetNotes(vocalPhrase(oldShape,chordRows,key,midi.ppq,ticksPerBar,low,high,comparison.previous.at(-1)?.pitch)));
+                  comparisons.set(take.variant,comparison);
+                  const previous=take.notes.melody.at(-1);
+                  phrase=animeVocalPhrase(phrase,chordRows,key,midi.ppq,low,high,first,previous,first===17?chorusHook:[]);
+                }else{
+                  phrase=shapeAnimeLead(phrase,first,chordRows,midi.ppq,chorusHook).filter(note=>note.durationTicks>0);
                 }
-              }
-              if(vocalMode){
+              }else if(vocalMode){
                 const lastLead=take.notes.melody.at(-1);
                 const chordRows=model.ensembleChords(chords);
                 phrase=vocalPhrase(phrase,chordRows,key,midi.ppq,ticksPerBar,low,high,lastLead?.pitch);
@@ -1326,36 +1413,43 @@
         }
       }
       for(const take of takes){
-        if(vocalMode){
-          const lead=[];
-          for(const note of take.notes.melody){
-            const previous=lead.at(-1);
-            if(previous&&note.startTick-previous.startTick<midi.ppq/2)continue;
-            if(previous)previous.durationTicks=Math.min(previous.durationTicks,note.startTick-previous.startTick);
-            lead.push(note);
-          }
-          take.notes.melody=lead;
+        if(vocalMode)take.notes.melody=joinVocalPhrases(take.notes.melody,midi.ppq);
+        const comparison=comparisons.get(take.variant);
+        if(comparison){
+          const previous=joinVocalPhrases(comparison.previous,midi.ppq);
+          const measure=notes=>leadQuality(notes,midi.totalTick,midi.ppq);
+          const hookRhythm=first=>take.notes.melody.filter(note=>note.startTick>=first*ticksPerBar&&note.startTick<(first+2)*ticksPerBar)
+            .map(note=>(note.startTick-first*ticksPerBar)/midi.ppq);
+          take.leadQuality={raw:measure(comparison.raw),before:measure(previous),after:measure(take.notes.melody),
+            chorusHookBeats:hookRhythm(8),repriseHookBeats:hookRhythm(16)};
         }
-        if(comparisons.has(take.variant))take.leadQuality={
-          before:leadQuality(comparisons.get(take.variant),midi.totalTick,midi.ppq),
-          after:leadQuality(take.notes.melody,midi.totalTick,midi.ppq),
-        };
-        const score={midiData:{...midi,tracks:midi.tracks.map(track=>track.roleAssignment==='melody'?{...track,notes:take.notes.melody}:track)}};
+        const score={midiData:{...midi,tracks:midi.tracks.map(track=>track.roleAssignment==='melody'?{...track,notes:take.notes.melody}:{...track})}};
         for(const section of sections){
           const {startMeasure,endMeasure,id}=section;
           const range={startMeasure,endMeasure,startTick:(startMeasure-1)*ticksPerBar,endTick:endMeasure*ticksPerBar};
           const density=['intro','outro','verse'].includes(id)?'sparse':['chorus','final'].includes(id)?'rich':'normal';
           const arrangement={variant:take.variant==='D'?'B':take.variant==='E'?'C':take.variant,ensemble:{chords:harmony.slice(startMeasure-1,endMeasure).join(' '),section:{range,density}}};
-          for(const {roleAssignment:role} of midi.tracks){
+          for(const {roleAssignment:role,id:trackId} of midi.tracks){
             if(role==='drums'){
-              const notes=Array.from({length:endMeasure-startMeasure+1},(_,n)=>model.drumPerformance(arrangement,score,core(),startMeasure+n)).flat();
+              const notes=Array.from({length:endMeasure-startMeasure+1},(_,n)=>{
+                const bar=startMeasure+n;
+                const performance=animeExcerpt&&bar===16?{...arrangement,ensemble:{...arrangement.ensemble,section:{...arrangement.ensemble.section,range:{...range,endMeasure:bar}}}}:arrangement;
+                const events=model.drumPerformance(performance,score,core(),bar);
+                if(animeExcerpt&&[9,17,24].includes(bar))events.push({
+                  pitch:49,startTick:(bar-1)*ticksPerBar,durationTicks:midi.ppq,velocity:bar===9?97:85,
+                });
+                return events;
+              }).flat().sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);
               (take.notes[role]||=[]).push(...notes.map(note=>preChorus&&id==='pre'?
                 {...note,velocity:Math.max(1,note.velocity-12)}:note));
             }else if(['piano','bass','strings'].includes(role)){
               // The existing voicer accepts 256 characters per progression.
               for(let first=startMeasure;first<=endMeasure;first+=8){
                 const last=Math.min(endMeasure,first+7),span={startMeasure:first,endMeasure:last,startTick:(first-1)*ticksPerBar,endTick:last*ticksPerBar};
-                const part={...arrangement,ensemble:{...arrangement.ensemble,chords:harmony.slice(first-1,last).join(' ')}};
+                const sectionProfile=animeExcerpt?{...arrangement.ensemble.section,targets:{[role]:trackId}}:arrangement.ensemble.section;
+                const part={...arrangement,ensemble:{...arrangement.ensemble,section:sectionProfile,
+                  chords:harmony.slice(first-1,last).join(' ')}};
+                if(animeExcerpt)core().getTrackById(score.midiData.tracks,trackId).notes=take.notes[role]||[];
                 const notes=model.chordEnsembleNotes(part,{range:span},score,core(),role);
                 (take.notes[role]||=[]).push(...notes.map(note=>({...note,startTick:note.startTick+span.startTick})));
               }
