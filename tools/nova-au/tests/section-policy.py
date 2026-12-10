@@ -12,6 +12,36 @@ for instruction,role,kind in [('ピアノを自然に','bass','track'),('ベー�
  try:w.instruction_steps(instruction,role,kind)
  except ValueError:pass
  else:raise AssertionError(instruction)
+# Deliver SIGTERM at the first visible checkpoint, without relying on polling
+# timing. The regular cancelled-run and resume checks below still run.
+boundary_raw=a.output/'cancellation-boundary.f32';boundary_raw.write_bytes(bytes(24000*8))
+boundary_wav=boundary_raw.with_suffix('.wav');w.wave_from_raw(boundary_raw,boundary_wav,48000)
+boundary_original=w.sha(boundary_wav)
+boundary_folder=a.output/'cancellation-boundary'
+boundary_probe="""
+import importlib.util,os,signal,sys
+source=sys.argv.pop(1)
+spec=importlib.util.spec_from_file_location('whole',source)
+whole=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(whole)
+publish=whole.atomic_json
+def terminate_after_publication(path, manifest):
+    publish(path, manifest)
+    if manifest['status']=='running':
+        os.kill(os.getpid(),signal.SIGTERM)
+whole.atomic_json=terminate_after_publication
+whole.main()
+"""
+boundary_args=[sys.executable,'-I','-B','-c',boundary_probe,str(root/'whole-song.py'),str(boundary_wav),
+               '--engine',str(a.engine.resolve()),'--output',str(boundary_folder),'--project','policy',
+               '--track','stereo','--version','v1','--source','development-fixture','--kind','stereo-out','--confirm-source']
+if a.reference_ffmpeg:boundary_args+=['--reference-ffmpeg',a.reference_ffmpeg]
+boundary_run=subprocess.run(boundary_args,capture_output=True,timeout=15)
+assert boundary_run.returncode!=0
+assert (boundary_folder/'manifest.json').is_file(),boundary_run.stderr.decode(errors='replace')
+boundary=json.loads((boundary_folder/'manifest.json').read_text())
+assert boundary['status']=='cancelled' and not boundary['complete'] and not boundary['artifacts']
+assert w.sha(boundary_wav)==boundary_original
 rows=[]
 for rate in (44100,48000,96000):
  raw=a.output/f'{rate}.f32'

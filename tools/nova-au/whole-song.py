@@ -414,7 +414,6 @@ def main():
         print(json.dumps(manifest, ensure_ascii=False, indent=2))
         return
     manifest.update(status='running', complete=False)
-    atomic_json(state, manifest)
     child = None
     def interrupted(sig, frame):
         if child is not None:
@@ -484,6 +483,8 @@ def main():
         raw.unlink()
         return result
     try:
+        # A visible manifest is the point at which the caller may request cancellation.
+        atomic_json(state, manifest)
         source = folder / 'source.f32'
         rate = info['sampleRate']
         if source.name not in manifest['artifacts']:
