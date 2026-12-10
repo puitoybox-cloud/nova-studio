@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.276';
+  const ASSET_VERSION='1.4.277';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -6599,12 +6599,13 @@
   function byteLabel(bytes){if(bytes<1024)return`${bytes} B`;if(bytes<1024*1024)return`${(bytes/1024).toFixed(1)} KB`;return`${(bytes/1024/1024).toFixed(1)} MB`}
   async function loadAutoBackups(){const target=repository;try{const records=((await target.listAutoBackups?.())||[]).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));if(repository===target)state.autoBackups=records;return records}catch(error){console.warn('Music Studio automatic backups could not be read',error);if(repository===target)state.autoBackups=[];return[]}}
   let autoBackupPromise=null;
-  function runAutoBackupCheck(timestamp=now()){
-    if(autoBackupPromise)return autoBackupPromise;
-    const operation=performAutoBackupCheck(timestamp);autoBackupPromise=operation;
+  function runAutoBackupCheck(timestamp=now(),{verifyRecentArchive=false}={}){
+    if(autoBackupPromise)return verifyRecentArchive?
+      autoBackupPromise.then(()=>runAutoBackupCheck(timestamp,{verifyRecentArchive:true})):autoBackupPromise;
+    const operation=performAutoBackupCheck(timestamp,verifyRecentArchive);autoBackupPromise=operation;
     operation.finally(()=>{if(autoBackupPromise===operation)autoBackupPromise=null});return operation;
   }
-  async function performAutoBackupCheck(timestamp){
+  async function performAutoBackupCheck(timestamp,verifyRecentArchive){
     if(!state.settings?.backup.automaticEnabled)return{ok:true,created:false,reason:'disabled'};
     if(hasUnsavedChanges()||state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||pcmEditor.busy||archiveTransfer.busy||shutdownPromise)return{ok:false,created:false,reason:'backup-unsaved-or-busy'};
     const target=repository,baseline=JSON.stringify([state.projects,state.settings]),keep=state.settings.backup.maxCopies;
@@ -6628,7 +6629,7 @@
     if(!current())return{ok:false,created:false,reason:'backup-state-conflict'};
     const notDue=latest&&Number.isFinite(nowMs)&&nowMs-Date.parse(latest.createdAt)<intervalMs;
     // Missing or truncated archive data is cheap to detect even between backups.
-    if(notDue&&backups.length<=keep&&(!latest.archiveHashes||autoBackupArchiveHasExpectedSize(latest)))
+    if(!verifyRecentArchive&&notDue&&backups.length<=keep&&(!latest.archiveHashes||autoBackupArchiveHasExpectedSize(latest)))
       return{ok:true,created:false,reason:'not-due'};
     if(latest?.archiveHashes){
       try{await verifyAutoBackupArchive(latest,guard)}
@@ -6677,7 +6678,7 @@
     const cleanupWarning=await prune([record,...backups].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')),{published:true});
     return{ok:true,created:true,backup:record,...(cleanupWarning?{cleanupWarning}:{}),message:cleanupWarning?'自動バックアップを保存しました。古いコピーの整理は完了していません。':'期限を迎えたため、端末内に自動バックアップを作成しました。'};
   }
-  async function checkAutoBackupNow(){const result=await runAutoBackupCheck();notice(result.message||(result.reason==='disabled'?'自動バックアップは無効です。':result.reason==='not-due'?'次の作成期限にはまだ達していません。':'内容に変更がないため重複作成しませんでした。'),result.ok?'info':'error')}
+  async function checkAutoBackupNow(){const result=await runAutoBackupCheck(now(),{verifyRecentArchive:true});notice(result.message||(result.reason==='disabled'?'自動バックアップは無効です。':result.reason==='not-due'?'次の作成期限にはまだ達していません。':'内容に変更がないため重複作成しませんでした。'),result.ok?'info':'error');return result}
   function autoBackupArchiveHasExpectedSize(record){
     return Boolean(record.archive)&&record.archive.size===record.sizeBytes;
   }

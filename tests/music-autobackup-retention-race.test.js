@@ -100,3 +100,20 @@ test('missing or truncated audio archive does not postpone automatic backup',asy
   });
  }
 });
+
+test('explicit backup check verifies a recent same-sized archive before skipping',async()=>{
+ const {app,repo}=setup();
+ const archive=new Blob(['damaged payload']);
+ await repo.putAutoBackup({
+  backupId:'damaged',createdAt:new Date().toISOString(),signature:'old',snapshot:{},
+  sizeBytes:archive.size,archiveHashes:['original-hash'],archive
+ });
+ const list=repo.listAutoBackups.bind(repo);
+ repo.listAutoBackups=async()=> (await list()).map(row=>row.backupId==='damaged'?{...row,archive}:row);
+ const routine=await app.runAutoBackupCheck();
+ assert.equal(routine.reason,'not-due');
+ const verified=await app.checkAutoBackupNow();
+ assert.equal(verified.created,true);
+ assert.notEqual(verified.backup.backupId,'damaged');
+ assert.equal((await repo.listAutoBackups()).length,1);
+});

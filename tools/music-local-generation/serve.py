@@ -367,7 +367,8 @@ def draft_japanese_lyrics(port, data):
             '直前の歌詞は物語の手がかりであり、新しい歌詞に書き写さない。言葉を引き伸ばすための水増しはしない。'
             '一節の中で情景か動作が伝わるようにして、助詞や活用の途中で切らずに歌い切る。'
             '歌うときの読みをひらがなと長音だけでtextに返す。助詞の「は」「へ」「を」は発音どおりに書く。'
-            '「この区間で歌う一行」があれば、その行の発音だけを書く。長すぎるときは意味の通る短い言い方に整える。'
+            '「この区間で歌う一行」があれば、その行の意味と動作を保って読みを作る。長すぎるときは修飾語を省き、述語は最後まで残す。'
+            '歌い手や場面を説明なく変えない。最後の区間は直前の場面から自然につながる短い述語で結ぶ。'
             '説明は書かず、音符数より多いモーラは使わない。'
         )
     recent_lines = {
@@ -413,7 +414,7 @@ def draft_japanese_lyrics(port, data):
                 if copied_line(spelling):
                     raise ValueError('duplicate-lyric-phrase')
                 if context and len(tokens) >= 4:
-                    if spelling.endswith(('っ', 'を', 'ーー', 'だから', 'けれど')):
+                    if spelling.endswith(('っ', 'を', 'ーー', 'だから', 'けれど', 'けれども', 'のに')):
                         raise ValueError('incomplete-lyric-phrase')
                     run = re.search(r'([ぁ-ゖー]{1,5})\1{2}', spelling)
                     echoed = re.fullmatch(r'([ぁ-ゖー]{4,12})\1', spelling)
@@ -423,7 +424,7 @@ def draft_japanese_lyrics(port, data):
                         # Retain one whole generated line when the decoder has
                         # appended the complete line a second time.
                         spelling = echoed[1]
-                        if copied_line(spelling) or spelling.endswith(('っ', 'を', 'ー', 'だから', 'けれど')):
+                        if copied_line(spelling) or spelling.endswith(('っ', 'を', 'ー', 'だから', 'けれど', 'けれども', 'のに')):
                             raise ValueError('mechanical-lyric-repeat')
                         text = spelling
                         tokens = re.findall(r'[ぁ-ゖー][ぁぃぅぇぉゃゅょゎ]?', spelling)

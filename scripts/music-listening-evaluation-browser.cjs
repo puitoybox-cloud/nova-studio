@@ -37,6 +37,7 @@ async function open(){
   fill('aiSongGenre',spec.genre);
   fill('aiSongBrief',spec.brief);
   fill('aiSongLyrics',spec.lyrics);
+  if(spec.expressive)fill('aiSongLeadMode','vocal-expressive');
   panel.previewSong(source.projectId);
   await panel.generateSong(source.projectId);
   const record=panel._states.get(source.projectId);
@@ -54,18 +55,26 @@ async function open(){
     if(bpm!==170||key!=='C'||signature.numerator!==4||signature.denominator!==4)throw Error('wrong chorus settings');
     for(const take of record.songCandidates){
       if(take.notes.melody.some((n,i,all)=>i>0&&all[i-1].startTick+all[i-1].durationTicks>n.startTick))throw Error('overlapping lead');
-      if(spec.preChorus&&take.notes.melody.some((note,i,all)=>note.startTick>4*1920&&all[i-1]&&
+      if(spec.preChorus&&!spec.expressive&&take.notes.melody.some((note,i,all)=>note.startTick>4*1920&&all[i-1]&&
         note.startTick-all[i-1].startTick<240&&Math.floor(note.startTick/15360)===Math.floor(all[i-1].startTick/15360)))
         throw Error('lead contains rapid attacks after the opening four bars');
       if(spec.preChorus){
         const quality=take.leadQuality;
-        if(!quality||quality.after.overlaps||quality.after.largeLeaps||quality.after.fastAttacks||
+        if(!quality||quality.after.overlaps||(!spec.expressive&&(quality.after.largeLeaps||quality.after.fastAttacks))||
           !quality.chorusHookBeats.length||JSON.stringify(quality.chorusHookBeats)!==JSON.stringify(quality.repriseHookBeats))
           throw Error('vocal phrase or chorus reprise failed: '+JSON.stringify(quality));
       }
       for(const part of ['piano','bass','drums'])for(let bar=0;bar<spec.bars;bar++){
         if(!take.notes[part]?.some(n=>n.startTick>=bar*1920&&n.startTick<(bar+1)*1920))throw Error(`missing ${take.variant} ${part} bar ${bar+1}`);
       }
+    }
+  }
+  if(spec.expressive){
+    if(!record.songCandidates.some(take=>take.leadQuality.after.fastAttacks>0))throw Error('no fast articulation found');
+    for(const {notes} of record.songCandidates){
+      if(notes.melody.some((note,i)=>i&&
+        (note.startTick-notes.melody[i-1].startTick<120||Math.abs(note.pitch-notes.melody[i-1].pitch)>12)))
+        throw Error('expression exceeded safe duration or interval');
     }
   }
   for(const variant of spec.variant?[spec.variant]:['A','B']){
