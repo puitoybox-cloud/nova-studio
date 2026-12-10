@@ -1,0 +1,79 @@
+{
+  "date": "2026-11-30 JST",
+  "rows": [
+    {
+      "title": "凪の標",
+      "singer": null,
+      "lyricsSource": null,
+      "bars": 8,
+      "modelTracks": [
+        [
+          "melody",
+          39
+        ],
+        [
+          "piano",
+          60
+        ],
+        [
+          "bass",
+          40
+        ],
+        [
+          "strings",
+          24
+        ]
+      ],
+      "seconds": 24.214645833333332,
+      "master": {
+        "file": "Nagi-no-Shirube-Master.wav",
+        "bytes": 4649256,
+        "sha256": "59e89b59ba87046821385489dd49032276d889240b8a9f162b1b6ca92786640e",
+        "peak": 0.891082763671875
+      },
+      "archive": {
+        "file": "Nagi-no-Shirube-Project.nova-wav-archive",
+        "bytes": 18624669,
+        "sha256": "a5a5a32327dbac7be75b4687776d31cc1f8ecab0d12ba6d611062a206f006c30",
+        "regeneratedMasterSha256Matched": true
+      }
+    },
+    {
+      "title": "列車の窓",
+      "singer": "Sinsy 0.92 / NIT SONG070 F001 0.90",
+      "lyricsSource": "manually authored",
+      "bars": 8,
+      "modelTracks": [
+        [
+          "melody",
+          56
+        ],
+        [
+          "piano",
+          60
+        ],
+        [
+          "bass",
+          40
+        ],
+        [
+          "strings",
+          24
+        ]
+      ],
+      "seconds": 20.8,
+      "master": {
+        "file": "Ressha-no-Mado-Master.wav",
+        "bytes": 3993644,
+        "sha256": "6043df6ddbbc518c88948c7361cb76b775e63434b49e66734801827e8cf47ffe",
+        "peak": 0.6807861328125
+      },
+      "archive": {
+        "file": "Ressha-no-Mado-Project.nova-wav-archive",
+        "bytes": 17213418,
+        "sha256": "42c1e10bcf6228a678c916cb488db84839c496e5950edf584019fcc16057bbd6",
+        "regeneratedMasterSha256Matched": true
+      }
+    }
+  ]
+}
