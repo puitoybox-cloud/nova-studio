@@ -70,7 +70,7 @@ async function open(){
     }
   }
   if(spec.expressive){
-    if(!record.songCandidates.some(take=>take.leadQuality.after.fastAttacks>0))throw Error('no fast articulation found');
+    if(!record.songCandidates.every(take=>take.leadQuality.regular.fastAttacks===0))throw Error('missing regular-mode control');
     for(const {notes} of record.songCandidates){
       if(notes.melody.some((note,i)=>i&&
         (note.startTick-notes.melody[i-1].startTick<120||Math.abs(note.pitch-notes.melody[i-1].pitch)>12)))

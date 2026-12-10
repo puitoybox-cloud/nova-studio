@@ -1204,7 +1204,7 @@
     const notes=[...raw].sort((a,b)=>a.startTick-b.startTick);
     const step=ppq/4, bar=ppq*4;
     let activeEnd=-1;
-    const figures=new Map(), leaps=new Set();
+    const figures=new Map(), leaps=new Map();
     for(let i=1;i<notes.length-1;i++){
       const a=notes[i-1],b=notes[i],c=notes[i+1],prior=notes[i-2];
       const clear=(!prior||prior.startTick+prior.durationTicks<=a.startTick)&&
@@ -1212,18 +1212,19 @@
         c.startTick+c.durationTicks<=(notes[i+2]?.startTick??end);
       if(!clear||a.startTick<hookEnd||c.startTick>=end)continue;
       const start=Math.round(a.startTick/(2*step))*2*step;
-      const shortGap=(left,right)=>Math.abs(right.startTick-left.startTick-step)<=step*.2;
+      const shortGap=(left,right)=>Math.abs(right.startTick-left.startTick-step)<=step*.45;
       const smallMove=(left,right)=>left.pitch!==right.pitch&&Math.abs(right.pitch-left.pitch)<=4;
-      if(start>=activeEnd&&start>=hookEnd&&start+3*step<=end&&Math.abs(start-a.startTick)<=step*.2&&
-          shortGap(a,b)&&shortGap(b,c)&&smallMove(a,b)&&smallMove(b,c)){
-        for(const [offset,note] of [a,b,c].entries())figures.set(start+offset*step,note);
+      if(start>=activeEnd&&start>=hookEnd&&start+3*step<=end&&Math.abs(start-a.startTick)<=step*.45&&
+          shortGap(a,b)&&smallMove(a,b)&&smallMove(b,c)){
+        const figure=shortGap(b,c)?[a,b,c]:[a,b];
+        for(const [offset,note] of figure.entries())figures.set(start+offset*step,note);
         activeEnd=start+bar;
       }
       const jump=b.pitch-a.pitch,resolve=c.pitch-b.pitch;
       const tick=Math.round(b.startTick/(2*step))*2*step;
       if(tick%bar===0&&Math.abs(tick-b.startTick)<=step*.2&&b.durationTicks>=ppq*.75&&
           Math.abs(jump)>7&&Math.abs(jump)<=12&&Math.abs(resolve)<=3&&jump*resolve<0&&
-          chords[Math.floor(tick/bar)]?.pcs.includes(b.pitch%12))leaps.add(tick);
+          chords[Math.floor(tick/bar)]?.pcs.includes(b.pitch%12))leaps.set(tick,{from:a.pitch,to:b.pitch});
     }
     return {figures,leaps};
   }
@@ -1259,8 +1260,9 @@
       const prior=result.at(-1)??previous;
       const chord=chords[Math.floor(note.startTick/bar)];
       const delta=pitch=>prior?Math.abs(pitch-prior.pitch):0;
-      const intentionalLeap=!bridge&&!reprise&&expression?.leaps.has(note.startTick)&&
-        delta(note.pitch)<=12&&pitches.includes(note.pitch)&&chord.pcs.includes(note.pitch%12);
+      const markedLeap=expression?.leaps.get(note.startTick);
+      const intentionalLeap=!bridge&&!reprise&&markedLeap&&markedLeap.to===note.pitch&&markedLeap.from===prior?.pitch&&
+        pitches.includes(note.pitch)&&chord.pcs.includes(note.pitch%12);
       const nearby=pitches.filter(pitch=>delta(pitch)<=7);
       const strong=note.startTick%bar===0||note.durationTicks>=ppq*1.5;
       const tonic=note.startTick===ending;
@@ -1412,7 +1414,7 @@
                   .map(note=>({...note,startTick:note.startTick-8*ticksPerBar}));
                 const chordRows=model.ensembleChords(chords);
                 if(vocalMode){
-                  const comparison=comparisons.get(take.variant)||{raw:[],previous:[]};
+                  const comparison=comparisons.get(take.variant)||{raw:[],previous:[],regular:[]};
                   const offsetNotes=notes=>notes.map(note=>({...note,startTick:note.startTick+startTick}));
                   const oldHook=comparison.previous.filter(note=>note.startTick>=8*ticksPerBar&&note.startTick<10*ticksPerBar)
                     .map(note=>({...note,startTick:note.startTick-8*ticksPerBar}));
@@ -1420,6 +1422,12 @@
                   comparison.raw.push(...offsetNotes(raw));
                   comparison.previous.push(...offsetNotes(vocalPhrase(oldShape,chordRows,key,midi.ppq,ticksPerBar,low,high,comparison.previous.at(-1)?.pitch)));
                   comparisons.set(take.variant,comparison);
+                  if(expressive){
+                    const regularHook=first===17?comparison.regular.filter(note=>note.startTick>=8*ticksPerBar&&note.startTick<10*ticksPerBar)
+                      .map(note=>({...note,startTick:note.startTick-8*ticksPerBar})):[];
+                    const regular=animeVocalPhrase(phrase,chordRows,key,midi.ppq,low,high,first,comparison.regular.at(-1),regularHook);
+                    comparison.regular.push(...offsetNotes(regular));
+                  }
                   const previous=take.notes.melody.at(-1);
                   phrase=animeVocalPhrase(phrase,chordRows,key,midi.ppq,low,high,first,previous,first===17?chorusHook:[],expressive?raw:undefined);
                 }else{
@@ -1455,7 +1463,8 @@
           const hookRhythm=first=>take.notes.melody.filter(note=>note.startTick>=first*ticksPerBar&&note.startTick<(first+2)*ticksPerBar)
             .map(note=>(note.startTick-first*ticksPerBar)/midi.ppq);
           take.leadQuality={raw:measure(comparison.raw),before:measure(previous),after:measure(take.notes.melody),
-            chorusHookBeats:hookRhythm(8),repriseHookBeats:hookRhythm(16)};
+            chorusHookBeats:hookRhythm(8),repriseHookBeats:hookRhythm(16),
+            ...(expressive?{regular:measure(joinVocalPhrases(comparison.regular,midi.ppq))}:{})};
         }
         const score={midiData:{...midi,tracks:midi.tracks.map(track=>track.roleAssignment==='melody'?{...track,notes:take.notes.melody}:{...track})}};
         for(const section of sections){
