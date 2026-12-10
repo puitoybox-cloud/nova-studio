@@ -6627,7 +6627,9 @@
     let latest=backups[0];
     if(!current())return{ok:false,created:false,reason:'backup-state-conflict'};
     const notDue=latest&&Number.isFinite(nowMs)&&nowMs-Date.parse(latest.createdAt)<intervalMs;
-    if(notDue&&backups.length<=keep)return{ok:true,created:false,reason:'not-due'};
+    // Missing or truncated archive data is cheap to detect even between backups.
+    if(notDue&&backups.length<=keep&&(!latest.archiveHashes||autoBackupArchiveHasExpectedSize(latest)))
+      return{ok:true,created:false,reason:'not-due'};
     if(latest?.archiveHashes){
       try{await verifyAutoBackupArchive(latest,guard)}
       catch(error){
@@ -6676,8 +6678,11 @@
     return{ok:true,created:true,backup:record,...(cleanupWarning?{cleanupWarning}:{}),message:cleanupWarning?'自動バックアップを保存しました。古いコピーの整理は完了していません。':'期限を迎えたため、端末内に自動バックアップを作成しました。'};
   }
   async function checkAutoBackupNow(){const result=await runAutoBackupCheck();notice(result.message||(result.reason==='disabled'?'自動バックアップは無効です。':result.reason==='not-due'?'次の作成期限にはまだ達していません。':'内容に変更がないため重複作成しませんでした。'),result.ok?'info':'error')}
+  function autoBackupArchiveHasExpectedSize(record){
+    return Boolean(record.archive)&&record.archive.size===record.sizeBytes;
+  }
   async function verifyAutoBackupArchive(record,guard=()=>{}){
-    if(!record.archive||record.archive.size!==record.sizeBytes||
+    if(!autoBackupArchiveHasExpectedSize(record)||
         JSON.stringify(await longWavDigest(record.archive,guard))!==JSON.stringify(record.archiveHashes)){
       throw Error('backup-file-verification-failed');
     }

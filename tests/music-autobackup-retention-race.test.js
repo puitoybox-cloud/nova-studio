@@ -85,3 +85,18 @@ test('automatic backup checks while Studio stays open and stops when disabled', 
  assert.equal((await app.persistSettings(settings)).ok,true);
  assert.equal(timers.size,0);
 });
+
+test('missing or truncated audio archive does not postpone automatic backup',async t=>{
+ for(const [name,archive] of [['missing',undefined],['truncated',new Blob(['x'])]]){
+  await t.test(name,async()=>{
+   const {app,repo}=setup();
+   await repo.putAutoBackup({
+    backupId:'damaged',createdAt:'2026-11-04T00:00:00Z',signature:'old',snapshot:{},
+    sizeBytes:10,archiveHashes:['published-hash'],...(archive?{archive}:{})
+   });
+   const result=await app.runAutoBackupCheck('2026-11-04T00:01:00Z');
+   assert.equal(result.created,true);
+   assert.deepEqual(Array.from(await repo.listAutoBackups(),copy=>copy.backupId),[result.backup.backupId]);
+  });
+ }
+});
