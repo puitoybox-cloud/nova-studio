@@ -1233,7 +1233,7 @@ test('vocal layers retain one WAV and one edit after SIGKILL and Archive restora
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('vocal take replacement survives both SIGKILL boundaries without duplicating WAV or history',{timeout:120000},async()=>{
+async function standaloneRecoveryServer(){
  const path=require('node:path'),root=path.resolve(__dirname,'..');
  const server=http.createServer((req,res)=>{
   const name=new URL(req.url,'http://127.0.0.1').pathname.slice(1);
@@ -1248,13 +1248,18 @@ test('vocal take replacement survives both SIGKILL boundaries without duplicatin
   fs.createReadStream(file).pipe(res);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ return server;
+}
+
+for(const corrected of [false,true])test((corrected?'corrected score and ':'')+'vocal take replacement survives both SIGKILL boundaries without duplicating WAV or history',{timeout:120000},async()=>{
+ const server=await standaloneRecoveryServer();
  const {dir,open,stop}=recoveryBrowser(server,{standalone:true});
  try{
   let page=await open();
-  const fixture=await page.evaluate(async()=>{
+  const fixture=await page.evaluate(async corrected=>{
    const id='replace-after-restart',sampleRate=8000;
    let project=app.makeProject({projectId:id,projectName:'Vocal replacement recovery',midiData:{
-    ppq:480,tempo:120,tracks:[{id:'lead',part:'melody',notes:[{id:'note',pitch:60,startTick:1920,durationTicks:480}]}]
+    ppq:480,tempo:120,...(corrected?{timeSignature:{numerator:4,denominator:4},editor:{measureCount:3}}:{}),tracks:[{id:'lead',part:'melody',notes:[{id:'note',pitch:60,startTick:1920,durationTicks:480}]}]
    }});
    project=app.adoptLyricsAssignment(project,app.lyricsAssignmentPreview(project,{trackId:'lead',fromNote:1,toNote:1,text:'あ',reading:'あ'}));
    await repo.put(project);
@@ -1262,14 +1267,26 @@ test('vocal take replacement survives both SIGKILL boundaries without duplicatin
    const wave=(value,seconds)=>new File([app.vocalWav([new Float32Array(seconds*sampleRate).fill(value)],sampleRate).blob],'fixture.wav',{type:'audio/wav'});
    const record=project.syllableAssignments[0].id;
    const base=await app.importScoreVocal(wave(.25,6),id,record,'score-zero');
+   // Build the same correction descriptor as the live preview. The WAVs are
+   // deterministic fixtures so a single changed sample fails the restart test.
+   let correction;
+   if(corrected){
+    const project=structuredClone(base.project);
+    const row=project.syllableAssignments[0],before=row.assignments[0];
+    const after={...before,pitch:65,durationTicks:360,token:'う',lyric:'海'};
+    row.assignments[0]=after;row.reading=after.token;
+    Object.assign(project.midiData.tracks[0].notes[0],{pitch:after.pitch,durationTicks:after.durationTicks});
+    correction={project,baseline:JSON.stringify(base.project),patch:{recordId:record,noteId:before.noteId,before,after}};
+   }
    const candidate=await app.importScoreVocal(wave(-.125,6),id,record,'score-zero',{
     generationRange:{startMeasure:2,endMeasure:2},localSinsy:true
-   });
+   },correction);
    if(!base.ok||!candidate.ok)throw Error(base.error||candidate.error);
    const session=await app.productionSessionSave(id,'start','Vocal replacement recovery');
    if(!session.ok)throw Error(session.error);
+   if(!(await app.productionDaySave(id,'2026-12-15','Vocal edit')).ok)throw Error('daily save failed');
    return {id,baseId:base.assetId,candidateId:candidate.assetId,options:{fadeMs:10,gainDb:3}};
-  });
+  },corrected);
   const before=await snapshot(page);
   for(const boundary of ['before','after']){
    await page.evaluate(async({fixture,boundary})=>{
@@ -1302,6 +1319,10 @@ test('vocal take replacement survives both SIGKILL boundaries without duplicatin
    page=await open();
    if(boundary==='before')assert.deepEqual(await snapshot(page),before);
   }
+  if(corrected)await page.evaluate(async id=>{
+   const p=await repo.get(id);
+   await repo.compareAndPut({...p,projectName:'Renamed after interruption',revision:p.revision+1},JSON.stringify(p));
+  },fixture.id);
   const committed=await snapshot(page);
   assert.notDeepEqual(committed,before);
   const result=await page.evaluate(async({id,baseId,candidateId,options})=>{
@@ -1328,9 +1349,220 @@ test('vocal take replacement survives both SIGKILL boundaries without duplicatin
   assert.deepEqual(result.edit,result.previousEdit);
   assert.equal(result.edit.sessionId,result.session);
   assert.deepEqual(await snapshot(page),committed);
+  if(corrected){
+   const verified=await page.evaluate(async id=>{
+    const p=await repo.get(id);
+    const copyResult=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+    if(!copyResult.ok)throw Error(copyResult.error);
+    const copy=copyResult.projects[0],row=copy.syllableAssignments[0].assignments[0];
+    const digest=async (project,asset)=>{
+     const blob=await app.pcmLoadLongWav(project.projectId,asset.id);
+     const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+     return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+    };
+    for(const project of [p,copy])for(const asset of project.longWavAssets)
+     if(await digest(project,asset)!==asset.hashes[0])throw Error('changed WAV');
+    return {name:p.projectName,reading:row.token,lyric:row.lyric,
+     pitch:copy.midiData.tracks[0].notes[0].pitch,duration:copy.midiData.tracks[0].notes[0].durationTicks,
+     history:JSON.stringify(copy.songVersions)===JSON.stringify(p.songVersions),
+     sameHashes:JSON.stringify(p.longWavAssets.map(a=>a.hashes))===JSON.stringify(copy.longWavAssets.map(a=>a.hashes)),
+     edits:copy.vocalReplacement.entries.length};
+   },fixture.id);
+   assert.deepEqual(verified,{name:'Renamed after interruption',reading:'う',lyric:'海',pitch:65,duration:360,history:true,sameHashes:true,edits:1});
+  }
  }finally{
   await stop();
   fs.rmSync(dir,{recursive:true,force:true});
   await new Promise(resolve=>server.close(resolve));
+ }
+});
+
+test('settings-only recovery preserves revocations and usage across both SIGKILL boundaries and lost replies',{timeout:90000},async()=>{
+ const source=fs.readFileSync('music-studio.js');
+ const server=http.createServer((req,res)=>{
+  const js=req.url==='/app.js';
+  res.setHeader('Content-Type',js?'text/javascript; charset=utf-8':'text/html; charset=utf-8');
+  res.end(js?source:'<!doctype html><body>Settings recovery</body>');
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const {dir,open,stop}=recoveryBrowser(server);
+ try{
+  let page=await open();
+  const backup=await page.evaluate(async()=>{
+   const at='2026-12-15T00:00:00Z',settings=app.defaultSettings(at);
+   const model={id:'voice',name:'Test',engine:'local',materials:[],consent:{
+    reference:'fixture',recordedAt:at,scopes:['generate'],projectId:'p',modelVersion:'local'}};
+   const entry={id:'usage',month:'2026-12',feature:'composition',provider:'test-provider',outcome:'completed',amount:4,at};
+   settings.productionManagement={models:[model],revocations:[{id:model.id,at}],billing:{limit:8,price:4,routes:{},history:[entry]}};
+   await repo.putSettings(settings);
+   await app.loadSettings();
+   const backup=structuredClone(app.backupObject());
+   backup.settings.productionManagement.revocations=[];
+   backup.settings.productionManagement.billing.history=[];
+   backup.settings.projectDefaults.bpm=170;
+   if(!app.managedVoicePermission('voice','generate',backup.settings,'p'))throw Error('fixture consent unavailable');
+   return backup;
+  });
+  const initial=await snapshot(page);
+  for(const phase of ['before','after']){
+   await page.evaluate(({phase,backup})=>{
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(this.name==='settings'&&value.projectDefaults.bpm===170){
+       const hold=()=>{this.get(value.id).onsuccess=hold};
+       request.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.restoreMetadata.bind(repo);
+     repo.restoreMetadata=async(...args)=>{await write(...args);window.held=true;await new Promise(()=>{})};
+    }
+    void app.restoreBackup(backup,{projects:false}).then(result=>window.done=result);
+   },{phase,backup});
+   await page.waitForFunction(()=>window.held||window.done);
+   assert.equal(await page.evaluate(()=>window.held),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),initial);
+  }
+  const after=await snapshot(page);
+  assert.equal(after.settings[0].projectDefaults.bpm,170);
+  assert.deepEqual(after.settings[0].productionManagement,initial.settings[0].productionManagement);
+  const results=await page.evaluate(async backup=>{
+   const write=repo.restoreMetadata.bind(repo);
+   repo.restoreMetadata=async(...args)=>{await write(...args);throw Error('reply lost')};
+   const restore=await app.restoreBackup(backup,{projects:false});
+   const put=repo.putSettings.bind(repo);
+   repo.putSettings=async(...args)=>{await put(...args);throw Error('reply lost')};
+   const imported=await app.importSettingsText(JSON.stringify(backup.settings));
+   const stored=await repo.getSettings();
+   return [restore.ok,imported.ok,app.managedVoicePermission('voice','generate',stored,'p'),
+    JSON.stringify(app.state.settings)===JSON.stringify(stored),stored.productionManagement];
+  },backup);
+  assert.deepEqual(results,[true,true,false,true,initial.settings[0].productionManagement]);
+  const retried=await snapshot(page);
+  await stop();page=await open();
+  assert.deepEqual(await snapshot(page),retried);
+  assert.deepEqual(retried.projects,initial.projects);
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+test('Master WAV survives a partial stream, closed stream and lost commit response without dropping distinct saves',{timeout:120000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const id='export-restart';
+  await page.evaluate(async id=>{
+   let p=app.makeProject({projectId:id,projectName:'Export',bpm:120});
+   const tone={sampleRate:48000,channels:[Array.from({length:24000},(_,i)=>.02*Math.sin(2*Math.PI*997*i/48000))]};
+   p=app.pcmImport(p,tone,'Piano.wav');
+   await repo.put(p);
+   await app.refresh();
+   if(!(await app.productionSessionSave(id,'start','Export recovery')).ok)throw Error('session');
+   if(!(await app.productionDaySave(id,'2026-12-15','Export recovery')).ok)throw Error('day');
+   const root=await navigator.storage.getDirectory();
+   for(const dest of ['one','two']){
+    const folder=await root.getDirectoryHandle(dest,{create:true});
+    const handle=await folder.getFileHandle('Master.wav',{create:true});
+    const stream=await handle.createWritable();
+    await stream.write('original');await stream.close();
+   }
+  },id);
+  async function prepare(dest='one'){
+   return page.evaluate(async({id,dest})=>{
+    await app.refresh();
+    const p=await repo.get(id);
+    const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:false,
+     routes:p.pcmMix.assets.map(s=>({key:'pcm:'+s.id,role:'instrument',startSeconds:0,gainDb:0,muted:false}))};
+    const preview=await app.finalPreview(id,plan);
+    if(!preview.ok)throw Error(preview.error);
+    const folder=await (await navigator.storage.getDirectory()).getDirectoryHandle(dest);
+    window.destination=await folder.getFileHandle('Master.wav');
+    window.showSaveFilePicker=async()=>destination;
+    window.sha=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+    return {project:p,current:await sha(await destination.getFile()),expected:await sha(preview.candidate.files.find(f=>f.name==='Master.wav').blob)};
+   },{id,dest});
+  }
+  const initial=await prepare();
+  assert.notEqual(initial.current,initial.expected);
+  for(const phase of ['writing','closed','committed']){
+   await page.evaluate(({id,phase})=>{
+    const hold=()=>{window.held=true;return new Promise(()=>{})};
+    if(phase==='writing'){
+     const create=destination.createWritable.bind(destination);
+     destination.createWritable=async()=>{
+      const stream=await create(),write=stream.write.bind(stream);
+      stream.write=async blob=>{await write(blob.slice(0,Math.floor(blob.size/2)));return hold()};
+      return stream;
+     };
+    }else{
+     const write=repo.compareAndPut.bind(repo);
+     repo.compareAndPut=async(...args)=>{
+      if(phase==='committed')await write(...args);
+      return hold();
+     };
+    }
+    void app.finalDownload(id,'Master.wav',true).then(r=>{window.unexpected=r});
+   },{id,phase});
+   await page.waitForFunction(()=>window.held||window.unexpected);
+   assert.equal(await page.evaluate(()=>window.held),true,JSON.stringify(await page.evaluate(()=>window.unexpected)));
+   await stop();page=await open();
+   const next=await prepare();
+   assert.equal(next.current,phase==='writing'?initial.current:initial.expected);
+   assert.equal(next.expected,initial.expected);
+   if(phase!=='committed')assert.equal(JSON.stringify(next.project)===JSON.stringify(initial.project),true);
+  }
+  const restart=await page.evaluate(async id=>{
+   const p=await repo.get(id);
+   await repo.compareAndPut({...p,projectName:'Renamed',revision:p.revision+1},JSON.stringify(p));
+   return {deliveries:p.finalExportDeliveries,history:p.songVersions};
+  },id);
+  assert.equal(restart.deliveries.length,1);
+  async function deliver(dest){
+   const next=await prepare(dest);
+   assert.equal(next.expected,initial.expected);
+   return page.evaluate(async id=>{
+    const r=await app.finalDownload(id,'Master.wav',true);
+    if(!r.ok||!r.historySaved)throw Error(r.error||r.historyError);
+    const p=await repo.get(id);
+    return {deliveries:p.finalExportDeliveries,history:p.songVersions,name:p.projectName,hash:await sha(await destination.getFile())};
+   },id);
+  }
+  const retry=await deliver('one');
+  assert.equal(retry.hash,initial.expected);
+  assert.equal(retry.name,'Renamed');
+  assert.equal(retry.deliveries.length,1,'same verified file after commit must reuse its delivery');
+  assert.deepEqual(retry.deliveries,restart.deliveries);
+  assert.deepEqual(retry.history,restart.history);
+  const explicit=await deliver('one');
+  assert.equal(explicit.deliveries.length,2,'acknowledged, intentional save must stay distinct');
+  const other=await deliver('two');
+  assert.equal(other.hash,initial.expected);
+  assert.equal(other.deliveries.length,3);
+  await page.evaluate(async id=>{
+   for(const action of ['finish','start'])if(!(await app.productionSessionSave(id,action,'new')).ok)throw Error(action);
+  },id);
+  const fresh=await deliver('two');
+  assert.equal(fresh.deliveries.length,4);
+  assert.notEqual(fresh.history.edits.at(-1).sessionId,other.history.edits.at(-1).sessionId);
+  assert.equal(new Set(fresh.deliveries.map(d=>d.id)).size,4);
+  await stop();page=await open();
+  const restored=await page.evaluate(async id=>{
+   await app.refresh();
+   const p=await repo.get(id);
+   const archive=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+   if(!archive.ok)throw Error(archive.error);
+   const copy=archive.projects[0];
+   return {same:JSON.stringify(copy.pcmMix)===JSON.stringify(p.pcmMix),deliveries:copy.finalExportDeliveries,history:copy.songVersions};
+  },id);
+  assert.equal(restored.same,true);assert.deepEqual(restored.deliveries,fresh.deliveries);assert.deepEqual(restored.history,fresh.history);
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
  }
 });

@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.277';
+  const ASSET_VERSION='1.4.278';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -706,12 +706,19 @@
       tx.onabort=()=>reject(failure||tx.error||Error('project-delete-aborted'));tx.onerror=()=>abort(tx.error||Error('project-delete-failed'));tx.oncomplete=()=>resolve();
       const get=store.get(id);get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{guard?.();if(JSON.stringify(get.result)!==baseline)throw Error('project-delete-conflict');const del=store.delete(id);del.onerror=()=>abort(del.error);del.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
     }))}
-    function compareAndPut(item,baseline,guard){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
-      const tx=db.transaction(STORE_NAME,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE_NAME);let failure=null;
+    function compareAndPut(item,baseline,guard,pendingDelivery){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
+      const tx=openTransaction(db,pendingDelivery?[STORE_NAME,SETTINGS_STORE_NAME]:STORE_NAME,'readwrite'),store=tx.objectStore(STORE_NAME);let failure=null;
       const abort=e=>{failure=failure||e;try{tx.abort()}catch(_){guard?.clearAbort?.();reject(failure)}};
       guard?.registerAbort?.(abort);
       tx.onabort=()=>{guard?.clearAbort?.();reject(failure||tx.error||Error('lyrics-save-aborted'))};tx.onerror=()=>abort(tx.error||Error('lyrics-save-failed'));tx.oncomplete=()=>{guard?.clearAbort?.();resolve(clone(value))};
-      const get=store.get(value.projectId);get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{guard?.();if(JSON.stringify(get.result)!==baseline)throw Error('stale-lyrics-assignment-storage');preserveFinishedSnapshots(get.result,value);const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
+      const get=store.get(value.projectId);get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{guard?.();if(JSON.stringify(get.result)!==baseline)throw Error('stale-lyrics-assignment-storage');preserveFinishedSnapshots(get.result,value);
+        // Commit the pending acknowledgement and the delivery in one transaction.
+        // This private, per-delivery record is never included in project backups.
+        if(pendingDelivery){
+          const marker=tx.objectStore(SETTINGS_STORE_NAME).put({id:'pending-export:'+pendingDelivery.deliveryId,...pendingDelivery});
+          marker.onerror=()=>abort(marker.error);
+        }
+        const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
     }))}
     async function compareAndFork(item,sourceId,baseline,guard,records=[]){const value=clone(item),encoded=[];for(const record of records){encoded.push(await encodeLongBinary(record,guard));guard?.()}return database.then(db=>new Promise((resolve,reject)=>{
       const tx=db.transaction(encoded.length?[STORE_NAME,'longWavBinaries']:STORE_NAME,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE_NAME);let failure;
@@ -835,6 +842,8 @@
       getVocalJournal: id=>request('vocalJournals','readonly',store=>store.get(id)),
       getVocalJournalChunk: id=>request('vocalJournalChunks','readonly',store=>store.get(id)),
       closeVocalJournal: id=>journalWrite(id,(m,meta,chunks,abort)=>{if(m){const r=(m.frames||m.encodedBytes)?meta.put({...m,closed:true}):meta.delete(m.id);r.onerror=()=>abort(r.error)}}),
+      pendingExport:id=>request(SETTINGS_STORE_NAME,'readonly',store=>store.get('pending-export:'+id)),
+      acknowledgeExport:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-export:'+id)),
       commitMidiImport,compareAndDelete,compareAndFork,restoreLongArchive,putLongWav,getLongWav,compareAndPut,restoreMetadata,async close(){(await database).close()},async list(){return request(STORE_NAME,'readonly',store=>store.getAll())},async get(id){return request(STORE_NAME,'readonly',store=>store.get(id))},async put(item){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
         const tx=openTransaction(db,STORE_NAME,'readwrite'),store=tx.objectStore(STORE_NAME);let failure;
         const abort=e=>{failure=e;try{tx.abort()}catch(_){reject(e)}};
@@ -885,7 +894,49 @@
     // guard rejects publishing its WAV against the new repository.
     if(vocal.target!==next&&['armed','recording','paused'].includes(vocal.phase))vocalStop();
   }
-  async function loadSettings(){let stored=null;try{stored=await repository.getSettings?.()}catch(error){console.warn('Music Studio settings could not be read',error)}const normalized=preserveRestoreSettings(stored||{});state.settings=normalized;state.settingsDraft=clone(normalized);if(!stored)try{await repository.putSettings?.(normalized)}catch(error){console.warn('Music Studio default settings could not be saved',error)}return normalized}
+  async function storedSettingsMatch(target,expected){
+    try{
+      return Boolean(expected)&&typeof target.getSettings==='function'&&
+        JSON.stringify(await target.getSettings())===JSON.stringify(expected);
+    }catch{return false}
+  }
+  async function writeSettingsConfirmed(target,value,options){
+    if(typeof target.putSettings!=='function')throw Error('workspace-storage-unavailable');
+    try{await target.putSettings(value,options)}
+    catch(error){
+      // A missing completion notice is not a failed transaction. Never issue
+      // a second write on the strength of a read error or a partial match.
+      if(!await storedSettingsMatch(target,value))throw error;
+    }
+  }
+  async function loadSettings(){
+    const target=repository,generation=repositoryGeneration;
+    const current=()=>target===repository&&generation===repositoryGeneration;
+    let stored;
+    try{stored=await target.getSettings?.()}
+    catch(error){
+      // A transient read failure must not reset model permissions or usage.
+      console.warn('Music Studio settings could not be read',error);
+      if(current()&&!state.settings){state.settings=defaultSettings();state.settingsDraft=clone(state.settings)}
+      return state.settings;
+    }
+    if(!current())return state.settings;
+    if(stored==null&&typeof target.getSettings==='function'&&typeof target.putSettings==='function'){
+      const initial=defaultSettings();
+      try{
+        await writeSettingsConfirmed(target,initial,{expected:JSON.stringify(stored)});
+        stored=initial;
+      }catch(error){
+        // Another window may have initialized this store after the first read.
+        console.warn('Music Studio default settings could not be saved',error);
+        try{stored=await target.getSettings()}catch{stored=null}
+      }
+    }
+    if(!current())return state.settings;
+    state.settings=preserveRestoreSettings(stored||{});
+    state.settingsDraft=clone(state.settings);
+    return state.settings;
+  }
   async function refresh(){const target=repository,baseline=JSON.stringify(state.projects),projects=await target.list();if(repository!==target||JSON.stringify(state.projects)!==baseline)return{ok:false,stale:true};state.projects=projects.sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));state.loaded=true;requestPaint();return{ok:true}}
   let noticeTimer=null;
   function clearNotice(){
@@ -3446,8 +3497,8 @@
     const needsScoreEdit=source.noteCorrection&&!existing;
     const scoreProject=needsScoreEdit?clone(p):p;
     if(needsScoreEdit)applyVocalNoteCorrection(scoreProject,source.noteCorrection,1);
-    const selected=vocalRangeProject(scoreProject,source.recordId,range),xml=lyricsScoreXML(japaneseVocalProject(selected,source.recordId),source.recordId).text;
-    if(xml!==source.scoreXML)throw Error('vocal-replacement-score-changed: 歌詞・音符を変更した後は再生成してください。');
+    // A rename changes MusicXML metadata, not the score or the rendered take.
+    if(typeof source.scoreXML!=='string'||currentScoreVocalXML(scoreProject,source)!==scoreVocalMusicalXML(source.scoreXML))throw Error('vocal-replacement-score-changed: 歌詞・音符を変更した後は再生成してください。');
     const bs=vocalHistory(base).edits[base.vocalTake.cursor],cs=vocalHistory(candidate).edits[candidate.vocalTake.cursor];
     if(bs.regions?.some(r=>r.ratio!==1)||cs.regions?.length||cs.gainDb!==0)throw Error('vocal-replacement-render-edits-first: 時間編集済み音声や候補の補正を先に書き出してください。');
     const startTick=root.MusicStudioMeterMap.tickAtMeasure(p.midiData,range.startMeasure),endTick=root.MusicStudioMeterMap.tickAtMeasure(p.midiData,range.endMeasure+1),origin=vocalSourceOrigin(p,base,bs),candidateOrigin=vocalSourceOrigin(p,candidate,cs),start=vocalPosition(p,startTick),end=vocalPosition(p,endTick),first=Math.round((start-origin)*base.sampleRate),last=Math.round((end-origin)*base.sampleRate);
@@ -3488,6 +3539,8 @@
         const saved=await pcmLoadLongWav(id,selected.id);
         guard();
         if(JSON.stringify(await longWavDigest(saved,guard))!==JSON.stringify(hashes))throw Error('vocal-replacement-saved-audio-mismatch');
+        const persisted=await target.get(id);guard();
+        if(JSON.stringify(persisted)!==baseline)throw Error('vocal-replacement-conflict');
         vocal.phase='saved';
         vocal.message='保存済みの置換テイクを表示しています。';
         return{ok:true,alreadySaved:true,assetId:selected.id,project:p,levelDifferenceDb};
@@ -4600,14 +4653,7 @@
     const target=repository,baseline=JSON.stringify(state.settings),next=preserveRestoreSettings(state.settings||defaultSettings());
     next.workspace=normalizeWorkspace(change(clone(next.workspace)));next.updatedAt=now();workspaceSaving=true;workspaceMessage='Saving（保存中）';requestPaint();
     try{
-      if(typeof target.putSettings!=='function')throw Error('workspace-storage-unavailable');
-      try{await target.putSettings(next,{preserveManagement:true})}catch(writeError){
-        // A lost completion acknowledgement may follow a durable settings write.
-        // Confirm the exact committed value before reporting failure or retrying.
-        let committed=false;
-        try{committed=typeof target.getSettings==='function'&&JSON.stringify(await target.getSettings())===JSON.stringify(next)}catch(_readError){}
-        if(!committed)throw writeError;
-      }
+      await writeSettingsConfirmed(target,next,{preserveManagement:true});
       if(target!==repository||JSON.stringify(state.settings)!==baseline)throw Error('workspace-storage-changed');
       state.settings=next;
       if(!state.dirty)state.settingsDraft=clone(next);
@@ -6414,7 +6460,7 @@
   function setPath(target,path,value){const parts=path.split('.');let cursor=target;for(const part of parts.slice(0,-1))cursor=cursor[part];cursor[parts.at(-1)]=value}
   function readSettingsForm(){const form=root.document?.querySelector('#musicSettingsForm');if(!form)throw Error('設定フォームが見つかりません。');const next=clone(state.settings||defaultSettings());for(const element of [...form.elements]){if(!element.name)continue;let value=element.type==='checkbox'?element.checked:element.value;if(element.type==='number')value=Number(value);if(element.name==='projectDefaults.key'&&!value)value=null;setPath(next,element.name,value)}next.logicPro.autoLaunch=false;next.logicPro.directControl=false;next.privacy.externalTransfer=false;next.privacy.usageData=false;next.privacy.analytics=false;next.privacy.cloudSync=false;next.privacy.localOnly=true;next.experimental.enabled=false;next.experimental.features={};return next}
   function settingsTemplateErrors(value){return fileNameTemplateErrors(value.fileNaming?.template)}
-  async function persistSettings(input){if(workspaceSaving||managementBusy)return{ok:false,message:'設定の保存を待ってください。'};const errors=settingsTemplateErrors(input);if(errors.length)return{ok:false,message:errors.join(' ')};const normalized=normalizeSettings({...input,updatedAt:now()});try{const target=repository,stored=await target.getSettings?.();restoreProductionManagement(normalized,stored);await target.putSettings?.(normalized,{expected:JSON.stringify(stored)});if(target!==repository)throw Error('settings-storage-changed');state.settings=normalized;state.settingsDraft=clone(normalized);state.dirty=false;state.saveStatus='saved';configureAutosave();return{ok:true,settings:normalized,message:'設定を保存しました。'}}catch(error){console.error('Music Studio settings save failed',error);state.saveStatus='error';return{ok:false,message:'設定を保存できませんでした。現在の入力内容は維持しています。'}}}
+  async function persistSettings(input){if(workspaceSaving||managementBusy)return{ok:false,message:'設定の保存を待ってください。'};const errors=settingsTemplateErrors(input);if(errors.length)return{ok:false,message:errors.join(' ')};const normalized=normalizeSettings({...input,updatedAt:now()});try{const target=repository,stored=await target.getSettings?.();restoreProductionManagement(normalized,stored);await writeSettingsConfirmed(target,normalized,{expected:JSON.stringify(stored)});if(target!==repository)throw Error('settings-storage-changed');state.settings=normalized;state.settingsDraft=clone(normalized);state.dirty=false;state.saveStatus='saved';configureAutosave();return{ok:true,settings:normalized,message:'設定を保存しました。'}}catch(error){console.error('Music Studio settings save failed',error);state.saveStatus='error';return{ok:false,message:'設定を保存できませんでした。現在の入力内容は維持しています。'}}}
   async function saveSettingsForm(event){event?.preventDefault?.();state.saveStatus='saving';const indicator=root.document?.querySelector('.music-save-state');if(indicator){indicator.dataset.status='saving';indicator.textContent='保存中'}try{const result=await persistSettings(readSettingsForm());notice(result.message,result.ok?'success':'error')}catch(error){console.error(error);state.saveStatus='error';notice('設定値を確認してください。現在の設定は変更していません。','error')}}
   function markSettingsDirty(){state.dirty=true;state.saveStatus='dirty';const indicator=root.document?.querySelector('.music-save-state');if(indicator){indicator.dataset.status='dirty';indicator.textContent='未保存の変更があります'}updateFileNamePreview()}
   function updateFileNamePreview(){const form=root.document?.querySelector('#musicSettingsForm'),output=root.document?.querySelector('#musicFileNamePreview');if(!form||!output)return;const result=renderFileName(form.elements['fileNaming.template']?.value,{projectName:'夜空のプロジェクト',songTitle:'星明かり',type:'midi'},{maxLength:form.elements['fileNaming.maxLength']?.value,fallback:form.elements['fileNaming.fallback']?.value,date:'2026-07-20T21:30:00.000Z'});output.textContent=result.ok?`プレビュー：${result.filename}.json`:`警告：${result.errors.join(' ')}`}
@@ -6559,11 +6605,18 @@
       }catch(error){
         // Read from the original destination even if the UI has already switched.
         // These fresh receipts were written in the same transaction as the settings.
-        if(usesGenerationAdapter||!receipts.length)throw error;
-        const saved=await Promise.all(receipts.map(({project})=>target.get(project.projectId))).catch(()=>null);
-        if(!saved?.every((project,index)=>project?.productionHistory?.some(event=>
-          JSON.stringify(event)===JSON.stringify(receipts[index].receipt))))throw error;
-        committed={projects:saved,settings:incomingSettings};
+        if(usesGenerationAdapter)throw error;
+        if(!receipts.length){
+          // A settings-only restore has no project receipt. Never mistake a
+          // matching settings record for proof that any project was added.
+          if((projects&&snapshot.projects.length)||!await storedSettingsMatch(target,incomingSettings))throw error;
+          committed={projects:[],settings:incomingSettings};
+        }else{
+          const saved=await Promise.all(receipts.map(({project})=>target.get(project.projectId))).catch(()=>null);
+          if(!saved?.every((project,index)=>project?.productionHistory?.some(event=>
+            JSON.stringify(event)===JSON.stringify(receipts[index].receipt))))throw error;
+          committed={projects:saved,settings:incomingSettings};
+        }
       }
       committedResult=committed;
       // A completed transaction cannot be undone by a later Cancel. Report its commit honestly.
@@ -7751,7 +7804,7 @@
   }
   function finalDeliveryValidate(items){
     if(!Array.isArray(items)||items.length>100)throw Error('final-delivery-history-invalid');
-    for(const d of items)if(!d||typeof d.id!=='string'||!d.id||typeof d.createdAt!=='string'||!Number.isFinite(Date.parse(d.createdAt))||typeof d.name!=='string'||d.name.length>160||/[\/\\\x00-\x1f]/.test(d.name)||!Number.isSafeInteger(d.size)||d.size<1||d.size>512*1048576||!['browser-download-requested','file-written-verified'].includes(d.completion))throw Error('final-delivery-entry-invalid');
+    for(const d of items)if(!d||(d.editId!==undefined&&(typeof d.editId!=='string'||!d.editId||d.editId.length>160))||typeof d.id!=='string'||!d.id||typeof d.createdAt!=='string'||!Number.isFinite(Date.parse(d.createdAt))||typeof d.name!=='string'||d.name.length>160||/[\/\\\x00-\x1f]/.test(d.name)||!Number.isSafeInteger(d.size)||d.size<1||d.size>512*1048576||!['browser-download-requested','file-written-verified'].includes(d.completion))throw Error('final-delivery-entry-invalid');
     return items;
   }
   async function finalReplay(id,historyId){
@@ -7761,9 +7814,9 @@
   function finalDeliveryGuard(id,c,target,token){
     if(repository!==target||token!==finalExport.generation||state.dirty||midiEditorHasPendingChanges()||vocalBusy()||archiveTransfer.busy||shutdownPromise||state.midiInput.recording||state.midiInput.starting||c!==finalCandidate(id))throw Error('final-delivery-stale');
   }
-  async function finalPublish(candidate,target,next,guard){
+  async function finalPublish(candidate,target,next,guard,pendingDelivery){
     const receipt=next.songVersions.edits.at(-1);
-    const committed=await confirmProjectWrite(target,next,()=>target.compareAndPut(next,candidate.baseline,guard),receipt);
+    const committed=await confirmProjectWrite(target,next,()=>target.compareAndPut(next,candidate.baseline,guard,pendingDelivery),receipt);
     const deferred={ok:true,committed:true,refreshPending:true,project:committed};
     if(committed!==next)return deferred;
     try{guard()}catch{return deferred}
@@ -7772,10 +7825,56 @@
     finalExportProof.get(candidate).baseline=candidate.baseline;
     return {ok:true,project:next};
   }
-  async function finalRecordDelivery(id,c,target,token,delivery){
+  async function exportRetryKey(id,handle,file,guard){
+    // A name cannot distinguish two directories. Use a storage-relative entry
+    // or an opaque native identifier and persist only a content-bound digest.
+    if(!handle||!root.crypto?.subtle)return null;
+    let identity;
+    try{
+      const storageRoot=await root.navigator?.storage?.getDirectory?.();
+      const parts=await storageRoot?.resolve?.(handle);
+      if(parts?.length)identity=['private',...parts];
+    }catch{}
+    if(!identity&&typeof handle.getUniqueId==='function'){
+      try{
+        const entry=await handle.getUniqueId();
+        if(typeof entry==='string'&&entry)identity=['native',entry];
+      }catch{}
+    }
+    if(!identity)return null;
+    guard();
+    const hashes=await longWavDigest(file.blob,guard);
+    return (await longWavDigest(new Blob([JSON.stringify([id,identity,file.name,hashes])]),guard))[0];
+  }
+  async function acknowledgeDelivery(target,id,result){
+    try{await target.acknowledgeExport(id);return result}
+    catch{return {...result,acknowledgementPending:true}}
+  }
+  async function finalRecordDelivery(id,c,target,token,delivery,handle,file){
     const guard=()=>finalDeliveryGuard(id,c,target,token);guard.registerAbort=a=>{finalExport.abort=a};guard.clearAbort=()=>{finalExport.abort=null};guard();
-    const previous=state.projects.find(p=>p.projectId===id),p=clone(previous);p.finalExportDeliveries=[...(p.finalExportDeliveries||[]),{id:uuid(),createdAt:now(),...delivery}].slice(-100);finalDeliveryValidate(p.finalExportDeliveries);p.revision++;p.updatedAt=now();if(p.aiWorkspace)p.aiWorkspace=rebindAIWorkspace(p.aiWorkspace,id,p.revision);automaticEditRecord(previous,p,'final-export');
-    return finalPublish(c,target,p,guard);
+    const previous=state.projects.find(p=>p.projectId===id);
+    const key=target.pendingExport?await exportRetryKey(id,handle,file,guard):null;
+    const last=previous.finalExportDeliveries?.at(-1);
+    if(key&&last?.completion==='file-written-verified'&&last.name===delivery.name&&last.size===delivery.size){
+      const marker=await target.pendingExport(last.id);
+      const sessionId=previous.songVersions?.sessions?.find(s=>!s.endedAt)?.id;
+      const edit=previous.songVersions?.edits?.find(e=>e.id===last.editId);
+      if(marker?.key===key&&marker.deliveryId===last.id&&edit?.source==='final-export'&&
+          edit.sessionId===sessionId&&marker.editId===edit.id){
+        if(JSON.stringify(await target.get(id))!==c.baseline)throw Error('final-storage-conflict');
+        guard();
+        return acknowledgeDelivery(target,last.id,{ok:true,project:previous,alreadySaved:true});
+      }
+    }
+    guard();
+    const p=clone(previous),entry={id:uuid(),createdAt:now(),...delivery};
+    p.finalExportDeliveries=[...(p.finalExportDeliveries||[]),entry].slice(-100);
+    finalDeliveryValidate(p.finalExportDeliveries);versionTouch(p);
+    automaticEditRecord(previous,p,'final-export');
+    entry.editId=p.songVersions.edits.at(-1).id;
+    const pending=key?{key,deliveryId:entry.id,editId:entry.editId}:undefined;
+    const result=await finalPublish(c,target,p,guard,pending);
+    return pending?acknowledgeDelivery(target,entry.id,result):result;
   }
   async function finalDownload(id,name='Package.zip',chooseDestination=false){
     if(finalExport.busy||pcmEditor.busy||state.dirty||midiEditorHasPendingChanges()||vocalBusy()||archiveTransfer.busy||shutdownPromise)return{ok:false,error:'final-production-busy'};
@@ -7795,10 +7894,15 @@
         try{const a=root.document.createElement('a');a.href=url;a.download=outputName;root.document.body.appendChild(a);try{a.click()}finally{a.remove()}}finally{root.setTimeout?.(()=>root.URL.revokeObjectURL(url),1000)}
         completion='browser-download-requested';
       }
-      let historySaved=true,historyError,refreshPending=false;
-      try{refreshPending=(await finalRecordDelivery(id,c,target,token,{name:outputName,size:file.blob.size,completion})).refreshPending===true}catch(e){historySaved=false;historyError=e.message}
+      let historySaved=true,historyError,refreshPending=false,acknowledgementPending=false;
+      try{
+        const saved=await finalRecordDelivery(id,c,target,token,{name:outputName,size:file.blob.size,completion},handle,file);
+        refreshPending=saved.refreshPending===true;
+        acknowledgementPending=saved.acknowledgementPending===true;
+      }catch(e){historySaved=false;historyError=e.message}
       if(!refreshPending&&repository===target&&token===finalExport.generation)finalExport.message=(completion==='file-written-verified'?'Save as（選択したファイルへ保存・内容照合済み）。':'Download（ブラウザへ依頼済み・保存先と完了は確認できません）。')+(historySaved?'履歴を保存しました。':'履歴を保存できません：'+historyError);
-      return{ok:true,name:outputName,size:file.blob.size,completion,historySaved,...(refreshPending?{refreshPending:true}:{}),...(historyError?{historyError}:{})};
+      if(acknowledgementPending&&!refreshPending&&repository===target&&token===finalExport.generation)finalExport.message+='完了確認が保留中です。同じ保存先への再試行で履歴を確認します。';
+      return{ok:true,name:outputName,size:file.blob.size,completion,historySaved,...(acknowledgementPending?{acknowledgementPending:true}:{}),...(refreshPending?{refreshPending:true}:{}),...(historyError?{historyError}:{})};
     }catch(e){if(writable)try{await writable.abort()}catch(_){}finalExport.message=e.name==='AbortError'?'Cancel（保存先の選択を取り消しました）':'書き出しできません：'+e.message;return{ok:false,error:e.message,...(handle?{fileMayHaveChanged:true}:{})}}
     finally{finalExport.abort=null;finalExport.busy=false;pcmEditor.busy=false;requestPaint()}
   }
@@ -8306,7 +8410,7 @@
       next.productionManagement=current;
       next.updatedAt=now();
       if(target!==repository||archiveTransfer.busy)throw Error('保存先が変更されました。');
-      await target.putSettings(next,{expected:JSON.stringify(stored)});
+      await writeSettingsConfirmed(target,next,{expected:JSON.stringify(stored)});
       if(target===repository){
         state.settings=next;
         state.settingsDraft=clone(next);
