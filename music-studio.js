@@ -843,7 +843,15 @@
       get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{
         guard();if(JSON.stringify(get.result)!==baseline)throw Error('long-wav-storage-conflict');preserveFinishedSnapshots(get.result,item);
         const save=()=>{
-          if(pendingEdit)watch(tx.objectStore(SETTINGS_STORE_NAME).add({...pendingEdit,id:'pending-edit:'+pendingEdit.editId}));
+          if(pendingEdit){
+            const settings=tx.objectStore(SETTINGS_STORE_NAME);
+            if(pendingEdit.action==='midi-stems'&&pendingEdit.parts.length>1){
+              const previous=get.result.songVersions.edits.findLast(edit=>edit.source==='audio-editor');
+              if(!previous||previous.id!==pendingEdit.parts.at(-2).editId)throw Error('midi-stem-batch-stale');
+              watch(settings.delete('pending-edit:'+previous.id));
+            }
+            watch(settings.add({...pendingEdit,id:'pending-edit:'+pendingEdit.editId}));
+          }
           watch(tx.objectStore('longWavBinaries').add(record));
           watch(store.put(clone(item)));
         };
@@ -1417,9 +1425,10 @@
       const hashes=await longWavDigest(blob,guard);guard();const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('score-vocal-storage-conflict');
       const original={first:0,end:frames,gainDb:0,startTick:edit.startTick,latencyMs:0},edits=Object.keys(original).every(k=>original[k]===edit[k])?[original]:[original,edit];
       const assetId=uuid(),asset={id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes,vocalTake:{format:'nova-vocal-take-v1',captureMime:'audio/wav',clippedSamples:clipped,waveform,cursor:edits.length-1,edits,scoreSource:{format:'nova-score-vocal-source-v1',recordId,trackId:score.source.trackId,origin,trimOriginFrame:edit.first,scoreXML:score.text,...(options.generationRange?{generationRange:clone(options.generationRange)}:{}),...(options.localSinsy?{engine:'Sinsy-0.92',voice:'NIT-SONG070-F001'}:{}),...(correction?{noteCorrection:clone(correction.patch)}:{})}}};
-      // A note correction owns a separate score snapshot and must pass its original stale check.
-      const retry=correction?{}:await prepareRenderedEdit(target,current,'score-vocal',
-        [asset.name,asset.vocalTake.scoreSource,edits],hashes,guard,'vocal-editor');
+      // The preview must still match the current score. A newly approved
+      // correction can confirm the same take only for the same source and patch.
+      const retry=await prepareRenderedEdit(target,current,'score-vocal',
+        [asset.name,asset.vocalTake.scoreSource,edits,correction?.assetId||null],hashes,guard,'vocal-editor');
       if(retry.recovered){
         vocal.phase='saved';lyricsEditor.message=vocal.message='前回の歌声WAVの保存を確認しました。';
         return retry.recovered;
@@ -3731,7 +3740,7 @@
       const range={startMeasure:measure,endMeasure:measure};
       vocalTimeline(project,project.longWavAssets.find(asset=>asset.id===draft.assetId),record.trackId);
       lyricsScoreXML(japaneseVocalProject(vocalRangeProject(project,record.id,range),record.id),record.id,range);
-      draft.preview={baseline:draft.baseline,project,patch,range,lyric,token,pitch,length};
+      draft.preview={baseline:draft.baseline,assetId:draft.assetId,project,patch,range,lyric,token,pitch,length};
       requestPaint();return {ok:true};
     }catch(error){if(liveVocalCorrection)delete liveVocalCorrection.preview;return reportLiveVocalError(error.message);}
   }
@@ -7438,22 +7447,66 @@
   const finalExportProof=new WeakMap();
   const midiRenderPanel={open:false,selectedTracks:new Map()};
   let midiStemBatch=null;
+  // The last committed stem carries the prefix. Advance it atomically with
+  // the next WAV, and only acknowledge after the whole selection is durable.
+  async function prepareStemBatch(target,p,owner,completed,guard){
+    const samples=new Set();
+    for(const track of p.midiData.tracks){
+      if(!owner.ids.includes(track.id))continue;
+      if(track.sampleInstrument?.assetId)samples.add(track.sampleInstrument.assetId);
+      for(const region of track.sampleInstrument?.regions||[])samples.add(region.assetId);
+    }
+    const entries=samples.size?instrumentEntries(p).filter(a=>samples.has(a.id)):[];
+    owner.requestKey=await editSignature([1,owner.ids,p.midiData,entries],guard);
+    const marker=await pendingProductionEdit(target,p,'audio-editor','midi-stems',guard);
+    if(!marker||marker.requestKey!==owner.requestKey)return;
+    const parts=marker.parts;
+    if(!Array.isArray(parts)||!parts.length||parts.length>owner.ids.length||
+        parts.at(-1).editId!==marker.editId)throw Error('midi-stem-batch-invalid');
+    const edits=p.songVersions.edits.filter(e=>e.source==='audio-editor').slice(-parts.length);
+    const assets=activeLongWavAssets(p);
+    for(const [index,part] of parts.entries()){
+      const asset=assets.find(a=>a.id===part.assetId);
+      if(part.trackId!==owner.ids[index]||edits[index]?.id!==part.editId||
+          asset?.midiRender?.stemTrackId!==part.trackId||
+          await editSignature(asset,guard)!==part.resultKey)throw Error('midi-stem-batch-stale');
+      await pcmLoadLongWav(p.projectId,asset.id,guard);
+    }
+    if(JSON.stringify(await target.get(p.projectId))!==JSON.stringify(p))throw Error('midi-render-storage-conflict');
+    guard();
+    owner.marker=marker;
+    for(const {trackId,assetId} of parts)completed.push({trackId,assetId});
+  }
   async function midiRenderStems(id,trackIds,{reuse=false}={}){
     if(midiStemBatch||workspaceBusy()||lyricsEditor.busy||finalExport.busy||shutdownPromise)return{ok:false,error:'midi-stem-batch-busy'};
     const p=state.projects.find(p=>p.projectId===id);
     if(!p||!Array.isArray(trackIds)||!trackIds.length||trackIds.length>32||new Set(trackIds).size!==trackIds.length||trackIds.some(id=>typeof id!=='string'||!p.midiData?.tracks?.some(t=>t.id===id&&!t.muted&&t.notes?.length)))return{ok:false,error:'midi-stem-batch-selection'};
-    const owner={reuse},token=pcmEditor.generation,target=repository,completed=[];
+    const owner={reuse,ids:[...trackIds]},token=pcmEditor.generation,target=repository,completed=[];
     let baseline=JSON.stringify(p);midiStemBatch=owner;
     try{
-      for(const trackId of trackIds){
-        if(token!==pcmEditor.generation||target!==repository||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)throw Error('midi-stem-batch-cancelled-or-stale');
+      const guard=()=>{
+        if(token!==pcmEditor.generation||target!==repository||shutdownPromise||state.dirty||
+           midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting||
+           archiveTransfer.busy||vocalBusy()||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)
+          throw Error('midi-stem-batch-cancelled-or-stale');
+      };
+      if(!reuse&&tracksPendingEdits(target)){
+        pcmEditor.busy=true;
+        try{await prepareStemBatch(target,p,owner,completed,guard)}finally{pcmEditor.busy=false}
+      }
+      const resumed=completed.length;
+      for(const trackId of owner.ids.slice(resumed)){
+        guard();
         const result=await midiRenderForMix(id,trackId,owner);
         if(!result.ok)throw Error(result.error);
+        if(result.refreshPending)throw Error('保存済みの曲を読み直してから再開してください。');
         completed.push({trackId,assetId:result.assetId});baseline=JSON.stringify(result.project);
       }
-      pcmEditor.message=`Stem保存 ${completed.length}/${trackIds.length}。Sourcesで選択できます。`;
-      return{ok:true,completed};
-    }catch(error){pcmEditor.message=`Stem保存 ${completed.length}/${trackIds.length}。保存済み成果は保持しました：${error.message}`;return{ok:false,error:error.message,completed}}
+      guard();
+      pcmEditor.message='Stem保存 '+completed.length+'/'+owner.ids.length+'。'+
+        (resumed?'保存済みの'+resumed+'件を確認しました。':'')+'Sourcesで選択できます。';
+      return await acknowledgeProductionEdit(target,owner.marker,{ok:true,completed,...(resumed?{resumed}:{})});
+    }catch(error){pcmEditor.message=`Stem保存 ${completed.length}/${owner.ids.length}。保存済み成果は保持しました：${error.message}`;return{ok:false,error:error.message,completed}}
     finally{if(midiStemBatch===owner)midiStemBatch=null;requestPaint()}
   }
   // Bounded snapshot checks during expensive PCM loops; publication always
@@ -7578,11 +7631,20 @@
       updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name,size:blob.size,frames:result.frames,sampleRate:48000,channels:2,hashes,midiRender:{sourceRevision:p.revision,trackIds:result.trackIds,noteCount:result.noteCount,seconds:result.seconds,tail:result.tail,...(gain<1?{gainStage:{inputPeak:peak,gainDb:20*Math.log10(gain)}}:{}),...(trackId===null||group?{}:{stemTrackId:trackId,...(sourceFingerprint?{sourceFingerprint}:{})})}}];
       updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('midi-render-invalid-project');
-      const marker=await renderedEditReceipt(updated,'midi-render',retry.requestKey,verify);
+      const action=batchOwner?'midi-stems':'midi-render';
+      const marker=await renderedEditReceipt(updated,action,batchOwner?.requestKey||retry.requestKey,verify);
+      if(batchOwner&&marker){
+        const {editId,assetId,resultKey}=marker;
+        marker.parts=[...(batchOwner.marker?.parts||[]),{trackId,assetId,editId,resultKey}];
+      }
       const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,verify,marker);
       if(committed!==updated||target!==repository||token!==pcmEditor.generation||!snapshot(true)||state.dirty||midiEditorHasPendingChanges())return{ok:true,committed:true,refreshPending:true,project:committed,assetId};
       state.projects=state.projects.map(v=>v.projectId===id?updated:v);finalInvalidate();
       pcmEditor.message='MIDI演奏音を保存しました。Mix・Long Mastering・ExportのSourcesで選択できます。完全復元にはFull WAV Archiveを使ってください。';
+      if(batchOwner){
+        batchOwner.marker=marker;
+        return {ok:true,project:updated,assetId};
+      }
       return await acknowledgeProductionEdit(target,marker,{ok:true,project:updated,assetId});
     }catch(error){pcmEditor.message='音声化できません：'+error.message;return{ok:false,error:error.message}}
     finally{pcmEditor.busy=false;requestPaint()}
@@ -7663,7 +7725,10 @@
       if(!validateProject(updated).valid)throw Error('arrangement-wav-history-invalid');
       const receipt=updated.songVersions?.edits?.findLast(edit=>edit.revision===updated.revision);
       const committed=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
-      if(target===repository&&committed===updated){state.projects=state.projects.map(project=>project.projectId===id?updated:project);finalInvalidate();}
+      if(target!==repository||committed!==updated||state.dirty||midiEditorHasPendingChanges()||
+          JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
+        return {ok:true,committed:true,refreshPending:true,project:committed};
+      state.projects=state.projects.map(project=>project.projectId===id?updated:project);finalInvalidate();
       return {ok:true,project:committed};
     }catch(error){return {ok:false,error:error.message};}
     finally{pcmEditor.busy=false;requestPaint();}

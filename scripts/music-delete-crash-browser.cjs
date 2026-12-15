@@ -2257,10 +2257,11 @@ test('full preset library recovers its last pending copy and rejects a distinct 
 
 // Save through the public handlers. Hold a successful request open in its
 // transaction, or stop after the strict commit before the handler can see it.
-for(const action of ['add','replace','render','register','apply','batch','undo','long','score','vocalMix'])
+for(const action of ['add','replace','render','register','apply','batch','undo','long','score','vocalMix','correction','wavUndo','wavRedo'])
 test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout:120000},async()=>{
  const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
- const vocal=['score','vocalMix'].includes(action),audio=vocal||['long','add','replace','render'].includes(action),id='arrangement-recovery';
+ const history=['wavUndo','wavRedo'].includes(action);
+ const vocal=['score','vocalMix','correction'].includes(action),audio=history||vocal||['long','add','replace','render'].includes(action),id='arrangement-recovery';
  const entry={id:'confirmed',name:'Fixture Piano',kind:'logic',family:'piano',version:'fixture-only',
   method:'patch',reference:'Fixture.patch',preset:'Fixture',machineId:'local-mac',installed:true,
   verifiedAt:'2026-10-24',range:[21,108],tags:['温かい'],roles:[]};
@@ -2277,11 +2278,23 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
     const p=await repo.get(id);
     if(command==='add'||command==='replace')app.state.midiEditor=MusicStudioEditor.createSession(p);
     const invoke=()=>{
+     if(command==='wavUndo'||command==='wavRedo')
+      return app.stepArrangementWav(id,command==='wavUndo'?-1:1,p.longWavAssets.at(-1).id);
      if(command==='vocalMix')return app.vocalPublishForMix(id,p.longWavAssets[0].id);
-     if(command==='score'||command==='long'){
+     if(command==='score'||command==='long'||command==='correction'){
       const pcm=Float32Array.from({length:8000},(_,i)=>.22*Math.sin(2*Math.PI*240*i/8000));
       const file=new File([app.vocalWav([pcm],8000).blob],'take.wav',{type:'audio/wav'});
       if(command==='score')return app.importScoreVocal(file,id,p.syllableAssignments[0].id,'score-zero',{gainDb:-3});
+      if(command==='correction'){
+       const project=structuredClone(p),row=project.syllableAssignments[0],before=row.assignments[0];
+       const after={...before,pitch:65,token:'う',lyric:'海'};
+       row.assignments[0]=after;row.reading=row.assignments.map(a=>a.token).join(' ');
+       project.midiData.tracks[0].notes[0].pitch=after.pitch;
+       const preview={project,assetId:p.longWavAssets[0].id,baseline:JSON.stringify(p),
+        patch:{recordId:row.id,noteId:before.noteId,before,after}};
+       return app.importScoreVocal(file,id,row.id,'score-zero',
+        {generationRange:{startMeasure:1,endMeasure:1},localSinsy:true,compactRange:true},preview);
+      }
       app.pcmOpen(id);return app.pcmImportLongFile(file,id);
      }
      if(command==='render')return app.midiRenderForMix(id,'piano');
@@ -2311,7 +2324,8 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
       return r;
      };
     }else if(phase==='after'||phase==='lost'){
-     const method=audio?'putLongWav':'compareAndPut',write=repo[method].bind(repo);
+     const method=audio&&!['wavUndo','wavRedo'].includes(command)?'putLongWav':'compareAndPut';
+     const write=repo[method].bind(repo);
      repo[method]=async(...args)=>{
       await write(...args);
       if(phase==='lost')throw Error('lost production commit acknowledgement');
@@ -2323,6 +2337,7 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
      return;
     }
     const result=await invoke();
+    if(phase==='stale')return result;
     if(!result?.ok)throw Error(result?.error||'missing save result');
     return {assetId:result.assetId,reused:Boolean(result.alreadySaved)};
    },{id,entry,command,phase,audio});
@@ -2332,15 +2347,17 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
    let p=app.makeProject({projectId:id,projectName:'Recovery',bpm:120,midiData:{
     version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},editor:{measureCount:2},
     tracks:[{id:'piano',name:'Piano',role:'piano',part:'melody',channel:1,notes}]}});
-   if(action==='score'||action==='vocalMix')p=app.adoptLyricsAssignment(p,app.lyricsAssignmentPreview(p,
+   if(['score','vocalMix','correction'].includes(action))p=app.adoptLyricsAssignment(p,app.lyricsAssignmentPreview(p,
     {trackId:'piano',fromNote:1,toNote:2,text:'あい',reading:'あ い'}));
    if(!audio&&action!=='register')p=NovaLogicInstruments.register(p,entry);
    await repo.put(p);await app.refresh();
    if(!(await app.productionSessionSave(id,'start','Recovery')).ok||
       !(await app.productionDaySave(id,'2026-12-16','Recovery')).ok)throw Error('history setup failed');
   },{id,entry,action,audio});
-  if(action==='vocalMix')await run('score');
-  if(action==='replace')await run('add');
+  if(action==='vocalMix'||action==='correction')await run('score');
+  if(action==='replace'||history)await run('add');
+  if(history)await run('replace');
+  if(action==='wavRedo')await run('wavUndo');
   if(action==='undo'){await run('apply');await run('batch')}
   const before=await snapshot(page),source=await get();
   for(const phase of ['before','after']){
@@ -2357,17 +2374,35 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
   assert.equal(edit.sessionId,v.sessions[0].id);
   assert.deepEqual(v.days,source.songVersions.days);
   const durable=await snapshot(page);
-  assert.equal(durable.settings.filter(x=>x.id==='pending-edit:'+edit.id).length,1);
-  const retry=await run(action);
-  assert.equal(retry.reused,true);
+  if(history){
+   // Undo/Redo are addressed to a particular asset. Never move the cursor
+   // again or apply the old request to a different asset on replay.
+   const stale=await run(action,'stale');
+   assert.equal(stale.ok,false);
+   assert.match(stale.error,/WAV編曲履歴が変わりました/);
+   assert.deepEqual(await snapshot(page),durable);
+   assert.equal(saved.longWavAssets.at(-1).arrangementSource.historyState,action==='wavUndo'?'undone':'active');
+   assert.deepEqual(saved.longWavAssets[0],source.longWavAssets[0]);
+   assert.deepEqual(saved.longWavAssets.map(a=>a.id),source.longWavAssets.map(a=>a.id));
+  }else{
+   assert.equal(durable.settings.filter(x=>x.id==='pending-edit:'+edit.id).length,1);
+  }
+  const retry=history?null:await run(action);
+  if(retry)assert.equal(retry.reused,true);
   assert.deepEqual(await get(),saved);
   assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
-  if(audio){
-   assert.equal(saved.longWavAssets.length,action==='replace'||action==='vocalMix'?2:1);
+  if(audio&&!history){
+   assert.equal(saved.longWavAssets.length,['replace','vocalMix','correction'].includes(action)?2:1);
    assert.equal(retry.assetId,saved.longWavAssets.at(-1).id);
    if(vocal){
     assert.deepEqual(saved.syllableAssignments,source.syllableAssignments);
-    assert.equal(saved.vocalWorkspace.selectedAssetId,saved.longWavAssets[0].id);
+    assert.equal(saved.vocalWorkspace.selectedAssetId,saved.longWavAssets[action==='correction'?1:0].id);
+    if(action==='correction'){
+     const patch=saved.longWavAssets[1].vocalTake.scoreSource.noteCorrection;
+     assert.equal(patch.before.pitch,60);
+     assert.equal(patch.after.pitch,65);
+     assert.equal(patch.after.token,'う');
+    }
     assert.equal(saved.longWavAssets[0].vocalTake.edits.at(-1).gainDb,-3);
     if(action==='vocalMix')assert.deepEqual(saved.longWavAssets[1].vocalRender.sourceHashes,saved.longWavAssets[0].hashes);
    }
@@ -2383,7 +2418,7 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
     },{id,original,copy});
     assert.deepEqual(samples,[true,true,true]);
    }
-  }else{
+  }else if(!audio){
    const w=saved.logicInstruments;
    assert.equal(w.registry.entries.length,1);
    assert.equal(w.history.filter(h=>!h.undone).length,action==='register'?0:1);
@@ -2410,16 +2445,90 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
   },id);
   assert.equal(recovered,true);
   if(action!=='register'){
-   const next=await run(action,'lost');
+   const next=await run(history?(action==='wavUndo'?'wavRedo':'wavUndo'):action,'lost');
    assert.equal(next.reused,false);
    const project=await get();
    assert.equal(project.revision,saved.revision+1);
    assert.notEqual(project.songVersions.edits.at(-1).id,edit.id);
-   if(audio)assert.notEqual(next.assetId,retry.assetId);
+   if(history)assert.deepEqual(project.longWavAssets,source.longWavAssets);
+   else if(audio)assert.notEqual(next.assetId,retry.assetId);
    if(action==='apply')assert.equal(project.midiData.tracks[0].notes[0].velocity,51);
    if(action==='undo')assert.equal(project.midiData.tracks[0].notes[0].velocity,80);
    assert.equal((await snapshot(page)).settings.some(x=>x.id.startsWith('pending-edit:')),false);
   }
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+// Stop after the first track, during the second write, then after the final
+// commit. A failed second transaction must leave the first receipt intact.
+test('selected stems resume the verified prefix across three SIGKILL boundaries',{timeout:120000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ const id='stem-recovery';
+ try{
+  let page=await open();
+  await page.evaluate(async id=>{
+   const tracks=['piano','second'].map((name,i)=>({id:name,name,role:i?'bass':'piano',part:i?'bass':'melody',
+    channel:i,notes:[{id:'n'+i,pitch:i?48:60,startTick:0,durationTicks:120,velocity:80}]}));
+   const p=app.makeProject({projectId:id,projectName:'Two stems',bpm:120,midiData:{
+    version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},editor:{measureCount:2},tracks}});
+   await repo.put(p);await app.refresh();
+   if(!(await app.productionSessionSave(id,'start','Stems')).ok||
+      !(await app.productionDaySave(id,'2026-12-16','Recording')).ok)throw Error('history setup failed');
+  },id);
+  const read=()=>page.evaluate(id=>repo.get(id),id),original=await read();
+  async function interrupt(phase){
+   await page.evaluate(async({id,phase})=>{
+    await app.refresh();
+    if(phase==='during'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const r=put.apply(this,arguments);
+      if(value.projectId===id&&value.longWavAssets?.length===2){
+       const hold=()=>{this.get(id).onsuccess=hold};
+       r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return r;
+     };
+    }else{
+     const write=repo.putLongWav.bind(repo);
+     repo.putLongWav=async(...args)=>{await write(...args);window.held=true;await new Promise(()=>{})};
+    }
+    void app.midiRenderStems(id,['piano','second']).then(r=>window.unexpected=r.error||'no interruption');
+   },{id,phase});
+   await page.waitForFunction(()=>window.held||window.unexpected);
+   assert.equal(await page.evaluate(()=>window.held||window.unexpected),true);
+   await stop();page=await open();
+  }
+  await interrupt('first');
+  const first=await read(),partial=await snapshot(page);
+  assert.equal(first.longWavAssets.length,1);
+  assert.equal(first.longWavAssets[0].midiRender.stemTrackId,'piano');
+  await interrupt('during');
+  assert.deepEqual(await snapshot(page),partial);
+  await interrupt('last');
+  const both=await read(),edits=both.songVersions.edits;
+  assert.deepEqual(both.longWavAssets.map(a=>a.midiRender.stemTrackId),['piano','second']);
+  assert.deepEqual(both.longWavAssets[0],first.longWavAssets[0]);
+  assert.equal(both.revision,original.revision+2);
+  assert.equal(edits.length,(original.songVersions.edits||[]).length+2);
+  assert.deepEqual(both.songVersions.days,original.songVersions.days);
+  assert.ok(edits.slice(-2).every(e=>e.sessionId===original.songVersions.sessions[0].id&&e.source==='audio-editor'));
+  const pending=async()=> (await snapshot(page)).settings.filter(row=>row.id.startsWith('pending-edit:'));
+  assert.deepEqual((await pending()).map(row=>row.editId),[edits.at(-1).id]);
+  const run=()=>page.evaluate(async id=>{await app.refresh();return app.midiRenderStems(id,['piano','second'])},id);
+  const recovered=await run();
+  assert.equal(recovered.ok,true,recovered.error);
+  assert.equal(recovered.resumed,2);
+  assert.deepEqual(recovered.completed.map(row=>row.assetId),both.longWavAssets.map(a=>a.id));
+  assert.deepEqual(await read(),both);
+  assert.deepEqual(await pending(),[]);
+  const next=await run();
+  assert.equal(next.ok,true,next.error);
+  assert.equal(new Set((await read()).longWavAssets.map(a=>a.id)).size,4);
+  assert.deepEqual(await pending(),[]);
  }finally{
   await stop();fs.rmSync(dir,{recursive:true,force:true});
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});

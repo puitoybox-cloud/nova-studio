@@ -246,11 +246,15 @@ MS30-A02は継続。編曲WAVの追加・差替について、[既存の編曲�
 
 書き込み中と確定直後にそれぞれChromiumを強制終了した。前者で保存前の全ストア、後者で再試行後の曲、編集中のセッション、日次記録、編集履歴を照合した。復元先では曲と音声に新しいIDを発行する。未確認の操作は端末の設定ストアだけで管理する。
 
-さらに長時間WAVの取り込み、譜面に合わせた歌声WAVの取り込み、編集済み歌声のMix用保存にも同じ中断試験を追加した。欠損音声の再登録は確定通知の消失後に保存内容を照合する。歌声の音量指定が異なる場合は別操作として扱い、保存済みの音声が破損していれば再利用しない。実行結果はPRの最新コミットの検査を参照。
+さらに長時間WAVの取り込み、譜面に合わせた歌声WAVの取り込み、編集済み歌声のMix用保存にも同じ中断試験を追加した。欠損音声の再登録は確定通知の消失後に保存内容を照合する。歌声の音量指定が異なる場合は別操作として扱い、保存済みの音声が破損していれば再利用しない。[54b150dの中断試験](https://github.com/puitoybox-cloud/nova-studio/actions/runs/49662541031/job/152964773214) は追加分を含む57件が成功した。[Nodeの全体回帰](https://github.com/puitoybox-cloud/nova-studio/actions/runs/49662540951/job/152964770635) は3,113件成功。以下の追加試験はPRの最新コミットの検査を参照。
+
+選択した楽器をまとめて保存する場合は、確定した最後の音源と同じトランザクションで、保存済み楽器の順序、音源ID、編集ID、照合値を記録する。再開時にMIDI、使用するサンプル、選択順、各WAVの情報と実データを検証し、残る楽器から続ける。2楽器の1つ目の確定後、2つ目の書き込み中、2つ目の確定直後を順に中断するテストを追加した。通常の再保存は別の音源になる。
+
+編曲WAVのUndo・Redoは操作対象のIDを指定する。再起動後、前のIDに対する同じ操作は拒否し、他の音源に操作を移さない。音符修正を伴う歌声候補は、元テイクと修正内容を照合し、元の譜面と歌詞を保持する。ここで使う音声は固定の試験データで、発音や歌唱品質の評価は含まない。
 
 ```sh
-node --test --test-name-pattern='audio or Logic save recovers' scripts/music-delete-crash-browser.cjs
+node --test --test-name-pattern='audio or Logic save recovers|selected stems resume' scripts/music-delete-crash-browser.cjs
 node --test --test-name-pattern='recovering a missing WAV|pending vocal import' tests/music-studio-score-vocal-return.test.js
 ```
 
-MS30-A02は継続。今回の直接操作から、連続書き出し中の途中再開、編曲のUndo・Redo、音符修正を伴う再生成の全中断箇所まで合格とは判定しない。Logic Pro本体、Intel Macでの保存や外付けドライブは別途検証する。
+MS30-A02は継続。今回の試験は操作ごとに行い、全保存経路で制作履歴と保存内容が一致するかの判定は別途行う。Logic Pro本体、Intel Macでの保存や外付けドライブは未検証。
