@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.278';
+  const ASSET_VERSION='1.4.279';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -7850,6 +7850,42 @@
     try{await target.acknowledgeExport(id);return result}
     catch{return {...result,acknowledgementPending:true}}
   }
+  async function recoverPackageDelivery(id,c,target,token,handle,file){
+    if(!target.pendingExport||!['Package.zip','Manifest.json'].includes(file.name))return null;
+    const guard=()=>finalDeliveryGuard(id,c,target,token);
+    const project=state.projects.find(p=>p.projectId===id);
+    const last=project.finalExportDeliveries?.at(-1);
+    if(last?.completion!=='file-written-verified'||last.name!==handle.name)return null;
+    const edit=project.songVersions?.edits?.find(e=>e.id===last.editId);
+    const session=project.songVersions?.sessions?.find(s=>!s.endedAt);
+    if(edit?.source!=='final-export'||edit.sessionId!==session?.id)return null;
+    const marker=await target.pendingExport(last.id);
+    guard();
+    if(!marker||marker.deliveryId!==last.id||marker.editId!==edit.id||marker.output!==file.name||
+       !Number.isSafeInteger(marker.sourceRevision)||marker.sourceRevision<0||marker.sourceRevision>=edit.revision)return null;
+
+    // A delivery itself advances the project revision. Rebuild the prior
+    // candidate without changing the current preview. All other fields and
+    // the actual WAV/MIDI bytes must still reproduce the original digest.
+    const manifest=clone(c.manifest);
+    manifest.sourceRevision=manifest.handoff.sourceRevision=marker.sourceRevision;
+    const blob=new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'});
+    const prior=file.name==='Manifest.json'?blob:await finalZip(
+      c.files.map(item=>item.name==='Manifest.json'?{...item,blob}:item),guard);
+    if(prior.size!==last.size||!marker.key||
+       await exportRetryKey(id,handle,{name:file.name,blob:prior},guard)!==marker.key)return null;
+    guard();
+    await verifySavedFile(handle,prior,'前回の保存後にファイルが変更されました。別の保存先を選んでください。');
+    if(JSON.stringify(await target.get(id))!==c.baseline)throw Error('final-storage-conflict');
+    guard();
+    const result=await acknowledgeDelivery(target,last.id,{ok:true,alreadySaved:true,historySaved:true,
+      name:last.name,size:last.size,completion:last.completion});
+    if(repository===target&&token===finalExport.generation){
+      finalExport.message='前回の保存内容を照合しました。ファイルと履歴は変更していません。'+
+        (result.acknowledgementPending?'完了確認は保留中です。':'');
+    }
+    return result;
+  }
   async function finalRecordDelivery(id,c,target,token,delivery,handle,file){
     const guard=()=>finalDeliveryGuard(id,c,target,token);guard.registerAbort=a=>{finalExport.abort=a};guard.clearAbort=()=>{finalExport.abort=null};guard();
     const previous=state.projects.find(p=>p.projectId===id);
@@ -7872,13 +7908,14 @@
     finalDeliveryValidate(p.finalExportDeliveries);versionTouch(p);
     automaticEditRecord(previous,p,'final-export');
     entry.editId=p.songVersions.edits.at(-1).id;
-    const pending=key?{key,deliveryId:entry.id,editId:entry.editId}:undefined;
+    const pending=key?{key,deliveryId:entry.id,editId:entry.editId,output:file.name,
+      sourceRevision:c.manifest.sourceRevision}:undefined;
     const result=await finalPublish(c,target,p,guard,pending);
     return pending?acknowledgeDelivery(target,entry.id,result):result;
   }
   async function finalDownload(id,name='Package.zip',chooseDestination=false){
     if(finalExport.busy||pcmEditor.busy||state.dirty||midiEditorHasPendingChanges()||vocalBusy()||archiveTransfer.busy||shutdownPromise)return{ok:false,error:'final-production-busy'};
-    let c,file,handle,writable,completion,outputName;const target=repository,token=finalExport.generation;
+    let c,file,handle,writable,completion,outputName,writeStarted=false;const target=repository,token=finalExport.generation;
     try{
       c=finalCandidate(id);finalDeliveryGuard(id,c,target,token);file=name==='Package.zip'?{name,blob:c.zip}:c.files.find(f=>f.name===name);if(!file)throw Error('final-file-missing');outputName=safeFileName(state.projects.find(p=>p.projectId===id).projectName,80,'Song')+'_'+name;
       // Invoke the chooser within the initiating click, before any asynchronous storage read.
@@ -7886,6 +7923,10 @@
       finalExport.busy=true;pcmEditor.busy=true;requestPaint();if(picker)handle=await picker;finalDeliveryGuard(id,c,target,token);
       if(JSON.stringify(await target.get(id))!==c.baseline)throw Error('final-storage-conflict');finalDeliveryGuard(id,c,target,token);
       if(handle){
+        const recovered=await recoverPackageDelivery(id,c,target,token,handle,file);
+        if(recovered)return recovered;
+        finalDeliveryGuard(id,c,target,token);
+        writeStarted=true;
         writable=await handle.createWritable();finalDeliveryGuard(id,c,target,token);await writable.write(file.blob);finalDeliveryGuard(id,c,target,token);await writable.close();writable=null;
         await verifySavedFile(handle,file.blob,'final-file-verification-failed');
         outputName=handle.name;completion='file-written-verified';
@@ -7903,7 +7944,7 @@
       if(!refreshPending&&repository===target&&token===finalExport.generation)finalExport.message=(completion==='file-written-verified'?'Save as（選択したファイルへ保存・内容照合済み）。':'Download（ブラウザへ依頼済み・保存先と完了は確認できません）。')+(historySaved?'履歴を保存しました。':'履歴を保存できません：'+historyError);
       if(acknowledgementPending&&!refreshPending&&repository===target&&token===finalExport.generation)finalExport.message+='完了確認が保留中です。同じ保存先への再試行で履歴を確認します。';
       return{ok:true,name:outputName,size:file.blob.size,completion,historySaved,...(acknowledgementPending?{acknowledgementPending:true}:{}),...(refreshPending?{refreshPending:true}:{}),...(historyError?{historyError}:{})};
-    }catch(e){if(writable)try{await writable.abort()}catch(_){}finalExport.message=e.name==='AbortError'?'Cancel（保存先の選択を取り消しました）':'書き出しできません：'+e.message;return{ok:false,error:e.message,...(handle?{fileMayHaveChanged:true}:{})}}
+    }catch(e){if(writable)try{await writable.abort()}catch(_){}finalExport.message=e.name==='AbortError'?'Cancel（保存先の選択を取り消しました）':'書き出しできません：'+e.message;return{ok:false,error:e.message,...(writeStarted?{fileMayHaveChanged:true}:{})}}
     finally{finalExport.abort=null;finalExport.busy=false;pcmEditor.busy=false;requestPaint()}
   }
   function finalSubmit(event,id){

@@ -1463,14 +1463,17 @@ test('settings-only recovery preserves revocations and usage across both SIGKILL
  }
 });
 
-for(const output of ['Master.wav','Mix.wav','Instrumental.wav','Instrument-1.wav','Vocal-Stem.wav','Vocal-2.wav'])
+for(const output of ['Master.wav','Mix.wav','Instrumental.wav','Instrument-1.wav','Vocal-Stem.wav','Vocal-2.wav','Song.mid'])
 test(output+' survives a partial stream, closed stream and lost commit response without dropping distinct saves',{timeout:120000},async()=>{
  const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
  try{
   let page=await open();
   const id='export-restart';
   await page.evaluate(async id=>{
-   let p=app.makeProject({projectId:id,projectName:'Export',bpm:120});
+   let p=app.makeProject({projectId:id,projectName:'Export',songTitle:'Export',bpm:120,midiData:{
+    version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},
+    tracks:[{id:'melody',part:'melody',channel:1,notes:[{id:'note-1',pitch:60,startTick:0,durationTicks:480,velocity:75}]}]
+   }});
    const tone={sampleRate:48000,channels:[Array.from({length:24000},(_,i)=>.02*Math.sin(2*Math.PI*997*i/48000))]};
    p=app.pcmImport(p,tone,'Piano.wav');
    p=app.pcmImport(p,{sampleRate:48000,channels:[tone.channels[0].map(x=>x*.5)]},'Voice.wav');
@@ -1491,7 +1494,7 @@ test(output+' survives a partial stream, closed stream and lost commit response 
     window.exportName=output;
     await app.refresh();
     const p=await repo.get(id);
-    const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:false,
+    const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:output==='Song.mid',
      routes:p.pcmMix.assets.map((s,i)=>({key:'pcm:'+s.id,role:i?'vocal':'instrument',startSeconds:0,gainDb:0,muted:false}))};
     const preview=await app.finalPreview(id,plan);
     if(!preview.ok)throw Error(preview.error);
@@ -1581,7 +1584,7 @@ test(output+' survives a partial stream, closed stream and lost commit response 
    const archive=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
    if(!archive.ok)throw Error(archive.error);
    const copy=archive.projects[0];
-   return {same:JSON.stringify(copy.pcmMix)===JSON.stringify(p.pcmMix),deliveries:copy.finalExportDeliveries,history:copy.songVersions};
+   return {same:JSON.stringify(copy.pcmMix)===JSON.stringify(p.pcmMix)&&JSON.stringify(copy.midiData)===JSON.stringify(p.midiData),deliveries:copy.finalExportDeliveries,history:copy.songVersions};
   },id);
   assert.equal(restored.same,true);assert.deepEqual(restored.deliveries,fresh.deliveries);assert.deepEqual(restored.history,fresh.history);
  }finally{
@@ -1656,6 +1659,123 @@ test(action+' preserves a single decision across both SIGKILL boundaries and sta
   assert.deepEqual(result.management.billing.history.map(e=>[e.id,e.outcome,e.amount]),[['usage',...expected[action]]]);
   await stop();page=await open();
   assert.deepEqual((await snapshot(page)).settings[0].productionManagement,result.management);
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+for(const output of ['Package.zip','Manifest.json'])
+test(output+' confirms the previous revision only when all delivered bytes still match',{timeout:120000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  await page.evaluate(async()=>{
+   const p=app.makeProject({projectId:'package-test',projectName:'Before',songTitle:'Song'});
+   p.songTitle='Song';
+   const tone={sampleRate:48000,channels:[Array.from({length:24000},(_,i)=>.02*Math.sin(i/7))]};
+   const project=app.pcmImport(p,tone,'Keyboard.wav');
+   project.revision=9;
+   await repo.put(project);
+  });
+  async function preview(gain=0){
+   return page.evaluate(async({output,gain})=>{
+    await app.refresh();
+    const id='package-test',p=await repo.get(id);
+    const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:false,
+     routes:[{key:'pcm:'+p.pcmMix.assets[0].id,role:'instrument',startSeconds:0,gainDb:gain,muted:false}]};
+    const r=await app.finalPreview(id,plan);
+    if(!r.ok)throw Error(r.error);
+    const file=output==='Package.zip'?r.candidate.zip:r.candidate.files.find(f=>f.name===output).blob;
+    const handle=await (await navigator.storage.getDirectory()).getFileHandle(output,{create:true});
+    window.showSaveFilePicker=async()=>handle;
+    window.digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))).join(',');
+    window.readDigest=async()=>digest(await handle.getFile());
+    window.savePackage=()=>app.finalDownload(id,output,true);
+    window.writes=0;
+    const create=handle.createWritable.bind(handle);
+    handle.createWritable=async()=>{window.writes++;return create()};
+    return digest(file);
+   },{output,gain});
+  }
+  const first=await preview();
+  const original=await snapshot(page);
+  const empty=await page.evaluate(()=>readDigest());
+  for(const phase of ['partial','closed','committed']){
+   await page.evaluate(phase=>{
+    const hold=()=>{window.held=true;return new Promise(()=>{})};
+    if(phase==='partial'){
+     const picker=window.showSaveFilePicker;
+     window.showSaveFilePicker=async()=>{
+      const handle=await picker(),create=handle.createWritable.bind(handle);
+      handle.createWritable=async()=>{
+       const stream=await create(),write=stream.write.bind(stream);
+       stream.write=async blob=>{await write(blob.slice(0,Math.floor(blob.size/2)));return hold()};
+       return stream;
+      };
+      return handle;
+     };
+    }else{
+     const put=repo.compareAndPut.bind(repo);
+     repo.compareAndPut=async(...args)=>{if(phase==='committed')await put(...args);return hold()};
+    }
+    void savePackage().then(r=>window.unexpected=r);
+   },phase);
+   await page.waitForFunction(()=>window.held||window.unexpected);
+   assert.ok(await page.evaluate(()=>window.held));
+   await stop();page=await open();
+   if(phase!=='committed'){
+    assert.equal(await preview(),first);
+    assert.equal(await page.evaluate(()=>readDigest()),phase==='partial'?empty:first);
+    assert.deepEqual(await snapshot(page),original);
+   }
+  }
+  const previous=await page.evaluate(async()=>{
+   const p=await repo.get('package-test');
+   await repo.compareAndPut({...p,projectName:'After',revision:p.revision+1},JSON.stringify(p));
+   return p.finalExportDeliveries;
+  });
+  assert.equal(previous.length,1);
+  assert.notEqual(await preview(),first);
+  const result=await page.evaluate(async()=>{
+   const r=await savePackage(),p=await repo.get('package-test');
+   return {r,history:p.finalExportDeliveries,name:p.projectName,writes,hash:await readDigest()};
+  });
+  assert.equal(result.r.historySaved,true,result.r.error);
+  assert.equal(result.history.length,1,'retry duplicated the pending delivery');
+  assert.equal(result.writes,0);
+  assert.equal(result.hash,first);
+  assert.equal(result.name,'After');
+  assert.deepEqual(result.history,previous);
+  const next=await preview();
+  await page.evaluate(()=>{repo.acknowledgeExport=async()=>{throw Error('offline')}});
+  assert.equal((await page.evaluate(()=>savePackage())).acknowledgementPending,true);
+  assert.equal(await page.evaluate(()=>readDigest()),next);
+  const changed=await preview(-6);
+  assert.notEqual(changed,next);
+  assert.equal((await page.evaluate(()=>savePackage())).historySaved,true);
+  assert.equal(await page.evaluate(()=>readDigest()),changed);
+  assert.equal(await page.evaluate(async()=>(await repo.get('package-test')).finalExportDeliveries.length),3);
+  await preview(-6);
+  await page.evaluate(async()=>{
+   const h=await showSaveFilePicker(),w=await h.createWritable();await w.write('changed outside');await w.close();
+  });
+  const mismatch=await page.evaluate(()=>savePackage());
+  assert.equal(mismatch.ok,false);
+  assert.match(mismatch.error,/前回の保存後/);
+  assert.equal(mismatch.fileMayHaveChanged,undefined);
+  const restored=await page.evaluate(async()=>{
+   const p=await repo.get('package-test');
+   const archive=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+   if(!archive.ok)throw Error(archive.error);
+   const copy=archive.projects[0];
+   return {samePCM:JSON.stringify(p.pcmMix)===JSON.stringify(copy.pcmMix),
+    sameHistory:JSON.stringify(p.songVersions)===JSON.stringify(copy.songVersions),
+    sameDeliveries:JSON.stringify(p.finalExportDeliveries)===JSON.stringify(copy.finalExportDeliveries),
+    count:copy.finalExportDeliveries.length};
+  });
+  assert.deepEqual(restored,{samePCM:true,sameHistory:true,sameDeliveries:true,count:3});
+  assert.equal(await page.evaluate(async()=> (await (await showSaveFilePicker()).getFile()).text()),'changed outside');
  }finally{
   await stop();fs.rmSync(dir,{recursive:true,force:true});
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
