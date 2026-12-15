@@ -236,3 +236,21 @@ node --test --test-name-pattern='pending model|pending reservation|delayed manag
 ```
 
 MS30-A02は継続。編曲WAVの追加・差替について、[既存の編曲試験](../../scripts/music-arrangement-wav-browser.cjs) のUndo・Redo・復元に加え、保存途中と確定直後の強制終了後に同じ候補を再採用し、音源IDと編集IDが重複しないことを照合する必要がある。Logic用音源の登録・割付も[通常のブラウザー試験](../../scripts/music-logic-instruments-browser.js)と中断試験を区別する。この2経路を今回確認した音色プリセットの結果で代用しない。MS22-A04の物理保存先は引き続き実機確認が必要。
+
+## 2026年12月16日 JST　音声の保存とLogic用音源の編集
+
+[Draft PR #747 の中断試験](https://github.com/puitoybox-cloud/nova-studio/actions/runs/49660970417/job/152959152450) で、コミット a3dd751 の強制終了試験54件が成功した。次の7件は今回の追加分。
+
+- 編曲WAVの追加、選択範囲の差し替え、MIDIからのMix用WAV生成。再試行時の音源ID、履歴ID、MIDIと復元した音声のSHA-256を照合した。差し替え対象より前の音声は元データと一致した。
+- Logic用音源の登録、個別割付、一括割付、取り消し。保存済みのベロシティ64が再試行で51に変わる不具合を修正した。確認後に改めて同じ変更を行うと51になる。
+
+書き込み中と確定直後にそれぞれChromiumを強制終了した。前者で保存前の全ストア、後者で再試行後の曲、編集中のセッション、日次記録、編集履歴を照合した。復元先では曲と音声に新しいIDを発行する。未確認の操作は端末の設定ストアだけで管理する。
+
+さらに長時間WAVの取り込み、譜面に合わせた歌声WAVの取り込み、編集済み歌声のMix用保存にも同じ中断試験を追加した。欠損音声の再登録は確定通知の消失後に保存内容を照合する。歌声の音量指定が異なる場合は別操作として扱い、保存済みの音声が破損していれば再利用しない。実行結果はPRの最新コミットの検査を参照。
+
+```sh
+node --test --test-name-pattern='audio or Logic save recovers' scripts/music-delete-crash-browser.cjs
+node --test --test-name-pattern='recovering a missing WAV|pending vocal import' tests/music-studio-score-vocal-return.test.js
+```
+
+MS30-A02は継続。今回の直接操作から、連続書き出し中の途中再開、編曲のUndo・Redo、音符修正を伴う再生成の全中断箇所まで合格とは判定しない。Logic Pro本体、Intel Macでの保存や外付けドライブは別途検証する。

@@ -1417,12 +1417,21 @@
       const hashes=await longWavDigest(blob,guard);guard();const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('score-vocal-storage-conflict');
       const original={first:0,end:frames,gainDb:0,startTick:edit.startTick,latencyMs:0},edits=Object.keys(original).every(k=>original[k]===edit[k])?[original]:[original,edit];
       const assetId=uuid(),asset={id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes,vocalTake:{format:'nova-vocal-take-v1',captureMime:'audio/wav',clippedSamples:clipped,waveform,cursor:edits.length-1,edits,scoreSource:{format:'nova-score-vocal-source-v1',recordId,trackId:score.source.trackId,origin,trimOriginFrame:edit.first,scoreXML:score.text,...(options.generationRange?{generationRange:clone(options.generationRange)}:{}),...(options.localSinsy?{engine:'Sinsy-0.92',voice:'NIT-SONG070-F001'}:{}),...(correction?{noteCorrection:clone(correction.patch)}:{})}}};
+      // A note correction owns a separate score snapshot and must pass its original stale check.
+      const retry=correction?{}:await prepareRenderedEdit(target,current,'score-vocal',
+        [asset.name,asset.vocalTake.scoreSource,edits],hashes,guard,'vocal-editor');
+      if(retry.recovered){
+        vocal.phase='saved';lyricsEditor.message=vocal.message='前回の歌声WAVの保存を確認しました。';
+        return retry.recovered;
+      }
       vocalHistory(asset);const updated=clone(current);updated.longWavAssets=[...(updated.longWavAssets||[]),asset];updated.vocalWorkspace={...vocalWorkspace(updated),selectedAssetId:assetId};updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(current,updated,'vocal-editor');
       if(!validateProject(updated).valid)throw Error('score-vocal-project-invalid');
-      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,guard);
+      const marker=await renderedEditReceipt(updated,'score-vocal',retry.requestKey,guard);
+      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,guard,marker);
       if(committed!==updated||repository!==target||token!==vocal.generation||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)return{ok:true,committed:true,refreshPending:true,project:committed,assetId};
       state.projects=state.projects.map(p=>p.projectId===id?updated:p);vocal.phase='saved';
-      lyricsEditor.message='歌声WAVを保存しました。Vocal（ボーカル編集）で同期位置・音量・カット・試聴を調整できます。Full WAV Archiveに音声本体を保存できます。';vocal.message=lyricsEditor.message;return{ok:true,assetId,project:updated};
+      lyricsEditor.message='歌声WAVを保存しました。Vocal（ボーカル編集）で同期位置・音量・カット・試聴を調整できます。Full WAV Archiveに音声本体を保存できます。';vocal.message=lyricsEditor.message;
+      return await acknowledgeProductionEdit(target,marker,{ok:true,assetId,project:updated});
     }catch(e){vocal.phase='error';lyricsEditor.message='歌声WAVを保存できません：'+e.message;vocal.message=lyricsEditor.message;return{ok:false,error:e.message}}finally{if(vocal.phase==='saving')vocal.phase='saved';requestPaint()}
   }
   async function importScoreVocalForm(event,id,recordId){
@@ -2541,12 +2550,15 @@
       if(file.size!==descriptor.size||typeof file.slice!=='function')throw Error('reference-recovery-size');
       const hashes=await longWavDigest(file,guard);guard();if(JSON.stringify(hashes)!==JSON.stringify(descriptor.hashes))throw Error('reference-recovery-hash');
       const existing=await target.getLongWav(binaryId);guard();
-      if(existing){if(!existing.blob||existing.blob.size!==descriptor.size||JSON.stringify(await longWavDigest(existing.blob,guard))!==JSON.stringify(hashes))throw Error('reference-recovery-existing-conflict');guard();return{ok:true,alreadyPresent:true}}
+      if(existing){if(!existing.blob||existing.blob.size!==descriptor.size||JSON.stringify(existing.hashes)!==JSON.stringify(hashes)||JSON.stringify(await longWavDigest(existing.blob,guard))!==JSON.stringify(hashes))throw Error('reference-recovery-existing-conflict');guard();return{ok:true,alreadyPresent:true}}
       await archiveCapacity(descriptor.size+pcmJsonBytes(p),guard);guard();
       const next=versionTouch(clone(p)),blob=new Blob([file],{type:descriptor.type||'audio/wav'});
       automaticEditRecord(p,next,'dependency-recovery');
       if(!validateProject(next).valid)throw Error('reference-project-invalid');
-      await target.putLongWav(next,{id:binaryId,blob,hashes},baseline,guard);guard();
+      const committed=await confirmAudioWrite(target,next,{id:binaryId,blob,hashes},baseline,guard);
+      if(committed!==next||target!==repository||token!==archiveTransfer.generation||
+          JSON.stringify(state.projects.find(x=>x.projectId===projectId))!==baseline)
+        return{ok:true,committed:true,refreshPending:true,project:committed};
       state.projects=state.projects.map(x=>x.projectId===projectId?next:x);finalInvalidate();notice('一致する元ファイルを復旧しました。候補版と履歴は保持しています。','success');return{ok:true,project:next};
     }catch(e){notice('元ファイルを復旧できません：'+e.message,'error');return{ok:false,error:e.message}}finally{archiveTransfer.busy=false;requestPaint()}
   }
@@ -2851,16 +2863,19 @@
       for await(const chunk of pcmDecodeWavStream(file)){guard();frames+=chunk.channels[0].length;sampleRate=chunk.sampleRate;channels=chunk.channels.length;}
       const blob=new Blob([file],{type:'audio/wav'}),hashes=await longWavDigest(blob);guard();
       const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('long-wav-storage-conflict');
+      const retry=await prepareRenderedEdit(target,current,'long-wav-import',[file.name,frames,sampleRate,channels],hashes,guard);
+      if(retry.recovered){pcmEditor.preview=null;pcmEditor.message='前回の元WAV本体の保存を確認しました。';return retry.recovered}
       const updated=clone(current),assetId=uuid(),record={id:assetId,blob,hashes};
       if(updated.longWavAssets!==undefined&&!Array.isArray(updated.longWavAssets))throw Error('invalid-long-wav-assets');
       updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name:file.name,size:blob.size,frames,sampleRate,channels,hashes}];
       updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(current,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('invalid-pcm-project');
-      const committed=await confirmAudioWrite(target,updated,record,baseline,guard);
+      const marker=await renderedEditReceipt(updated,'long-wav-import',retry.requestKey,guard);
+      const committed=await confirmAudioWrite(target,updated,record,baseline,guard,marker);
       if(committed!==updated||repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)return{ok:true,committed:true,refreshPending:true,project:committed,assetId};
       state.projects=state.projects.map(p=>p.projectId===id?updated:p);pcmEditor.preview=null;
       pcmEditor.message='元WAV本体を保存しました。長時間音声のGain・EQ・Compressionの候補、保存履歴、加工済みWAV書出しに対応します。Full WAV Archiveはバックアップ画面で利用できます。';
-      return{ok:true,project:updated,assetId};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:updated,assetId});
     }catch(e){pcmEditor.message='保存できません：'+e.message;return{ok:false,error:e.message}}
     finally{pcmEditor.busy=false;requestPaint()}
   }
@@ -3888,9 +3903,24 @@
     const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),token=vocal.generation;
     const guard=()=>{if(repository!==target||token!==vocal.generation||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-publish-conflict')};
     vocal.phase='saving';requestPaint();try{guard();const r=await vocalRender(id,assetId);guard();const source=p.longWavAssets.find(x=>x.id===assetId),hashes=await longWavDigest(r.blob,guard),current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('vocal-storage-conflict');
+      const retry=await prepareRenderedEdit(target,current,'vocal-mix',
+        [assetId,source.hashes,r.setting,r.startSeconds],hashes,guard,'vocal-editor');
+      if(retry.recovered){
+        vocal.phase='saved';vocal.message='前回の編集済みWAVの保存を確認しました。';pcmOpen(id);
+        return retry.recovered;
+      }
       const newId=uuid(),updated=clone(current),asset={id:newId,name:source.name.replace(/\.wav$/i,'')+'-edited.wav',size:r.blob.size,frames:r.frames,sampleRate:source.sampleRate,channels:source.channels,hashes,vocalRender:{format:'nova-vocal-render-v1',sourceHashes:clone(source.hashes),sourceName:source.name,edit:clone(r.setting),startSeconds:r.startSeconds,createdAt:now()}};
       updated.longWavAssets.push(asset);updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-project-invalid');
-      await target.putLongWav(updated,{id:newId,blob:r.blob,hashes},baseline,guard);state.projects=state.projects.map(x=>x.projectId===id?updated:x);vocal.phase='saved';vocal.message='編集済みWAVを別音声として保存しました。Mix / Masterで選択できます。';pcmOpen(id);return{ok:true,assetId:newId,project:updated};
+      const marker=await renderedEditReceipt(updated,'vocal-mix',retry.requestKey,guard);
+      const committed=await confirmAudioWrite(target,updated,{id:newId,blob:r.blob,hashes},baseline,guard,marker);
+      if(committed!==updated||repository!==target||token!==vocal.generation||state.dirty||
+          midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline){
+        if(token===vocal.generation)vocal.phase='saved';
+        return{ok:true,committed:true,refreshPending:true,project:committed,assetId:newId};
+      }
+      state.projects=state.projects.map(x=>x.projectId===id?updated:x);vocal.phase='saved';
+      vocal.message='編集済みWAVを別音声として保存しました。Mix / Masterで選択できます。';pcmOpen(id);
+      return await acknowledgeProductionEdit(target,marker,{ok:true,assetId:newId,project:updated});
     }catch(e){vocal.phase='error';vocal.message=e.message;return{ok:false,error:e.message}}finally{requestPaint()}
   }
 
@@ -6474,10 +6504,13 @@
   async function confirmAudioWrite(target,project,record,baseline,guard,pendingEdit){
     const receipt=project.songVersions?.edits?.findLast(edit=>edit.revision===project.revision);
     return confirmProjectWrite(target,project,()=>target.putLongWav(project,record,baseline,guard,pendingEdit),receipt,async saved=>{
-      const descriptors=[...(saved.longWavAssets||[]),...REFERENCE_FIELDS.flatMap(field=>(saved[field]||[]).map(reference=>reference?.binary))];
+      const descriptors=[saved,...versionSnapshots(saved)].flatMap(snapshot=>[
+        ...(snapshot.longWavAssets||[]),...REFERENCE_FIELDS.flatMap(field=>(snapshot[field]||[]).map(reference=>reference?.binary))
+      ]);
       if(!descriptors.some(asset=>asset?.id===record.id&&asset.size===record.blob.size&&JSON.stringify(asset.hashes)===JSON.stringify(record.hashes)))return false;
       const stored=await target.getLongWav(record.id).catch(()=>null);
       return Boolean(stored?.blob&&stored.blob.size===record.blob.size&&
+        JSON.stringify(stored.hashes)===JSON.stringify(record.hashes)&&
         JSON.stringify(await longWavDigest(stored.blob))===JSON.stringify(record.hashes));
     });
   }
@@ -7449,10 +7482,10 @@
   }
   // Same audio does not imply the same edit. Check the request, session,
   // persisted descriptor and the bytes in storage before reusing an ID.
-  async function prepareRenderedEdit(target,p,action,request,hashes,guard){
+  async function prepareRenderedEdit(target,p,action,request,hashes,guard,source='audio-editor'){
     if(!tracksPendingEdits(target))return {};
     const requestKey=await editSignature([request,hashes],guard);
-    const marker=await pendingProductionEdit(target,p,'audio-editor',action,guard);
+    const marker=await pendingProductionEdit(target,p,source,action,guard);
     if(!marker||marker.requestKey!==requestKey)return {requestKey};
     const asset=activeLongWavAssets(p).find(a=>a.id===marker.assetId);
     if(!asset||JSON.stringify(asset.hashes)!==JSON.stringify(hashes)||

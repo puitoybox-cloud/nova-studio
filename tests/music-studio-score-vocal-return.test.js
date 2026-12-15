@@ -412,3 +412,45 @@ test('a quote and a delayed management read cannot cross a repository switch, ev
  assert.deepEqual(await repo.getSettings(),before);
  assert.doesNotMatch(f.a.renderRoute('music-studio/settings'),/billing-approve/);
 });
+
+test('recovering a missing WAV confirms a lost commit reply and preserves a single repair edit',async()=>{
+ const f=await scoreSetup(),{a,repo,recordId}=f,id=f.p.projectId,file=wav(8000);
+ const take=await a.importScoreVocal(file,id,recordId,'first-note');
+ assert.equal(take.ok,true,take.error);
+ f.indexedDB.stores.get('longWavBinaries').delete(take.assetId);
+ const write=repo.putLongWav.bind(repo);
+ repo.putLongWav=async(...args)=>{await write(...args);throw Error('lost reply')};
+ const result=await a.recoverMissingBinary(id,take.assetId,file);
+ assert.equal(result.ok,true,result.error);
+ const saved=await repo.get(id);
+ assert.equal(saved.revision,take.project.revision+1);
+ assert.equal(saved.songVersions.edits.at(-1).source,'dependency-recovery');
+ assert.equal((await a.recoverMissingBinary(id,take.assetId,file)).alreadyPresent,true);
+ assert.deepEqual(await repo.get(id),saved);
+ assert.deepEqual(await (await a.pcmLoadLongWav(id,take.assetId)).arrayBuffer(),await file.arrayBuffer());
+});
+
+test('pending vocal import checks stored bytes and does not coalesce a different vocal edit',async()=>{
+ const f=await scoreSetup(),{a,repo,recordId}=f,id=f.p.projectId,file=wav(8000);
+ const ack=repo.acknowledgeEdit;
+ repo.acknowledgeEdit=async()=>{throw Error('interrupted')};
+ const save=gainDb=>a.importScoreVocal(file,id,recordId,'first-note',{gainDb});
+ const take=await save(-3);
+ assert.equal(take.ok,true,take.error);
+ assert.equal(take.acknowledgementPending,true);
+ repo.acknowledgeEdit=ack;
+ const before=await repo.get(id),store=f.indexedDB.stores.get('longWavBinaries'),record=store.get(take.assetId);
+ const altered=await file.arrayBuffer();
+ new Uint8Array(altered)[44]^=1;
+ store.set(take.assetId,{...record,blob:new Blob([altered])});
+ const failed=await save(-3);
+ assert.equal(failed.ok,false);
+ assert.match(failed.error,/corrupt-or-missing: bytes/);
+ assert.deepEqual(await repo.get(id),before);
+ store.set(take.assetId,record);
+ const next=await save(-2);
+ assert.equal(next.ok,true,next.error);
+ assert.notEqual(next.assetId,take.assetId);
+ assert.equal(next.project.longWavAssets.length,2);
+ assert.equal(next.project.longWavAssets[1].vocalTake.edits.at(-1).gainDb,-2);
+});

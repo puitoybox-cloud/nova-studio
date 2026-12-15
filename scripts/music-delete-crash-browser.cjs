@@ -2257,10 +2257,10 @@ test('full preset library recovers its last pending copy and rejects a distinct 
 
 // Save through the public handlers. Hold a successful request open in its
 // transaction, or stop after the strict commit before the handler can see it.
-for(const action of ['add','replace','render','register','apply','batch','undo'])
-test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{timeout:120000},async()=>{
+for(const action of ['add','replace','render','register','apply','batch','undo','long','score','vocalMix'])
+test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout:120000},async()=>{
  const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
- const audio=['add','replace','render'].includes(action),id='arrangement-recovery';
+ const vocal=['score','vocalMix'].includes(action),audio=vocal||['long','add','replace','render'].includes(action),id='arrangement-recovery';
  const entry={id:'confirmed',name:'Fixture Piano',kind:'logic',family:'piano',version:'fixture-only',
   method:'patch',reference:'Fixture.patch',preset:'Fixture',machineId:'local-mac',installed:true,
   verifiedAt:'2026-10-24',range:[21,108],tags:['温かい'],roles:[]};
@@ -2275,8 +2275,15 @@ test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{t
    if(!audio)await page.waitForSelector('#novaLogicRegistration',{state:'attached'});
    return page.evaluate(async({command,phase,entry,id,audio})=>{
     const p=await repo.get(id);
-    if(audio&&command!=='render')app.state.midiEditor=MusicStudioEditor.createSession(p);
+    if(command==='add'||command==='replace')app.state.midiEditor=MusicStudioEditor.createSession(p);
     const invoke=()=>{
+     if(command==='vocalMix')return app.vocalPublishForMix(id,p.longWavAssets[0].id);
+     if(command==='score'||command==='long'){
+      const pcm=Float32Array.from({length:8000},(_,i)=>.22*Math.sin(2*Math.PI*240*i/8000));
+      const file=new File([app.vocalWav([pcm],8000).blob],'take.wav',{type:'audio/wav'});
+      if(command==='score')return app.importScoreVocal(file,id,p.syllableAssignments[0].id,'score-zero',{gainDb:-3});
+      app.pcmOpen(id);return app.pcmImportLongFile(file,id);
+     }
      if(command==='render')return app.midiRenderForMix(id,'piano');
      if(audio){
       const midi=structuredClone(p.midiData),replace=command==='replace';
@@ -2325,11 +2332,14 @@ test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{t
    let p=app.makeProject({projectId:id,projectName:'Recovery',bpm:120,midiData:{
     version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},editor:{measureCount:2},
     tracks:[{id:'piano',name:'Piano',role:'piano',part:'melody',channel:1,notes}]}});
+   if(action==='score'||action==='vocalMix')p=app.adoptLyricsAssignment(p,app.lyricsAssignmentPreview(p,
+    {trackId:'piano',fromNote:1,toNote:2,text:'あい',reading:'あ い'}));
    if(!audio&&action!=='register')p=NovaLogicInstruments.register(p,entry);
    await repo.put(p);await app.refresh();
    if(!(await app.productionSessionSave(id,'start','Recovery')).ok||
       !(await app.productionDaySave(id,'2026-12-16','Recovery')).ok)throw Error('history setup failed');
   },{id,entry,action,audio});
+  if(action==='vocalMix')await run('score');
   if(action==='replace')await run('add');
   if(action==='undo'){await run('apply');await run('batch')}
   const before=await snapshot(page),source=await get();
@@ -2343,7 +2353,7 @@ test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{t
   const saved=await get(),v=saved.songVersions,edit=v.edits.at(-1);
   assert.equal(saved.revision,source.revision+1);
   assert.equal(v.edits.length,(source.songVersions.edits||[]).length+1);
-  assert.equal(edit.source,audio?'audio-editor':'instrument-editor');
+  assert.equal(edit.source,vocal?'vocal-editor':audio?'audio-editor':'instrument-editor');
   assert.equal(edit.sessionId,v.sessions[0].id);
   assert.deepEqual(v.days,source.songVersions.days);
   const durable=await snapshot(page);
@@ -2353,8 +2363,14 @@ test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{t
   assert.deepEqual(await get(),saved);
   assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
   if(audio){
-   assert.equal(saved.longWavAssets.length,action==='replace'?2:1);
+   assert.equal(saved.longWavAssets.length,action==='replace'||action==='vocalMix'?2:1);
    assert.equal(retry.assetId,saved.longWavAssets.at(-1).id);
+   if(vocal){
+    assert.deepEqual(saved.syllableAssignments,source.syllableAssignments);
+    assert.equal(saved.vocalWorkspace.selectedAssetId,saved.longWavAssets[0].id);
+    assert.equal(saved.longWavAssets[0].vocalTake.edits.at(-1).gainDb,-3);
+    if(action==='vocalMix')assert.deepEqual(saved.longWavAssets[1].vocalRender.sourceHashes,saved.longWavAssets[0].hashes);
+   }
    assert.deepEqual(saved.midiData,source.midiData);
    if(action==='replace'){
     const [original,copy]=saved.longWavAssets;
