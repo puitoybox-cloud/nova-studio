@@ -1,0 +1,278 @@
+{
+  "date": "2026-12-01 JST",
+  "passed": 2,
+  "failed": 0,
+  "acceptedCases": [
+    "Measure two pinned GGUF planners through the production inference functions."
+  ],
+  "sourceHashes": {
+    "tools/music-local-generation/benchmark_planner.py": "5d734894bdf8b9951b2edceeb54bd7d47e20715148eccb819dcb004e15f3648c"
+  },
+  "runtimeHashes": {
+    "tools/music-local-generation/serve.py": "4c2f7774392d882665344b36ca4bd45fdb54a427d90ed08e566256c357c592f3",
+    "music-studio-ai-assistant-panel.js": "d689aa857acb4c5092046233f637cb5476df5ab4ed7a072c91344fdd441b628d"
+  },
+  "models": [
+    {
+      "model": "qwen2.5",
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "bytes": 1117320736,
+      "system": "Linux",
+      "machine": "x86_64",
+      "threads": 4,
+      "peakRssBytes": 2007891968,
+      "plannerMedianMs": 1426.0,
+      "plannerP95Ms": 1899,
+      "plannerCases": [
+        {
+          "brief": "変ロ長調、BPM 82",
+          "plan": {
+            "bpm": 82,
+            "key": "Bb",
+            "mood": "明るい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1899,
+          "match": true
+        },
+        {
+          "brief": "イ短調ではなくヘ長調。BPM 104",
+          "plan": {
+            "bpm": 104,
+            "key": "F",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1523,
+          "match": true
+        },
+        {
+          "brief": "テンポは112ではなくBPM 88。嬰ヘ短調",
+          "plan": {
+            "bpm": 88,
+            "key": "F#m",
+            "mood": "明るい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1504,
+          "match": true
+        },
+        {
+          "brief": "BPM 120は避け、BPM 74。ハ長調",
+          "plan": {
+            "bpm": 74,
+            "key": "C",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1292,
+          "match": true
+        },
+        {
+          "brief": "ト長調を避け、ホ短調。テンポは90",
+          "plan": {
+            "bpm": 90,
+            "key": "Em",
+            "mood": "明るい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1348,
+          "match": true
+        },
+        {
+          "brief": "嬰ハ短調、ＢＰＭ ８３",
+          "plan": {
+            "bpm": 83,
+            "key": "C#m",
+            "mood": "明るい",
+            "genre": "pop"
+          },
+          "elapsedMs": 1307,
+          "match": true
+        }
+      ],
+      "mandatoryLyricCases": [
+        {
+          "requiredReadings": [
+            "こーひー",
+            "きっぷ"
+          ],
+          "draft": {
+            "text": "こーひーきっぷ",
+            "tokens": [
+              "こ",
+              "ー",
+              "ひ",
+              "ー",
+              "き",
+              "っ",
+              "ぷ",
+              "~",
+              "~",
+              "~",
+              "~",
+              "~"
+            ]
+          },
+          "match": true
+        },
+        {
+          "requiredReadings": [
+            "きっと",
+            "ぼーと"
+          ],
+          "match": false,
+          "error": "lyrics-model-output-invalid: required-reading-missing, required-reading-missing"
+        }
+      ],
+      "humanQualityReviewed": false
+    },
+    {
+      "model": "qwen3",
+      "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+      "bytes": 1834426016,
+      "system": "Linux",
+      "machine": "x86_64",
+      "threads": 4,
+      "peakRssBytes": 2516525056,
+      "plannerMedianMs": 2653.5,
+      "plannerP95Ms": 3929,
+      "plannerCases": [
+        {
+          "brief": "変ロ長調、BPM 82",
+          "plan": {
+            "bpm": 82,
+            "key": "Bb",
+            "mood": "明るい",
+            "genre": "pop"
+          },
+          "elapsedMs": 3929,
+          "match": true
+        },
+        {
+          "brief": "イ短調ではなくヘ長調。BPM 104",
+          "plan": {
+            "bpm": 104,
+            "key": "F",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 2552,
+          "match": true
+        },
+        {
+          "brief": "テンポは112ではなくBPM 88。嬰ヘ短調",
+          "plan": {
+            "bpm": 88,
+            "key": "F#m",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 2331,
+          "match": true
+        },
+        {
+          "brief": "BPM 120は避け、BPM 74。ハ長調",
+          "plan": {
+            "bpm": 74,
+            "key": "C",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 2619,
+          "match": true
+        },
+        {
+          "brief": "ト長調を避け、ホ短調。テンポは90",
+          "plan": {
+            "bpm": 90,
+            "key": "Em",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 2809,
+          "match": true
+        },
+        {
+          "brief": "嬰ハ短調、ＢＰＭ ８３",
+          "plan": {
+            "bpm": 83,
+            "key": "C#m",
+            "mood": "優しい",
+            "genre": "pop"
+          },
+          "elapsedMs": 2688,
+          "match": true
+        }
+      ],
+      "mandatoryLyricCases": [
+        {
+          "requiredReadings": [
+            "こーひー",
+            "きっぷ"
+          ],
+          "draft": {
+            "text": "こーひーきっぷ",
+            "tokens": [
+              "こ",
+              "ー",
+              "ひ",
+              "ー",
+              "き",
+              "っ",
+              "ぷ",
+              "~",
+              "~",
+              "~",
+              "~",
+              "~"
+            ]
+          },
+          "match": true
+        },
+        {
+          "requiredReadings": [
+            "きっと",
+            "ぼーと"
+          ],
+          "draft": {
+            "text": "きっとぼーと",
+            "tokens": [
+              "き",
+              "っ",
+              "と",
+              "ぼ",
+              "ー",
+              "と",
+              "~",
+              "~",
+              "~",
+              "~",
+              "~",
+              "~"
+            ]
+          },
+          "match": true
+        }
+      ],
+      "humanQualityReviewed": false
+    }
+  ],
+  "chromium": {
+    "engine": "Qwen3 local llama.cpp",
+    "elapsedMs": 3621,
+    "mode": "loopback",
+    "plan": {
+      "bpm": 82,
+      "key": "Bb",
+      "mood": "明るい",
+      "genre": "pop"
+    }
+  },
+  "mismatchedWeightsRejectedBeforeLaunch": true,
+  "scope": "MS27-A05 Linux measurements. Capacity is GGUF bytes, RSS is peak for the fresh owned process, and timings are planner response times.",
+  "qualityGate": {
+    "accepted": false,
+    "reason": "Mandatory words were concatenated or missing. Model replacement is still open."
+  }
+}
