@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.280';
+  const ASSET_VERSION='1.4.281';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -386,6 +386,36 @@
     v.cursor+=direction;versionTouch(next);automaticEditRecord(p,next,'checkpoint-history');versionValidate(next);return next;
   }
   function versionCancel(){finalStop();versionPanel.generation++;versionPanel.abort?.(Error('checkpoint-cancelled'));versionPanel.preview=null;versionPanel.draft=null;versionPanel.message='Checkpoint（操作を取り消しました）';requestPaint()}
+  // Private confirmation state stays in this database, outside project archives.
+  // A later intentional submission gets its own edit after acknowledgement.
+  function tracksPendingEdits(target){
+    return Boolean(target.pendingEdit&&target.acknowledgeEdit&&root.crypto?.subtle);
+  }
+  async function pendingProductionEdit(target,p,source,action,guard){
+    const v=p.songVersions,edit=v?.edits?.findLast(row=>row.source===source);
+    if(!edit||edit.sessionId!==v.sessions?.find(row=>!row.endedAt)?.id)return;
+    const marker=await target.pendingEdit(edit.id);
+    guard();
+    if(marker?.kind==='production-edit'&&marker.ownerId===p.projectId&&marker.action===action&&
+       marker.editId===edit.id&&marker.sessionBoundary===(v.sessions?.at(-1)?.id||null))return marker;
+  }
+  function productionEditReceipt(p,action,fields){
+    const edit=p.songVersions?.edits?.at(-1);
+    if(!edit||edit.revision!==p.revision)throw Error('production-edit-receipt-missing');
+    return {kind:'production-edit',action,ownerId:p.projectId,editId:edit.id,
+      sessionBoundary:p.songVersions.sessions?.at(-1)?.id||null,...fields};
+  }
+  async function acknowledgeProductionEdit(target,marker,result){
+    if(!marker||result.refreshPending||!result.ok||repository!==target)return result;
+    try{await target.acknowledgeEdit(marker.editId);return result}
+    catch{return {...result,acknowledgementPending:true}}
+  }
+  async function editSignature(input,guard){
+    const hashes=await longWavDigest(new Blob([JSON.stringify(input)]),guard);
+    guard();
+    return hashes.join('');
+  }
+
   async function versionCommit(id,change,options={}){
     if(versionPanel.busy)return{ok:false,error:'checkpoint-busy'};
     const target=repository,p=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(p),token=versionPanel.generation;
@@ -396,14 +426,16 @@
       guard();if(!p||!target.compareAndPut)throw Error('checkpoint-atomic-storage-required');
       const openSession=entry=>entry.songVersions?.sessions?.find(session=>!session.endedAt);
       const retryEntry=options.retryEntry?.(p);
-      const alreadySaved=retryEntry&&p.specialSaveReceipts?.some(receipt=>
+      const logic=options.logicAction?await prepareLogicInstrumentChange(target,p,change,options,guard):null;
+      guard();
+      const alreadySaved=logic?.recovered||retryEntry&&p.specialSaveReceipts?.some(receipt=>
         receipt.sourceProjectId===id&&receipt.action===options.receiptAction&&
         receipt.entryId===retryEntry.id&&receipt.sessionId===openSession(p)?.id);
-      const next=alreadySaved?p:change(p);guard();
+      const next=alreadySaved?p:logic?logic.project:change(p);guard();
       // Only the named Checkpoint/Session/Day commands create these receipts.
       // Other callers also use versionCommit for Logic/Demucs forks, whose
       // destination revisions may begin at 1 and are not special-save actions.
-      let receipt;
+      let receipt=logic?.edit;
       if(options.receiptAction&&!alreadySaved){
         const linkedSession=openSession(next)||openSession(p);
         const action=options.receiptAction,v=next.songVersions;
@@ -429,11 +461,11 @@
         const current=await target.get(id);guard();
         if(JSON.stringify(current)!==baseline)throw Error('checkpoint-unsaved-busy-or-stale');
         versionPanel.message='Checkpoint（保存済みの記録を確認しました）';
-        return{ok:true,committed:true,alreadySaved:true,project:p};
+        return await acknowledgeProductionEdit(target,logic?.marker,{ok:true,committed:true,alreadySaved:true,project:p});
       }
       await archiveCapacity(pcmJsonBytes(next),guard);guard();
       const committed=await confirmProjectWrite(target,next,()=>{
-        if(!options.fork)return target.compareAndPut(next,baseline,guard);
+        if(!options.fork)return target.compareAndPut(next,baseline,guard,logic?.marker);
         if(!target.compareAndFork||next.projectId===id)throw Error('finished-fork-atomic-storage-required');
         return target.compareAndFork(next,id,baseline,guard,options.binaryRecords||[]);
       },receipt);
@@ -441,7 +473,8 @@
       // The transaction is durable; a replacement view must keep its own state.
       if(options.signal?.aborted||options.reason?.()||repository!==target||token!==versionPanel.generation||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)return{ok:true,committed:true,refreshPending:true,project:next};
       state.projects=options.fork?[...state.projects,next]:state.projects.map(p=>p.projectId===id?next:p);if(state.midiEditor?.projectId===id){state.midiEditor=null;cancelScheduledSave()}
-      versionPanel.preview=null;finalInvalidate();versionPanel.message='Checkpoint（保存しました。元データと履歴は保持しています）';return{ok:true,project:next};
+      versionPanel.preview=null;finalInvalidate();versionPanel.message='Checkpoint（保存しました。元データと履歴は保持しています）';
+      return await acknowledgeProductionEdit(target,logic?.marker,{ok:true,project:next});
     }catch(e){versionPanel.message='Checkpoint：'+e.message;return{ok:false,error:e.message}}finally{options.signal?.removeEventListener?.('abort',cancel);versionPanel.busy=false;versionPanel.abort=null;requestPaint()}
   }
   async function versionSave(id,name,options){
@@ -736,7 +769,8 @@
         // Local receipts and their project commit together. They never travel
         // in an Archive, which can be opened as a separate project.
         if(pendingWrite){
-          const key=pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
+          const key=pendingWrite.kind==='production-edit'?'pending-edit:'+pendingWrite.editId:
+            pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
             'pending-export:'+pendingWrite.deliveryId;
           const marker=tx.objectStore(SETTINGS_STORE_NAME).put({...pendingWrite,id:key});
           marker.onerror=()=>abort(marker.error);
@@ -798,8 +832,8 @@
       const w=meta.put({...m,next:seq+1,frames:m.frames+n,updatedAt:Date.now()});w.onerror=()=>abort(w.error);
     })}
     // Binary and project metadata become visible in the same IndexedDB commit.
-    async function putLongWav(item,record,baseline,guard){const journal={journalId:record.journalId,journalConsumed:record.journalConsumed,journalFrames:record.journalFrames,journalComplete:record.journalComplete,journalExpectedNext:record.journalExpectedNext};record={...await encodeLongBinary(record,guard),...journal};guard();return database.then(db=>new Promise((resolve,reject)=>{
-      const tx=db.transaction([STORE_NAME,'longWavBinaries',...(record.journalId?['vocalJournals','vocalJournalChunks']:[])],'readwrite',{durability:'strict'});let failure=null;
+    async function putLongWav(item,record,baseline,guard,pendingEdit){const journal={journalId:record.journalId,journalConsumed:record.journalConsumed,journalFrames:record.journalFrames,journalComplete:record.journalComplete,journalExpectedNext:record.journalExpectedNext};record={...await encodeLongBinary(record,guard),...journal};guard();return database.then(db=>new Promise((resolve,reject)=>{
+      const tx=db.transaction([STORE_NAME,'longWavBinaries',...(pendingEdit?[SETTINGS_STORE_NAME]:[]),...(record.journalId?['vocalJournals','vocalJournalChunks']:[])],'readwrite',{durability:'strict'});let failure=null;
       const abort=e=>{failure=e;try{tx.abort()}catch(_){reject(e)}};
       tx.onabort=()=>reject(failure||tx.error||Error('long-wav-save-aborted'));
       tx.onerror=()=>abort(tx.error||Error('long-wav-save-failed'));
@@ -808,7 +842,11 @@
       const store=tx.objectStore(STORE_NAME),get=store.get(item.projectId);
       get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{
         guard();if(JSON.stringify(get.result)!==baseline)throw Error('long-wav-storage-conflict');preserveFinishedSnapshots(get.result,item);
-        const save=()=>{watch(tx.objectStore('longWavBinaries').add(record));watch(store.put(clone(item)))};
+        const save=()=>{
+          if(pendingEdit)watch(tx.objectStore(SETTINGS_STORE_NAME).add({...pendingEdit,id:'pending-edit:'+pendingEdit.editId}));
+          watch(tx.objectStore('longWavBinaries').add(record));
+          watch(store.put(clone(item)));
+        };
         if(record.journalId){const meta=tx.objectStore('vocalJournals'),r=meta.get(record.journalId);r.onerror=()=>abort(r.error);r.onsuccess=()=>{try{
           guard();const m=r.result;if(!m||m.recoveredAt!==undefined||m.consumed!==record.journalConsumed||(record.journalExpectedNext!==undefined&&m.next!==record.journalExpectedNext))throw Error('vocal-journal-already-recovered');
           if(record.journalComplete){for(let i=0;i<m.next;i++)watch(tx.objectStore('vocalJournalChunks').delete(m.id+':'+i));watch(meta.delete(m.id))}
@@ -865,6 +903,8 @@
       getVocalJournal: id=>request('vocalJournals','readonly',store=>store.get(id)),
       getVocalJournalChunk: id=>request('vocalJournalChunks','readonly',store=>store.get(id)),
       closeVocalJournal: id=>journalWrite(id,(m,meta,chunks,abort)=>{if(m){const r=(m.frames||m.encodedBytes)?meta.put({...m,closed:true}):meta.delete(m.id);r.onerror=()=>abort(r.error)}}),
+      pendingEdit:id=>request(SETTINGS_STORE_NAME,'readonly',store=>store.get('pending-edit:'+id)),
+      acknowledgeEdit:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-edit:'+id)),
       pendingInstruments:()=>pendingMarkers('pending-instrument:'),
       acknowledgeInstrument:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-instrument:'+id)),
       pendingManagement:action=>pendingMarkers('pending-management:'+action+':'),
@@ -5198,16 +5238,53 @@
   function logicInstrumentOpen(id,instruction,trackId){if(!state.projects.some(p=>p.projectId===id))throw Error('project-not-found');Object.assign(logicInstrumentDraft,{projectId:id,instruction,trackId,result:null,plans:[],message:'Macの識別名・対象Trackを確認し、Previewで登録済み候補を比較してください。'});return openLogicPro(id)}
   function logicInstrumentContext(){const p=selectedMidiProject();if(!p)throw Error('project-not-selected');logicInstrumentDraft.projectId=p.projectId;return{p,service:root.NovaLogicInstruments,machineId:root.document.querySelector('#novaLogicMachine')?.value,trackId:root.document.querySelector('#novaLogicTrack')?.value}}
   function logicInstrumentRecommend(){logicInstrumentDraft.batch=null;logicInstrumentDraft.result=null;logicInstrumentDraft.plans=[];try{const {p,service,machineId,trackId}=logicInstrumentContext(),instruction=root.document.querySelector('#novaLogicRequest').value,result=service.recommend(p,{machineId,trackId,instruction});if(result.intent.allTracks){const batch=service.batchPreview(p,{machineId,instruction});Object.assign(logicInstrumentDraft,{batch,result:null,plans:[],instruction,machineId,message:'複数Trackの音源案です。演奏変更なし。採用前に全対応を確認してください。'});requestPaint();return}if(result.intent.operation==='undo'){logicInstrumentDraft.message='元に戻すボタンで承認してください';requestPaint();return}if(result.intent.operation==='compare'){logicInstrumentDraft.message='A/Bは登録情報の比較です。音の比較はLogicで行ってください';requestPaint();return}Object.assign(logicInstrumentDraft,{projectId:p.projectId,trackId,machineId,instruction,expression:{velocityScale:Number(root.document.querySelector('#novaLogicVelocity').value),timingTicks:Number(root.document.querySelector('#novaLogicTiming').value),lengthScale:Number(root.document.querySelector('#novaLogicLength').value)},result,plans:result.candidates.map(c=>service.preview(p,{trackId,entryId:c.entry.id,machineId,instruction,expression:{velocityScale:Number(root.document.querySelector('#novaLogicVelocity').value),timingTicks:Number(root.document.querySelector('#novaLogicTiming').value),lengthScale:Number(root.document.querySelector('#novaLogicLength').value)}})),message:result.candidates.length?'候補を確認して採用してください。':'実機・音域・希望条件に合う登録済み音源がありません。'});requestPaint()}catch(e){logicInstrumentDraft.plans=[];logicInstrumentDraft.message=e.message;requestPaint()}}
-  async function logicInstrumentChange(operation,registeredText){try{const {p}=logicInstrumentContext();const result=await versionCommit(p.projectId,source=>{const next=operation(source);next.revision++;next.updatedAt=now();if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,next.projectId,next.revision);return next});logicInstrumentDraft.message=result.ok?'保存しました。Logicへの自動適用は行っていません。':result.error;logicInstrumentDraft.plans=[];logicInstrumentDraft.result=null;logicInstrumentDraft.batch=null;
+  async function prepareLogicInstrumentChange(target,p,operation,options,guard){
+    const action=options.logicAction,tracked=tracksPendingEdits(target);
+    // Validate the approval proof before looking up a prior application.
+    // Re-previewing after a crash starts from the already adjusted notes.
+    const applying=action==='apply'||action==='batch';
+    const candidate=applying?operation(p):null;
+    let requestKey;
+    if(tracked){
+      const first=p.logicInstruments?.history?.length||0;
+      const request=applying?candidate.logicInstruments.history.slice(first).map(({after})=>({
+        trackId:after.trackId,entry:after.entry,instruction:after.instruction,expression:after.expression
+      })):options.registration||null;
+      requestKey=await editSignature(request,guard);
+      const marker=await pendingProductionEdit(target,p,'instrument-editor',action,guard);
+      if(marker&&marker.requestKey===requestKey){
+        const current=await editSignature([p.midiData,p.logicInstruments],guard);
+        if(marker.resultKey!==current)throw Error('前回の保存後に演奏か音源が変わりました。内容を確認してください。');
+        return {recovered:true,marker};
+      }
+    }
+    const project=versionTouch(candidate||operation(p));
+    automaticEditRecord(p,project,'instrument-editor');
+    const edit=project.songVersions?.edits?.at(-1);
+    if(edit?.revision!==project.revision||edit.source!=='instrument-editor')throw Error('logic-instrument-edit-missing');
+    const marker=tracked?productionEditReceipt(project,action,{requestKey,
+      resultKey:await editSignature([project.midiData,project.logicInstruments],guard)}):undefined;
+    return {project,edit,marker};
+  }
+  async function logicInstrumentChange(action,operation,registeredText){
+   try{
+    const {p}=logicInstrumentContext();
+    const result=await versionCommit(p.projectId,operation,{logicAction:action,
+      registration:registeredText?JSON.parse(registeredText):undefined});
+    logicInstrumentDraft.message=!result.ok?result.error:result.acknowledgementPending?
+      '保存済みです。完了確認が保留中です。':result.alreadySaved?
+      '前回の保存を確認しました。演奏と音源の設定は変更していません。':
+      '保存しました。Logicへの自動適用は行っていません。';
+    logicInstrumentDraft.plans=[];logicInstrumentDraft.result=null;logicInstrumentDraft.batch=null;
     if(result.ok&&root.document?.querySelector?.('[data-logic-instrument-project]')?.dataset.logicInstrumentProject===p.projectId){
       const registration=root.document.querySelector('#novaLogicRegistration');
       if(registration&&registration.value===registeredText)registration.value='';
     }
     requestPaint();return result}catch(e){logicInstrumentDraft.message=e.message;requestPaint();return{ok:false,error:e.message}}}
-  function logicInstrumentRegister(){let entry,text;try{text=root.document.querySelector('#novaLogicRegistration').value;entry=JSON.parse(text)}catch(e){logicInstrumentDraft.message='登録JSONを確認してください';requestPaint();return}return logicInstrumentChange(p=>root.NovaLogicInstruments.register(p,entry),text)}
-  function logicInstrumentApply(index){const plan=logicInstrumentDraft.plans[index],c=logicInstrumentContext(),instruction=root.document.querySelector('#novaLogicRequest').value,expression={velocityScale:Number(root.document.querySelector('#novaLogicVelocity').value),timingTicks:Number(root.document.querySelector('#novaLogicTiming').value),lengthScale:Number(root.document.querySelector('#novaLogicLength').value)};return logicInstrumentChange(p=>{if(!plan||c.trackId!==plan.trackId||c.machineId!==plan.entry.machineId||instruction!==plan.instruction||JSON.stringify(expression)!==JSON.stringify(plan.expression))throw Error('instrument-form-changed-preview-again');return root.NovaLogicInstruments.apply(p,plan,{approved:true})})}
-  function logicInstrumentBatchApply(){const batch=logicInstrumentDraft.batch,c=logicInstrumentContext();return logicInstrumentChange(p=>{if(!batch||c.machineId!==batch.machineId||root.document.querySelector('#novaLogicRequest').value!==batch.instruction)throw Error('instrument-form-changed-preview-again');return c.service.batchApply(p,batch,{approved:true})})}
-  function logicInstrumentUndo(){return logicInstrumentChange(p=>root.NovaLogicInstruments.undo(p,{approved:true}))}
+  function logicInstrumentRegister(){let entry,text;try{text=root.document.querySelector('#novaLogicRegistration').value;entry=JSON.parse(text)}catch(e){logicInstrumentDraft.message='登録JSONを確認してください';requestPaint();return}return logicInstrumentChange('register',p=>root.NovaLogicInstruments.register(p,entry),text)}
+  function logicInstrumentApply(index){const plan=logicInstrumentDraft.plans[index],c=logicInstrumentContext(),instruction=root.document.querySelector('#novaLogicRequest').value,expression={velocityScale:Number(root.document.querySelector('#novaLogicVelocity').value),timingTicks:Number(root.document.querySelector('#novaLogicTiming').value),lengthScale:Number(root.document.querySelector('#novaLogicLength').value)};return logicInstrumentChange('apply',p=>{if(!plan||c.trackId!==plan.trackId||c.machineId!==plan.entry.machineId||instruction!==plan.instruction||JSON.stringify(expression)!==JSON.stringify(plan.expression))throw Error('instrument-form-changed-preview-again');return root.NovaLogicInstruments.apply(p,plan,{approved:true})})}
+  function logicInstrumentBatchApply(){const batch=logicInstrumentDraft.batch,c=logicInstrumentContext();return logicInstrumentChange('batch',p=>{if(!batch||c.machineId!==batch.machineId||root.document.querySelector('#novaLogicRequest').value!==batch.instruction)throw Error('instrument-form-changed-preview-again');return c.service.batchApply(p,batch,{approved:true})})}
+  function logicInstrumentUndo(){return logicInstrumentChange('undo',p=>root.NovaLogicInstruments.undo(p,{approved:true}))}
   async function logicInstrumentInventory(file){try{if(!file||file.size>2*1048576)throw Error('au-inventory-file-required-or-too-large');const {p,service,machineId}=logicInstrumentContext(),baseline=JSON.stringify(p),data=JSON.parse(await file.text());if(JSON.stringify(selectedMidiProject())!==baseline)throw Error('instrument-inventory-source-changed');const report=service.inspectInventory(p,machineId,data);logicInstrumentDraft.message=report.map(r=>`${r.entryId}: ${r.status}（Logic検証・プリセット検証は未実施）`).join(' / ');requestPaint();return{ok:true,report}}catch(e){logicInstrumentDraft.message=e.message;requestPaint();return{ok:false,error:e.message}}}
   async function logicInstrumentExport(){try{const {p,service,machineId}=logicInstrumentContext(),baseline=JSON.stringify(p),prepared=service.packageFiles(p,machineId),guard=()=>{if(JSON.stringify(selectedMidiProject())!==baseline)throw Error('instrument-export-source-changed')},blob=await finalZip(prepared.files,guard);guard();const url=root.URL.createObjectURL(blob),a=root.document.createElement('a');a.href=url;a.download='nova-logic-instruments.zip';a.click();root.setTimeout(()=>root.URL.revokeObjectURL(url),1000);return{ok:true,manifest:prepared.manifest}}catch(e){logicInstrumentDraft.message=e.message;requestPaint();return{ok:false,error:e.message}}}
 
@@ -6394,9 +6471,9 @@
     }
     return project;
   }
-  async function confirmAudioWrite(target,project,record,baseline,guard){
+  async function confirmAudioWrite(target,project,record,baseline,guard,pendingEdit){
     const receipt=project.songVersions?.edits?.findLast(edit=>edit.revision===project.revision);
-    return confirmProjectWrite(target,project,()=>target.putLongWav(project,record,baseline,guard),receipt,async saved=>{
+    return confirmProjectWrite(target,project,()=>target.putLongWav(project,record,baseline,guard,pendingEdit),receipt,async saved=>{
       const descriptors=[...(saved.longWavAssets||[]),...REFERENCE_FIELDS.flatMap(field=>(saved[field]||[]).map(reference=>reference?.binary))];
       if(!descriptors.some(asset=>asset?.id===record.id&&asset.size===record.blob.size&&JSON.stringify(asset.hashes)===JSON.stringify(record.hashes)))return false;
       const stored=await target.getLongWav(record.id).catch(()=>null);
@@ -7370,6 +7447,28 @@
     }catch(error){pcmEditor.message='Stem ZIPを書き出せません：'+error.message;return{ok:false,error:error.message}}
     finally{pcmEditor.busy=false;requestPaint()}
   }
+  // Same audio does not imply the same edit. Check the request, session,
+  // persisted descriptor and the bytes in storage before reusing an ID.
+  async function prepareRenderedEdit(target,p,action,request,hashes,guard){
+    if(!tracksPendingEdits(target))return {};
+    const requestKey=await editSignature([request,hashes],guard);
+    const marker=await pendingProductionEdit(target,p,'audio-editor',action,guard);
+    if(!marker||marker.requestKey!==requestKey)return {requestKey};
+    const asset=activeLongWavAssets(p).find(a=>a.id===marker.assetId);
+    if(!asset||JSON.stringify(asset.hashes)!==JSON.stringify(hashes)||
+       await editSignature(asset,guard)!==marker.resultKey)throw Error('保存済みWAVの情報が変更されています。');
+    await pcmLoadLongWav(p.projectId,asset.id,guard);
+    if(JSON.stringify(await target.get(p.projectId))!==JSON.stringify(p))throw Error('rendered-edit-storage-conflict');
+    guard();
+    const recovered=await acknowledgeProductionEdit(target,marker,
+      {ok:true,committed:true,alreadySaved:true,project:p,assetId:asset.id});
+    return {recovered};
+  }
+  async function renderedEditReceipt(project,action,requestKey,guard){
+    if(!requestKey)return;
+    const asset=project.longWavAssets.at(-1);
+    return productionEditReceipt(project,action,{requestKey,assetId:asset.id,resultKey:await editSignature(asset,guard)});
+  }
   async function midiRenderForMix(id,trackId=null,batchOwner=null){
     if(midiStemBatch&&batchOwner!==midiStemBatch)return{ok:false,error:'midi-stem-batch-busy'};
     if(workspaceBusy()||lyricsEditor.busy||finalExport.busy||shutdownPromise)return{ok:false,error:'midi-render-production-busy'};
@@ -7435,16 +7534,23 @@
         }
       }
       const blob=await finalWav(outputChunks(),guard);pcmEditor.message='Saving MIDI audio（音声を保存しています）';requestPaint();const hashes=await longWavDigest(blob,guard);guard();
+      const verify=()=>guard(true);
+      const retry=batchOwner?{}:await prepareRenderedEdit(target,p,'midi-render',[trackId,result.trackIds,midi],hashes,verify);
+      if(retry.recovered){
+        pcmEditor.message='前回のMIDI演奏音の保存を確認しました。';
+        return retry.recovered;
+      }
       const assetId=uuid(),updated=clone(p),name=trackId===null?`MIDI Render（演奏音） r${p.revision}.wav`:
         group?`Arrangement source（${trackIds.length}トラック） r${p.revision}.wav`:`Stem ${p.midiData.tracks.find(t=>t.id===trackId).name||trackId} r${p.revision}.wav`;
       updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name,size:blob.size,frames:result.frames,sampleRate:48000,channels:2,hashes,midiRender:{sourceRevision:p.revision,trackIds:result.trackIds,noteCount:result.noteCount,seconds:result.seconds,tail:result.tail,...(gain<1?{gainStage:{inputPeak:peak,gainDb:20*Math.log10(gain)}}:{}),...(trackId===null||group?{}:{stemTrackId:trackId,...(sourceFingerprint?{sourceFingerprint}:{})})}}];
       updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('midi-render-invalid-project');
-      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,()=>guard(true));
+      const marker=await renderedEditReceipt(updated,'midi-render',retry.requestKey,verify);
+      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob,hashes},baseline,verify,marker);
       if(committed!==updated||target!==repository||token!==pcmEditor.generation||!snapshot(true)||state.dirty||midiEditorHasPendingChanges())return{ok:true,committed:true,refreshPending:true,project:committed,assetId};
       state.projects=state.projects.map(v=>v.projectId===id?updated:v);finalInvalidate();
       pcmEditor.message='MIDI演奏音を保存しました。Mix・Long Mastering・ExportのSourcesで選択できます。完全復元にはFull WAV Archiveを使ってください。';
-      return{ok:true,project:updated,assetId};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:updated,assetId});
     }catch(error){pcmEditor.message='音声化できません：'+error.message;return{ok:false,error:error.message}}
     finally{pcmEditor.busy=false;requestPaint()}
   }
@@ -7541,7 +7647,14 @@
     try{
       const result=await renderArrangementWav(p,midi,range,trackIds,baseId,guard);guard();
       if(!save)return {ok:true,blob:result.blob};
-      const hashes=await longWavDigest(result.blob,guard),updated=clone(p),assetId=uuid();
+      const hashes=await longWavDigest(result.blob,guard);
+      const request={baseId:baseId||null,baseHashes:baseId?p.longWavAssets.find(a=>a.id===baseId)?.hashes:null,
+        trackIds,range,ppq:midi.ppq,tempo:midi.tempo,tempoMap:midi.tempoMap,
+        notes:midi.tracks.filter(t=>trackIds.includes(t.id)).map(t=>[t.id,t.notes.map(n=>
+          [n.pitch,n.startTick,n.durationTicks,n.velocity,Boolean(n.locked)])])};
+      const retry=await prepareRenderedEdit(target,p,'arrangement',request,hashes,guard);
+      if(retry.recovered)return retry.recovered;
+      const updated=clone(p),assetId=uuid();
       for(const asset of updated.longWavAssets||[])if(asset.arrangementSource?.historyState==='undone')asset.arrangementSource.historyState='discarded';
       updated.longWavAssets=[...(updated.longWavAssets||[]),{id:assetId,name:(baseId?'Arrangement replacement':'Arrangement')+' r'+p.revision+'.wav',
         size:result.blob.size,frames:result.frames,sampleRate:48000,channels:2,hashes,
@@ -7550,9 +7663,14 @@
       if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);
       automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('arrangement-wav-invalid-project');
-      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob:result.blob,hashes},baseline,guard);
-      if(target===repository&&committed===updated){state.projects=state.projects.map(project=>project.projectId===id?updated:project);finalInvalidate();}
-      return {ok:true,assetId,project:committed};
+      const marker=await renderedEditReceipt(updated,'arrangement',retry.requestKey,guard);
+      const committed=await confirmAudioWrite(target,updated,{id:assetId,blob:result.blob,hashes},baseline,guard,marker);
+      if(committed!==updated||target!==repository||state.midiEditor!==session||
+         JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
+        return {ok:true,assetId,project:committed,refreshPending:true};
+      state.projects=state.projects.map(project=>project.projectId===id?updated:project);
+      finalInvalidate();
+      return await acknowledgeProductionEdit(target,marker,{ok:true,assetId,project:committed});
     }catch(error){return {ok:false,error:error.message};}
     finally{pcmEditor.busy=false;requestPaint();}
   }

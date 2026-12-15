@@ -1892,7 +1892,10 @@
     const {midi,range,trackIds,baseId}=arrangementWavPlan(id,record,candidateId);
     const result=await app().arrangementWav(id,midi,range,trackIds,baseId,true);
     const current=stateFor(project(id));
-    current.message=result.ok?'編曲を別WAVとして保存しました。Mix・Exportから選択できます。':result.error;
+    current.message=!result.ok?result.error:result.acknowledgementPending?
+      '編曲WAVは保存済みです。完了確認は保留中です。':result.alreadySaved?
+      '前回保存した編曲WAVを確認しました。音源と履歴は増えていません。':
+      '編曲を別WAVとして保存しました。Mix・Exportから選択できます。';
     refresh(id);
     return result;
   }
