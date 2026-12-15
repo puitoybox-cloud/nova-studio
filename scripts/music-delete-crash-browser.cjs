@@ -2254,3 +2254,158 @@ test('full preset library recovers its last pending copy and rejects a distinct 
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
  }
 });
+
+// Save through the public handlers. Hold a successful request open in its
+// transaction, or stop after the strict commit before the handler can see it.
+for(const action of ['add','replace','render','register','apply','batch','undo'])
+test(action+' arrangement or Logic save recovers a single edit after SIGKILL',{timeout:120000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ const audio=['add','replace','render'].includes(action),id='arrangement-recovery';
+ const entry={id:'confirmed',name:'Fixture Piano',kind:'logic',family:'piano',version:'fixture-only',
+  method:'patch',reference:'Fixture.patch',preset:'Fixture',machineId:'local-mac',installed:true,
+  verifiedAt:'2026-10-24',range:[21,108],tags:['温かい'],roles:[]};
+ try{
+  let page=await open();
+  const get=()=>page.evaluate(id=>repo.get(id),id);
+  async function run(command,phase='normal'){
+   await page.evaluate(async({id,audio})=>{
+    await app.refresh();
+    if(!audio)app.openLogicPro(id);
+   },{id,audio});
+   if(!audio)await page.waitForSelector('#novaLogicRegistration',{state:'attached'});
+   return page.evaluate(async({command,phase,entry,id,audio})=>{
+    const p=await repo.get(id);
+    if(audio&&command!=='render')app.state.midiEditor=MusicStudioEditor.createSession(p);
+    const invoke=()=>{
+     if(command==='render')return app.midiRenderForMix(id,'piano');
+     if(audio){
+      const midi=structuredClone(p.midiData),replace=command==='replace';
+      if(replace)midi.tracks[0].notes[1].pitch=67;
+      return app.arrangementWav(id,midi,{startTick:replace?480:0,endTick:960},['piano'],
+       replace?p.longWavAssets[0].id:null,true);
+     }
+     const set=(key,v)=>{document.querySelector('#novaLogic'+key).value=v};
+     set('Machine','local-mac');set('Track','piano');
+     if(command==='register'){set('Registration',JSON.stringify(entry));return app.logicInstrumentRegister()}
+     if(command==='undo')return app.logicInstrumentUndo();
+     set('Request',command==='batch'?'曲に合う音源を全部選んで':'「Piano」のピアノをもっと温かい音にして');
+     set('Velocity','0.8');set('Timing','0');set('Length','1');
+     app.logicInstrumentRecommend();
+     return command==='batch'?app.logicInstrumentBatchApply():app.logicInstrumentApply(0);
+    };
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const r=put.apply(this,arguments);
+      if(value.projectId===id&&value.songVersions){
+       const hold=()=>{this.get(id).onsuccess=hold};
+       r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return r;
+     };
+    }else if(phase==='after'||phase==='lost'){
+     const method=audio?'putLongWav':'compareAndPut',write=repo[method].bind(repo);
+     repo[method]=async(...args)=>{
+      await write(...args);
+      if(phase==='lost')throw Error('lost production commit acknowledgement');
+      window.held=true;await new Promise(()=>{});
+     };
+    }
+    if(phase==='before'||phase==='after'){
+     void invoke().then(r=>window.unexpected=r?.error||'did not reach boundary');
+     return;
+    }
+    const result=await invoke();
+    if(!result?.ok)throw Error(result?.error||'missing save result');
+    return {assetId:result.assetId,reused:Boolean(result.alreadySaved)};
+   },{id,entry,command,phase,audio});
+  }
+  await page.evaluate(async({id,entry,action,audio})=>{
+   const notes=[0,480].map((startTick,i)=>({id:'n'+i,pitch:60+i*2,startTick,durationTicks:120,velocity:80}));
+   let p=app.makeProject({projectId:id,projectName:'Recovery',bpm:120,midiData:{
+    version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},editor:{measureCount:2},
+    tracks:[{id:'piano',name:'Piano',role:'piano',part:'melody',channel:1,notes}]}});
+   if(!audio&&action!=='register')p=NovaLogicInstruments.register(p,entry);
+   await repo.put(p);await app.refresh();
+   if(!(await app.productionSessionSave(id,'start','Recovery')).ok||
+      !(await app.productionDaySave(id,'2026-12-16','Recovery')).ok)throw Error('history setup failed');
+  },{id,entry,action,audio});
+  if(action==='replace')await run('add');
+  if(action==='undo'){await run('apply');await run('batch')}
+  const before=await snapshot(page),source=await get();
+  for(const phase of ['before','after']){
+   await run(action,phase);
+   await page.waitForFunction(()=>window.held||window.unexpected);
+   assert.equal(await page.evaluate(()=>window.held||window.unexpected),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const saved=await get(),v=saved.songVersions,edit=v.edits.at(-1);
+  assert.equal(saved.revision,source.revision+1);
+  assert.equal(v.edits.length,(source.songVersions.edits||[]).length+1);
+  assert.equal(edit.source,audio?'audio-editor':'instrument-editor');
+  assert.equal(edit.sessionId,v.sessions[0].id);
+  assert.deepEqual(v.days,source.songVersions.days);
+  const durable=await snapshot(page);
+  assert.equal(durable.settings.filter(x=>x.id==='pending-edit:'+edit.id).length,1);
+  const retry=await run(action);
+  assert.equal(retry.reused,true);
+  assert.deepEqual(await get(),saved);
+  assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
+  if(audio){
+   assert.equal(saved.longWavAssets.length,action==='replace'?2:1);
+   assert.equal(retry.assetId,saved.longWavAssets.at(-1).id);
+   assert.deepEqual(saved.midiData,source.midiData);
+   if(action==='replace'){
+    const [original,copy]=saved.longWavAssets;
+    assert.deepEqual(original,source.longWavAssets[0]);
+    const samples=await page.evaluate(async({id,original,copy})=>{
+     const bytes=async a=>new Uint8Array(await (await app.pcmLoadLongWav(id,a.id)).arrayBuffer());
+     const a=await bytes(original),b=await bytes(copy),boundary=44+24000*4;
+     return [a.length===b.length,a.slice(0,boundary).every((v,i)=>v===b[i]),
+      a.slice(boundary).some((v,i)=>v!==b[i+boundary])];
+    },{id,original,copy});
+    assert.deepEqual(samples,[true,true,true]);
+   }
+  }else{
+   const w=saved.logicInstruments;
+   assert.equal(w.registry.entries.length,1);
+   assert.equal(w.history.filter(h=>!h.undone).length,action==='register'?0:1);
+   assert.equal(saved.midiData.tracks[0].notes[0].velocity,['apply','undo'].includes(action)?64:80);
+   if(action==='undo')assert.equal(w.history.at(-1).undone,true);
+  }
+  const recovered=await page.evaluate(async id=>{
+   const original=await repo.get(id),archive=await app.createLongWavArchive();
+   const result=await app.restoreLongWavArchive(archive,{settings:false});
+   if(!result.ok)throw Error(result.error);
+   const copy=result.projects[0];
+   for(const p of [original,copy])for(const asset of p.longWavAssets||[]){
+    const file=await app.pcmLoadLongWav(p.projectId,asset.id);
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),
+     b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!==asset.hashes[0])throw Error('archive audio changed');
+   }
+   const oldIds=new Set((original.longWavAssets||[]).map(a=>a.id));
+   const descriptors=p=>(p.longWavAssets||[]).map(({id,...rest})=>rest);
+   return copy.projectId!==original.projectId&&copy.longWavAssets.every(a=>a.id&&!oldIds.has(a.id))&&
+    new Set(copy.longWavAssets.map(a=>a.id)).size===oldIds.size&&
+    JSON.stringify(descriptors(original))===JSON.stringify(descriptors(copy))&&
+    ['songVersions','midiData','logicInstruments'].every(k=>JSON.stringify(original[k])===JSON.stringify(copy[k]));
+  },id);
+  assert.equal(recovered,true);
+  if(action!=='register'){
+   const next=await run(action,'lost');
+   assert.equal(next.reused,false);
+   const project=await get();
+   assert.equal(project.revision,saved.revision+1);
+   assert.notEqual(project.songVersions.edits.at(-1).id,edit.id);
+   if(audio)assert.notEqual(next.assetId,retry.assetId);
+   if(action==='apply')assert.equal(project.midiData.tracks[0].notes[0].velocity,51);
+   if(action==='undo')assert.equal(project.midiData.tracks[0].notes[0].velocity,80);
+   assert.equal((await snapshot(page)).settings.some(x=>x.id.startsWith('pending-edit:')),false);
+  }
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
