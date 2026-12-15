@@ -352,3 +352,63 @@ test('vocal layers can print a short trimmed region of a take longer than the re
     assert.notDeepEqual(Buffer.from(await printed.blob.arrayBuffer()),Buffer.from(await dry.blob.arrayBuffer()));
   }
 });
+
+test('pending model receipts preserve a different name, engine, and a later deliberate repeat',async()=>{
+ const f=await setup(),submit=managementActions(f),repo=f.repo;
+ const ack=repo.acknowledgeManagement;
+ repo.acknowledgeManagement=async()=>{throw Error('receipt cleanup failed')};
+ const register=(name,engine)=>submit('voice-add',{name,engine});
+ await register('First','v1');
+ const original=(await repo.getSettings()).productionManagement.models[0];
+ assert.equal((await repo.pendingManagement('voice-add')).length,1);
+ repo.acknowledgeManagement=ack;
+ await register('First','v2');
+ await register('Other','v1');
+ await register('First','v1');
+ const models=(await repo.getSettings()).productionManagement.models;
+ assert.deepEqual(models.map(m=>[m.name,m.engine]),[['First','v1'],['First','v2'],['Other','v1']]);
+ assert.equal(models[0].id,original.id);
+ assert.equal((await repo.pendingManagement('voice-add')).length,0);
+ await register('First','v1');
+ assert.equal((await repo.getSettings()).productionManagement.models.length,4);
+});
+
+test('a pending reservation matches only the same outcome at the same price, including at the cap',async()=>{
+ const f=await setup(),submit=managementActions(f),repo=f.repo;
+ const config=price=>submit('billing-config',{price,limit:'12',composition:'test-provider'});
+ const reserve=async(outcome='completed')=>{
+  await submit('billing-quote',{feature:'composition',outcome});
+  const id=f.a.renderRoute('music-studio/settings').match(/billing-approve.{0,20}&quot;([^&]+)&quot;/)[1];
+  await submit('billing-approve',{},id);
+ };
+ await config('4');
+ const ack=repo.acknowledgeManagement;
+ repo.acknowledgeManagement=async()=>{throw Error('lost confirmation')};
+ await reserve();
+ repo.acknowledgeManagement=ack;
+ await reserve('failed');
+ await config('2');await reserve();await reserve();
+ await config('4');await reserve();
+ assert.equal((await repo.pendingManagement('billing-approve')).length,0);
+ const rows=(await repo.getSettings()).productionManagement.billing.history;
+ assert.deepEqual(rows.map(x=>[x.testOutcome,x.amount]),[['completed',4],['failed',4],['completed',2],['completed',2]]);
+ assert.equal(new Set(rows.map(x=>x.id)).size,4);
+});
+
+test('a quote and a delayed management read cannot cross a repository switch, even on switching back',async()=>{
+ const f=await setup(),submit=managementActions(f),repo=f.repo,other=f.a.indexedDbRepository();
+ await submit('billing-config',{price:'3',limit:'6',composition:'test-provider'});
+ await submit('billing-quote',{feature:'composition',outcome:'completed'});
+ const id=f.a.renderRoute('music-studio/settings').match(/billing-approve.{0,20}&quot;([^&]+)&quot;/)[1];
+ const before=await repo.getSettings();
+ const pending=repo.pendingManagement;
+ repo.pendingManagement=async action=>{
+  const rows=await pending(action);
+  f.a.setRepository(other);f.a.setRepository(repo);return rows;
+ };
+ await submit('voice-add',{name:'New',engine:'test'});
+ repo.pendingManagement=pending;
+ await submit('billing-approve',{},id);
+ assert.deepEqual(await repo.getSettings(),before);
+ assert.doesNotMatch(f.a.renderRoute('music-studio/settings'),/billing-approve/);
+});

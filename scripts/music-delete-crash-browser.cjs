@@ -1781,3 +1781,142 @@ test(output+' confirms the previous revision only when all delivered bytes still
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
  }
 });
+
+// Exercise the management form handlers with the same persistent profile, a
+// synthetic 220 Hz take and the local test provider. Re-opened quotes get new
+// IDs, just as they do when the user returns to the settings screen.
+async function runManagementAction({action,phase,assetId}){
+ await app.refresh();
+ await app.loadSettings();
+ window.confirm=()=>true;
+ const submit=(name,fields={},id,material)=>{
+  const form=document.createElement('form');
+  for(const [key,values] of Object.entries(fields))for(const value of [].concat(values)){
+   const input=document.createElement('input');
+   input.name=key;input.value=value;form.append(input);
+  }
+  return app.submitManagement({preventDefault(){},target:form},name,id,material);
+ };
+ let id='voice';
+ if(['billing-approve','billing-cancel'].includes(action)){
+  await submit('billing-quote',{feature:'composition',outcome:'completed'});
+  id=app.renderRoute('music-studio/settings').match(/billing-approve.{0,20}&quot;([^&]+)&quot;/)?.[1];
+  if(!id)throw Error('missing test quote');
+ }
+ if(phase==='before'){
+  const put=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(value){
+   const request=put.apply(this,arguments);
+   if(this.name==='settings'&&value.productionManagement){
+    const hold=()=>{this.get(value.id).onsuccess=hold};
+    request.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+   }
+   return request;
+  };
+ }else if(phase==='after'||phase==='lost'){
+  const write=repo.putSettings.bind(repo);
+  repo.putSettings=async(...args)=>{
+   await write(...args);
+   if(phase==='lost')throw Error('lost management save notification');
+   window.held=true;await new Promise(()=>{});
+  };
+ }
+ const fields={
+  'voice-add':{name:'New voice',engine:'local'},
+  'voice-edit':{name:'Renamed voice',engine:'local'},
+  'voice-consent':{confirmed:'on',reference:'fixture-new',scope:['train','generate'],projectId:'p'},
+  'voice-material':{asset:JSON.stringify(['p',assetId])},
+  'billing-config':{price:'7',limit:'21',composition:'test-provider'}
+ };
+ const run=action==='voice-analysis'?app.analyzeVoiceMaterial('voice','material'):submit(action,fields[action],id,'material');
+ if(phase==='before'||phase==='after'){
+  void run.then(()=>window.done=true);
+  return;
+ }
+ await run;
+ return repo.getSettings();
+}
+
+for(const action of ['voice-add','billing-approve','billing-cancel','voice-edit','voice-consent','voice-material',
+ 'voice-remove-material','voice-analysis','voice-delete','billing-config'])
+test(action+' management recovery across SIGKILL, retry, stale settings and full Archive',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const {initial,assetId}=await page.evaluate(async action=>{
+   const at=new Date().toISOString(),initial=app.defaultSettings(at);
+   let project=app.makeProject({projectId:'p',projectName:'Decision recovery',midiData:{
+    ppq:480,tempo:120,tracks:[{id:'lead',part:'melody',notes:[{id:'note',pitch:60,startTick:0,durationTicks:480}]}]
+   }});
+   project=app.adoptLyricsAssignment(project,app.lyricsAssignmentPreview(project,{trackId:'lead',fromNote:1,toNote:1,text:'あ',reading:'あ'}));
+   await repo.put(project);await app.refresh();
+   const samples=Float32Array.from({length:8000},(_,i)=>.25*Math.sin(2*Math.PI*220*i/8000));
+   const file=new File([app.vocalWav([samples],8000).blob],'take.wav',{type:'audio/wav'});
+   const take=await app.importScoreVocal(file,'p',project.syllableAssignments[0].id,'score-zero');
+   if(!take.ok)throw Error(take.error);
+   if(!(await app.productionSessionSave('p','start','Management test')).ok||
+      !(await app.productionDaySave('p','2026-12-15','Control')).ok)throw Error('history setup failed');
+   const model={id:'voice',name:'Fixture',engine:'local',materials:[],consent:{
+    reference:'fixture',recordedAt:at,scopes:['train'],projectId:'p',modelVersion:'local'}};
+   if(action!=='voice-material')model.materials.push({id:'material',projectId:'p',assetId:take.assetId,name:'take.wav'});
+   initial.productionManagement={models:[model],revocations:[],billing:{limit:12,price:4,
+    routes:{composition:'test-provider'},history:[]}};
+   await repo.putSettings(initial);await app.loadSettings();
+   return {initial,assetId:take.assetId};
+  },action);
+  const before=await snapshot(page);
+  for(const phase of ['before','after']){
+   await page.evaluate(runManagementAction,{action,phase,assetId});
+   await page.waitForFunction(()=>window.held||window.done);
+   assert.equal(await page.evaluate(()=>window.held),true,action+' did not reach '+phase);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const committed=await page.evaluate(()=>repo.getSettings());
+  const m=committed.productionManagement,model=m.models[0];
+  switch(action){
+   case 'voice-add':assert.deepEqual(m.models.map(x=>x.name),['Fixture','New voice']);break;
+   case 'voice-edit':assert.equal(model.name,'Renamed voice');break;
+   case 'voice-consent':assert.deepEqual(model.consent.scopes,['train','generate']);assert.equal(model.consent.reference,'fixture-new');break;
+   case 'voice-material':assert.deepEqual(model.materials.map(t=>[t.projectId,t.assetId]),[['p',assetId]]);break;
+   case 'voice-remove-material':assert.deepEqual(model.materials,[]);break;
+   case 'voice-analysis':assert.ok(Math.abs(model.materials[0].analysis.medianHz-220)<1);break;
+   case 'voice-delete':assert.deepEqual(m.models,[]);assert.deepEqual(m.revocations.map(x=>x.id),['voice']);break;
+   case 'billing-config':assert.deepEqual([m.billing.limit,m.billing.price],[21,7]);break;
+   default:assert.deepEqual(m.billing.history.map(h=>[h.outcome,h.amount]),
+    [action==='billing-approve'?['reserved',4]:['cancelled',0]]);
+  }
+  const retry=await page.evaluate(runManagementAction,{action,assetId});
+  assert.deepEqual(retry,committed);
+  const after=await snapshot(page);
+  assert.deepEqual(after.settings,[committed]);
+  assert.deepEqual({...after,settings:[]},{...before,settings:[]});
+  const restored=await page.evaluate(async initial=>{
+   const stale=await app.importSettingsText(JSON.stringify(initial));
+   if(!stale.ok)throw Error(stale.message);
+   const p=await repo.get('p'),archive=await app.createLongWavArchive();
+   const result=await app.restoreLongWavArchive(archive,{settings:true});
+   if(!result.ok)throw Error(result.error);
+   const copy=result.projects[0],asset=copy.longWavAssets[0];
+   const wav=await app.pcmLoadLongWav(copy.projectId,asset.id);
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await wav.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+   return {management:(await repo.getSettings()).productionManagement,
+    allowed:app.managedVoicePermission('voice','train',await repo.getSettings(),'p'),
+    history:JSON.stringify(copy.songVersions)===JSON.stringify(p.songVersions),
+    wav:hash===p.longWavAssets[0].hashes[0]};
+  },initial);
+  assert.deepEqual(restored,{management:m,allowed:action!=='voice-delete',history:true,wav:true});
+  await stop();page=await open();
+  assert.deepEqual(await page.evaluate(async()=>(await repo.getSettings()).productionManagement),m);
+  if(['voice-add','billing-approve','billing-cancel'].includes(action)){
+   const next=await page.evaluate(runManagementAction,{action,assetId,phase:'lost'});
+   const rows=x=>action==='voice-add'?x.models:x.billing.history;
+   assert.equal(rows(next.productionManagement).length,rows(m).length+1);
+   assert.notEqual(rows(next.productionManagement).at(-1).id,rows(m).at(-1).id);
+   assert.deepEqual((await snapshot(page)).settings,[next]);
+  }
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});

@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.279';
+  const ASSET_VERSION='1.4.280';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -842,6 +842,13 @@
       getVocalJournal: id=>request('vocalJournals','readonly',store=>store.get(id)),
       getVocalJournalChunk: id=>request('vocalJournalChunks','readonly',store=>store.get(id)),
       closeVocalJournal: id=>journalWrite(id,(m,meta,chunks,abort)=>{if(m){const r=(m.frames||m.encodedBytes)?meta.put({...m,closed:true}):meta.delete(m.id);r.onerror=()=>abort(r.error)}}),
+      async pendingManagement(action){
+        const prefix='pending-management:'+action+':';
+        const range=root.IDBKeyRange?.bound(prefix,prefix+'\uffff');
+        const rows=await request(SETTINGS_STORE_NAME,'readonly',store=>store.getAll(range));
+        return rows.filter(row=>row.id?.startsWith(prefix));
+      },
+      acknowledgeManagement:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete(id)),
       pendingExport:id=>request(SETTINGS_STORE_NAME,'readonly',store=>store.get('pending-export:'+id)),
       acknowledgeExport:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-export:'+id)),
       commitMidiImport,compareAndDelete,compareAndFork,restoreLongArchive,putLongWav,getLongWav,compareAndPut,restoreMetadata,async close(){(await database).close()},async list(){return request(STORE_NAME,'readonly',store=>store.getAll())},async get(id){return request(STORE_NAME,'readonly',store=>store.get(id))},async put(item){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
@@ -863,6 +870,9 @@
           get.onsuccess=()=>{
             if(Object.hasOwn(options,'expected')&&JSON.stringify(get.result)!==options.expected){conflict=true;tx.abort();return;}
             if(options.preserveManagement)restoreProductionManagement(value,get.result);
+            // The receipt contains only opaque IDs and a version, never the
+            // consent reference, model name or quote. It is local to this DB.
+            if(options.managementReceipt)store.add(options.managementReceipt);
             store.put(clone(value));
           };
         });
@@ -888,6 +898,7 @@
     state.autoBackups=[];
     repository=next;
     repositoryGeneration++;
+    pendingTestQuote=null;
     root.MusicStudioAIAssistantPanel?.invalidateApprovals?.();
     if(vocalCorrection.preview||vocalCorrection.comparison||vocal.phase==='analyzing')vocalCorrectionCancel();
     // Flush and seal the journal in the original repository. The recording
@@ -8437,26 +8448,50 @@
       &&!management.revocations?.some(item=>item?.id===modelId));
   }
 
-  async function changeManagement(change){
+  // Only an unacknowledged commit may absorb an identical new submission.
+  // In particular, two intentionally approved quotes may be identical.
+  const receiptActions=new Set(['voice-add','voice-consent','voice-analysis','billing-approve','billing-cancel']);
+  async function changeManagement(action,change){
     if(managementBusy||workspaceSaving||archiveTransfer.busy||shutdownPromise||state.dirty)
       throw Error('他の保存または復元が完了してから操作してください。');
-    const target=repository;
+    const target=repository,generation=repositoryGeneration;
     if(target.kind!=='indexeddb')throw Error('永続ストレージを利用できません。');
+    const guard=()=>{
+      if(target!==repository||generation!==repositoryGeneration||archiveTransfer.busy)
+        throw Error('保存先が変更されました。');
+    };
     managementBusy=true;
     try {
       const stored=await target.getSettings();
+      const tracked=receiptActions.has(action)&&typeof target.pendingManagement==='function';
+      const pending=tracked?await target.pendingManagement(action):[];
+      guard();
       const next=preserveRestoreSettings(stored||state.settings||defaultSettings());
-      const current=validProductionManagement(next.productionManagement)?next.productionManagement:emptyManagement();
-      const result=change(current);
-      next.productionManagement=current;
-      next.updatedAt=now();
-      if(target!==repository||archiveTransfer.busy)throw Error('保存先が変更されました。');
-      await writeSettingsConfirmed(target,next,{expected:JSON.stringify(stored)});
-      if(target===repository){
-        state.settings=next;
-        state.settingsDraft=clone(next);
+      if(next.productionManagement!=null&&!validProductionManagement(next.productionManagement))
+        throw Error('管理情報を確認できないため、上書きを中止しました。');
+      const current=next.productionManagement||emptyManagement();
+      const unconfirmed=(id,version)=>pending.find(row=>row.recordId===id&&row.version===version);
+      const decision=change(current,unconfirmed);
+      let receipt=decision?.recovered;
+      const unchanged=stored&&JSON.stringify(stored.productionManagement)===JSON.stringify(current);
+      if(unchanged){
+        if(!await storedSettingsMatch(target,stored))throw Error('設定が別の画面で変更されました。再度操作してください。');
+      }else{
+        next.productionManagement=current;
+        next.updatedAt=now();
+        if(tracked&&decision?.recordId)
+          receipt={id:'pending-management:'+action+':'+uuid(),recordId:decision.recordId,version:decision.version};
+        await writeSettingsConfirmed(target,next,{expected:JSON.stringify(stored),managementReceipt:receipt});
       }
-      return result;
+      guard();
+      state.settings=unchanged?stored:next;
+      state.settingsDraft=clone(state.settings);
+      if(receipt){
+        try{await target.acknowledgeManagement(receipt.id)}
+        catch{return {pending:true}}
+        guard();
+      }
+      return {recovered:Boolean(decision?.recovered)};
     }finally{managementBusy=false;}
   }
 
@@ -8496,16 +8531,22 @@
         rms:Math.sqrt(sumSquares/(asset.frames*channels.length)),peak,clipped,
         voicedWindows:pitch.length,medianHz:ordered.length?ordered[Math.floor(ordered.length/2)]:null,at:now()};
       guard();
-      await changeManagement(current=>{
+      const saved=await changeManagement('voice-analysis',(current,unconfirmed)=>{
         guard();
         if(!managedVoicePermission(modelId,'train',{productionManagement:current},material.projectId))
           throw Error('学習の許諾がありません。');
         const row=current.models.find(model=>model.id===modelId).materials.find(item=>item.id===materialId);
         if(!row||row.projectId!==material.projectId||row.assetId!==material.assetId)
           throw Error('学習素材の登録が変更されました。');
+        const recovered=row.analysis&&unconfirmed(row.id,row.analysis.at);
+        if(recovered&&Object.keys(result).every(key=>key==='at'||result[key]===row.analysis[key])){
+          result.at=row.analysis.at;
+          return {recovered};
+        }
         row.analysis=result;
+        return {recordId:row.id,version:result.at};
       });
-      notice('学習用録音の解析結果を保存しました。','success');
+      notice(saved.pending?'解析結果は保存済みです。完了確認が保留中です。':'学習用録音の解析結果を保存しました。',saved.pending?'warning':'success');
       return{ok:true,...result};
     }catch(error){
       notice(error.message,'error');
@@ -8624,7 +8665,8 @@
         requestPaint();
         return;
       }
-      await changeManagement(management=>{
+      const submittedQuote=pendingTestQuote;
+      const saved=await changeManagement(action,(management,unconfirmed)=>{
         if(action.startsWith('billing-')){
           const {billing}=management;
           if(action==='billing-config'){
@@ -8647,24 +8689,39 @@
             entry.at=now();
             return;
           }
-          const quote=pendingTestQuote;
-          if(!['billing-approve','billing-cancel'].includes(action)||!quote||quote.id!==id||billing.history.some(entry=>entry.id===id))throw Error('この見積もりは処理済みか無効です。');
+          const quote=submittedQuote;
+          if(!['billing-approve','billing-cancel'].includes(action)||!quote||quote!==pendingTestQuote||quote.id!==id)
+            throw Error('この見積もりは処理済みか無効です。');
           const cancelled=action==='billing-cancel';
+          const previous=billing.history.find(entry=>entry.provider===testProvider&&entry.feature===quote.feature&&
+            entry.month===quote.month&&entry.price===quote.price&&entry.limit===quote.limit&&
+            entry.testOutcome===quote.outcome&&entry.outcome===(cancelled?'cancelled':'reserved')&&
+            unconfirmed(entry.id,entry.at));
+          if(previous)return {recovered:unconfirmed(previous.id,previous.at)};
+          if(billing.history.some(entry=>entry.id===id))throw Error('この見積もりは処理済みか無効です。');
           if(!cancelled){
             if(quote.month!==monthJst()||quote.price!==billing.price||quote.limit!==billing.limit||billing.routes[quote.feature]!==testProvider)
               throw Error('設定が変更されました。見積もりを取り直してください。');
             const used=billing.history.filter(entry=>entry.month===quote.month).reduce((sum,entry)=>sum+entry.amount,0);
             if(used+quote.price>billing.limit)throw Error('月額上限を超えるため実行できません。');
           }
+          const at=now();
           billing.history.push({...quote,provider:testProvider,testOutcome:quote.outcome,
-            outcome:cancelled?'cancelled':'reserved',amount:cancelled?0:quote.price,at:now()});
-          return;
+            outcome:cancelled?'cancelled':'reserved',amount:cancelled?0:quote.price,at});
+          return {recordId:quote.id,version:at};
         }
         const model=management.models.find(item=>item.id===id);
         if(action==='voice-add'||action==='voice-edit'){
           const name=read('name',120),engine=read('engine',160);
           if(!name||!engine)throw Error('モデル名と識別子を入力してください。');
-          if(action==='voice-add'){management.models.push({id:uuid(),name,engine,materials:[],consent:null});return;}
+          if(action==='voice-add'){
+            const previous=management.models.find(item=>item.name===name&&item.engine===engine&&
+              !management.revocations.some(row=>row.id===item.id)&&unconfirmed(item.id));
+            if(previous)return {recovered:unconfirmed(previous.id)};
+            const recordId=uuid();
+            management.models.push({id:recordId,name,engine,materials:[],consent:null});
+            return {recordId};
+          }
           if(!model)throw Error('モデルが見つかりません。');
           if(model.engine!==engine&&model.consent)throw Error('同意記録のあるモデルの識別子は変更できません。');
           Object.assign(model,{name,engine});
@@ -8680,7 +8737,11 @@
         }else if(action==='voice-consent'&&!revoked){
           const projectId=read('projectId',500),reference=read('reference',240),scopes=Object.keys(managementScopes).filter(scope=>fields.getAll('scope').includes(scope));
           if(!fields.has('confirmed')||!reference||!scopes.length||!state.projects.some(project=>project.projectId===projectId))throw Error('本人同意の証跡と許諾範囲を確認してください。');
+          const old=model.consent,recovered=old&&unconfirmed(model.id,old.recordedAt);
+          if(recovered&&old.reference===reference&&old.projectId===projectId&&old.modelVersion===model.engine&&
+            JSON.stringify(old.scopes)===JSON.stringify(scopes))return {recovered};
           model.consent={reference,scopes,projectId,modelVersion:model.engine,recordedAt:now()};
+          return {recordId:model.id,version:model.consent.recordedAt};
         }else if(action==='voice-material'&&!revoked){
           const [projectId,assetId]=JSON.parse(read('asset',1000));
           const project=state.projects.find(item=>item.projectId===projectId);
@@ -8692,8 +8753,10 @@
           model.materials=model.materials.filter(item=>item.id!==materialId);
         }else throw Error('この操作は実行できません。');
       });
-      if(['billing-config','billing-approve','billing-cancel'].includes(action))pendingTestQuote=null;
-      notice('設定を保存しました。','success');
+      if(['billing-config','billing-approve','billing-cancel'].includes(action)&&pendingTestQuote===submittedQuote)pendingTestQuote=null;
+      if(saved.pending)notice('設定は保存済みです。完了確認が保留中です。','warning');
+      else if(saved.recovered)notice('前回の保存を確認しました。新たに登録する場合は、もう一度操作してください。','success');
+      else notice('設定を保存しました。','success');
     }catch(error){notice(error.message,'error');}
     requestPaint();
   }
