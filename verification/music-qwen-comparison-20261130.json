@@ -1,0 +1,1007 @@
+{
+  "date": "2026-11-30 JST",
+  "runtime": {
+    "platform": "Linux x86-64",
+    "engine": "llama.cpp b12843",
+    "threads": 4,
+    "contextTokens": 4096,
+    "reasoning": "off",
+    "host": "Music Studio loopback",
+    "voice": "Sinsy 0.92 / NIT SONG070 F001 0.90"
+  },
+  "limitations": [
+    "The public GGUF artifacts have different quantization levels. Some requests ran while the other local server was active. Timings are observed wall-clock values.",
+    "Explicit settings include production overrides. Raw model outputs are recorded separately.",
+    "Structural lyric acceptance and audible output do not establish semantic, musical or lexical accent acceptance.",
+    "No Intel Mac measurements or model replacement and rollback tests."
+  ],
+  "sourceHashes": {
+    "scripts/music-real-japanese-planner.cjs": "6fe69e555461294bfebab1295f5a9cd5789c38f14966ba6e3dfd5edfdec35b57",
+    "scripts/music-real-lyrics-browser.cjs": "b8ae1a81f4f2ce0b08b7e3b567d3cc4d150f00211e23949d978274112f3646cf"
+  },
+  "runtimeHashes": {
+    "tools/music-local-generation/serve.py": "7c87c79d82610ada2e424681c6ed926a60ec1158ff17ee8918680f47b87c4f00"
+  },
+  "models": {
+    "Qwen2.5-1.5B-Instruct": {
+      "quantization": "Q4_K_M",
+      "license": "Apache-2.0",
+      "repo": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+      "revision": "a615a81362316d7b9f5a7a9c4313adfdf9b54588",
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "modelBytes": 1117320736,
+      "peakInferenceRssKiB": 1984056,
+      "baselineValidLyrics": 0,
+      "settingsTiming": {
+        "medianMs": 1659.0,
+        "p95Ms": 2299
+      },
+      "lyricsTiming": {
+        "medianMs": 1390.0,
+        "p95Ms": 2447
+      },
+      "planner": {
+        "date": "2026-11-30 JST",
+        "purpose": "Settings, explicit corrections and lyrics-only mood",
+        "cases": 12,
+        "matchingSettings": 12,
+        "rows": [
+          {
+            "brief": "凪のピアノ曲。変ロ長調、BPM 82。",
+            "lyrics": "水面に灯りがともる",
+            "expected": {
+              "bpm": 82,
+              "key": "Bb"
+            },
+            "actual": {
+              "bpm": 82,
+              "key": "Bb",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 82,
+              "key": "A",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 2299,
+            "match": true
+          },
+          {
+            "brief": "街の灯を描く。ニ短調、テンポは96。",
+            "lyrics": "窓に残った星",
+            "expected": {
+              "bpm": 96,
+              "key": "Dm"
+            },
+            "actual": {
+              "bpm": 96,
+              "key": "Dm",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 96,
+              "key": "D",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1566,
+            "match": true
+          },
+          {
+            "brief": "イ短調ではなくヘ長調。BPM 104。",
+            "lyrics": "明日の庭へ走ろう",
+            "expected": {
+              "bpm": 104,
+              "key": "F"
+            },
+            "actual": {
+              "bpm": 104,
+              "key": "F",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 104,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1749,
+            "match": true
+          },
+          {
+            "brief": "テンポは112ではなく、BPM 88。嬰ヘ短調。",
+            "lyrics": "白い息が夜へ溶ける",
+            "expected": {
+              "bpm": 88,
+              "key": "F#m"
+            },
+            "actual": {
+              "bpm": 88,
+              "key": "F#m",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 88,
+              "key": "Bb",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1671,
+            "match": true
+          },
+          {
+            "brief": "変ホ長調。テンポは101。",
+            "lyrics": "坂道に鐘がひびく",
+            "expected": {
+              "bpm": 101,
+              "key": "Eb"
+            },
+            "actual": {
+              "bpm": 101,
+              "key": "Eb",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 101,
+              "key": "A",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1582,
+            "match": true
+          },
+          {
+            "brief": "BPM 120は避け、BPM 74。ハ長調。",
+            "lyrics": "午後の机に便りを置く",
+            "expected": {
+              "bpm": 74,
+              "key": "C"
+            },
+            "actual": {
+              "bpm": 74,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 74,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1455,
+            "match": true
+          },
+          {
+            "brief": "ト長調を避け、ホ短調で。テンポは90。",
+            "lyrics": "欠けた月を見上げる",
+            "expected": {
+              "bpm": 90,
+              "key": "Em"
+            },
+            "actual": {
+              "bpm": 90,
+              "key": "Em",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 90,
+              "key": "G",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1641,
+            "match": true
+          },
+          {
+            "brief": "キーはD、長音階。テンポは125。",
+            "lyrics": "橋を渡る青い風",
+            "expected": {
+              "bpm": 125,
+              "key": "D"
+            },
+            "actual": {
+              "bpm": 125,
+              "key": "D",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 125,
+              "key": "D",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1709,
+            "match": true
+          },
+          {
+            "brief": "短調の候補は選ばず、ロ長調。BPM 108。",
+            "lyrics": "静かな朝に口笛",
+            "expected": {
+              "bpm": 108,
+              "key": "B"
+            },
+            "actual": {
+              "bpm": 108,
+              "key": "B",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 108,
+              "key": "A",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1647,
+            "match": true
+          },
+          {
+            "brief": "嬰ハ短調、ＢＰＭ ８３。",
+            "lyrics": "帰り道がまだ見えない",
+            "expected": {
+              "bpm": 83,
+              "key": "C#m"
+            },
+            "actual": {
+              "bpm": 83,
+              "key": "C#m",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 83,
+              "key": "B",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1499,
+            "match": true
+          },
+          {
+            "brief": "速い案を取り消し、テンポは78。変イ長調。",
+            "lyrics": "消えそうな虹のそば",
+            "expected": {
+              "bpm": 78,
+              "key": "Ab"
+            },
+            "actual": {
+              "bpm": 78,
+              "key": "Ab",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 78,
+              "key": "A#",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1789,
+            "match": true
+          },
+          {
+            "brief": "キーはGマイナーではなくイ長調。BPM 99。",
+            "lyrics": "届かなかった手紙を読む",
+            "expected": {
+              "bpm": 99,
+              "key": "A"
+            },
+            "actual": {
+              "bpm": 99,
+              "key": "A",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 99,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 2219,
+            "match": true
+          }
+        ],
+        "moodCases": 3,
+        "matchingMoods": 2,
+        "moods": [
+          {
+            "brief": "",
+            "lyrics": "誰も座らない椅子を拭く　呼んだ名前は壁に消える",
+            "expected": {
+              "mood": "切ない"
+            },
+            "actual": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1707,
+            "match": false
+          },
+          {
+            "brief": "",
+            "lyrics": "一等星を見つけて跳ねる　そのまま君の家まで走る",
+            "expected": {
+              "mood": "明るい"
+            },
+            "actual": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1790,
+            "match": true
+          },
+          {
+            "brief": "",
+            "lyrics": "ふたり分の温かいお茶　雪を見ながらゆっくりと飲む",
+            "expected": {
+              "mood": "優しい"
+            },
+            "actual": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen25",
+            "elapsedMs": 1684,
+            "match": true
+          }
+        ]
+      },
+      "lyrics": {
+        "date": "2026-11-30 JST",
+        "cases": 6,
+        "validDrafts": 6,
+        "audibleSinsy": 6,
+        "accentReviewed": false,
+        "archiveCompared": 6,
+        "rows": [
+          {
+            "id": "port",
+            "slots": 7,
+            "elapsedMs": 2447,
+            "valid": true,
+            "text": "みなとのしらす",
+            "reading": "み な と の し ら す",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "f5382963-b3c0-4d19-acc7-41fa5b0d0ec5",
+              "peak": 0.14251708984375,
+              "bytes": 480044,
+              "hash": "0e7129268ba1316b13cbf5a7e01452c24ed1415f1465415473c0c7dffdeaa61d"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "cat",
+            "slots": 8,
+            "elapsedMs": 1374,
+            "valid": true,
+            "text": "きゃらきゃるきゃるきゃる",
+            "reading": "きゃ ら きゃ る きゃ る きゃ る",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "03063ac6-ccbf-4ff0-92fe-c54b7fca8143",
+              "peak": 0.102630615234375,
+              "bytes": 720044,
+              "hash": "b671a0d5e21abe4addda4bb6a65b5f384337320579609f8739dbfb47e94d8ac8"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "rain",
+            "slots": 6,
+            "elapsedMs": 885,
+            "valid": true,
+            "text": "あめのようす",
+            "reading": "あ め の よ う す",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "baa9cd90-ea92-42ca-97da-4fee61ecd59b",
+              "peak": 0.273681640625,
+              "bytes": 480044,
+              "hash": "66672a571f08f801c04c83e9412b8983d7ba1856e2803a59d73a60cbfc41312b"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "lamp",
+            "slots": 9,
+            "elapsedMs": 1412,
+            "valid": true,
+            "text": "せりふなのとうきり",
+            "reading": "せ り ふ な の と う き り",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "56e7dd41-3046-400a-a99e-8afa58f2741d",
+              "peak": 0.12530517578125,
+              "bytes": 720044,
+              "hash": "c5e2752126a699596af3be871945205db8b86da9d55965a52a3e9d6b54dd154e"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "hill",
+            "slots": 5,
+            "elapsedMs": 1381,
+            "valid": true,
+            "text": "またあうひ",
+            "reading": "ま た あ う ひ",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "bc0500fa-c01a-46f6-aa34-373ee06266ac",
+              "peak": 0.1148681640625,
+              "bytes": 480044,
+              "hash": "41deb0cf1679444907c59107ae8b02abc9afbd062e7aae00587c9262c30d14a6"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "water",
+            "slots": 10,
+            "elapsedMs": 1399,
+            "valid": true,
+            "text": "はるがゆる",
+            "reading": "は る が ゆ る ~ ~ ~ ~ ~",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "df6e48c8-0b9a-4488-a4d4-0eb425ff3074",
+              "peak": 0.066314697265625,
+              "bytes": 720044,
+              "hash": "1d110a5eeeb16c3c566717bdfeaf2608b795a881eefbad8e2b65fa420909bc04"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          }
+        ]
+      }
+    },
+    "Qwen3-1.7B": {
+      "quantization": "Q8_0",
+      "license": "Apache-2.0",
+      "repo": "Qwen/Qwen3-1.7B-GGUF",
+      "revision": "90862c4",
+      "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+      "modelBytes": 1834426016,
+      "peakInferenceRssKiB": 2552484,
+      "baselineValidLyrics": 2,
+      "settingsTiming": {
+        "medianMs": 2604.0,
+        "p95Ms": 4289
+      },
+      "lyricsTiming": {
+        "medianMs": 1880.5,
+        "p95Ms": 2385
+      },
+      "planner": {
+        "date": "2026-11-30 JST",
+        "purpose": "Settings, explicit corrections and lyrics-only mood",
+        "cases": 12,
+        "matchingSettings": 12,
+        "rows": [
+          {
+            "brief": "凪のピアノ曲。変ロ長調、BPM 82。",
+            "lyrics": "水面に灯りがともる",
+            "expected": {
+              "bpm": 82,
+              "key": "Bb"
+            },
+            "actual": {
+              "bpm": 82,
+              "key": "Bb",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 82,
+              "key": "B",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 3875,
+            "match": true
+          },
+          {
+            "brief": "街の灯を描く。ニ短調、テンポは96。",
+            "lyrics": "窓に残った星",
+            "expected": {
+              "bpm": 96,
+              "key": "Dm"
+            },
+            "actual": {
+              "bpm": 96,
+              "key": "Dm",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 96,
+              "key": "D",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 4289,
+            "match": true
+          },
+          {
+            "brief": "イ短調ではなくヘ長調。BPM 104。",
+            "lyrics": "明日の庭へ走ろう",
+            "expected": {
+              "bpm": 104,
+              "key": "F"
+            },
+            "actual": {
+              "bpm": 104,
+              "key": "F",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 104,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 3907,
+            "match": true
+          },
+          {
+            "brief": "テンポは112ではなく、BPM 88。嬰ヘ短調。",
+            "lyrics": "白い息が夜へ溶ける",
+            "expected": {
+              "bpm": 88,
+              "key": "F#m"
+            },
+            "actual": {
+              "bpm": 88,
+              "key": "F#m",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 88,
+              "key": "A",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2627,
+            "match": true
+          },
+          {
+            "brief": "変ホ長調。テンポは101。",
+            "lyrics": "坂道に鐘がひびく",
+            "expected": {
+              "bpm": 101,
+              "key": "Eb"
+            },
+            "actual": {
+              "bpm": 101,
+              "key": "Eb",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 101,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2581,
+            "match": true
+          },
+          {
+            "brief": "BPM 120は避け、BPM 74。ハ長調。",
+            "lyrics": "午後の机に便りを置く",
+            "expected": {
+              "bpm": 74,
+              "key": "C"
+            },
+            "actual": {
+              "bpm": 74,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 74,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2895,
+            "match": true
+          },
+          {
+            "brief": "ト長調を避け、ホ短調で。テンポは90。",
+            "lyrics": "欠けた月を見上げる",
+            "expected": {
+              "bpm": 90,
+              "key": "Em"
+            },
+            "actual": {
+              "bpm": 90,
+              "key": "Em",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 90,
+              "key": "F#m",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2352,
+            "match": true
+          },
+          {
+            "brief": "キーはD、長音階。テンポは125。",
+            "lyrics": "橋を渡る青い風",
+            "expected": {
+              "bpm": 125,
+              "key": "D"
+            },
+            "actual": {
+              "bpm": 125,
+              "key": "D",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 125,
+              "key": "D",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2510,
+            "match": true
+          },
+          {
+            "brief": "短調の候補は選ばず、ロ長調。BPM 108。",
+            "lyrics": "静かな朝に口笛",
+            "expected": {
+              "bpm": 108,
+              "key": "B"
+            },
+            "actual": {
+              "bpm": 108,
+              "key": "B",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 108,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2350,
+            "match": true
+          },
+          {
+            "brief": "嬰ハ短調、ＢＰＭ ８３。",
+            "lyrics": "帰り道がまだ見えない",
+            "expected": {
+              "bpm": 83,
+              "key": "C#m"
+            },
+            "actual": {
+              "bpm": 83,
+              "key": "C#m",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 83,
+              "key": "B",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2575,
+            "match": true
+          },
+          {
+            "brief": "速い案を取り消し、テンポは78。変イ長調。",
+            "lyrics": "消えそうな虹のそば",
+            "expected": {
+              "bpm": 78,
+              "key": "Ab"
+            },
+            "actual": {
+              "bpm": 78,
+              "key": "Ab",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 78,
+              "key": "F#m",
+              "mood": "明るい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 3085,
+            "match": true
+          },
+          {
+            "brief": "キーはGマイナーではなくイ長調。BPM 99。",
+            "lyrics": "届かなかった手紙を読む",
+            "expected": {
+              "bpm": 99,
+              "key": "A"
+            },
+            "actual": {
+              "bpm": 99,
+              "key": "A",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 99,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2575,
+            "match": true
+          }
+        ],
+        "moodCases": 3,
+        "matchingMoods": 1,
+        "moods": [
+          {
+            "brief": "",
+            "lyrics": "誰も座らない椅子を拭く　呼んだ名前は壁に消える",
+            "expected": {
+              "mood": "切ない"
+            },
+            "actual": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2286,
+            "match": false
+          },
+          {
+            "brief": "",
+            "lyrics": "一等星を見つけて跳ねる　そのまま君の家まで走る",
+            "expected": {
+              "mood": "明るい"
+            },
+            "actual": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 120,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2132,
+            "match": false
+          },
+          {
+            "brief": "",
+            "lyrics": "ふたり分の温かいお茶　雪を見ながらゆっくりと飲む",
+            "expected": {
+              "mood": "優しい"
+            },
+            "actual": {
+              "bpm": 60,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "rawModel": {
+              "bpm": 60,
+              "key": "C",
+              "mood": "優しい",
+              "genre": "pop"
+            },
+            "model": "qwen3",
+            "elapsedMs": 2222,
+            "match": true
+          }
+        ]
+      },
+      "lyrics": {
+        "date": "2026-11-30 JST",
+        "cases": 6,
+        "validDrafts": 6,
+        "audibleSinsy": 6,
+        "accentReviewed": false,
+        "archiveCompared": 6,
+        "rows": [
+          {
+            "id": "port",
+            "slots": 7,
+            "elapsedMs": 2380,
+            "valid": true,
+            "text": "ゆきがふるかわ",
+            "reading": "ゆ き が ふ る か わ",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "acc8157b-266f-406a-8d56-8b7add7a5728",
+              "peak": 0.155670166015625,
+              "bytes": 480044,
+              "hash": "184d927c42c7299215fb80c156e8bf15cd3b8768f1edeafb0a902fdb9a60727c"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "cat",
+            "slots": 8,
+            "elapsedMs": 1873,
+            "valid": true,
+            "text": "ゆきがふるきゃ",
+            "reading": "ゆ き が ふ る きゃ ~ ~",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "bdc0180d-2d48-4db0-8b72-1be68a27ed59",
+              "peak": 0.097320556640625,
+              "bytes": 720044,
+              "hash": "baa93e2a820493dbed0a0d2b6aa8d9b06d3ae505f4061c446f88c2a6931a0427"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "rain",
+            "slots": 6,
+            "elapsedMs": 1885,
+            "valid": true,
+            "text": "あめがふる",
+            "reading": "あ め が ふ る ~",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "7b2b6a97-f462-4773-9729-262364d77589",
+              "peak": 0.13079833984375,
+              "bytes": 480044,
+              "hash": "b785e25757ca14de3e358ee1e14cf69f2239a791e4078d337947275d8fbafd3c"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "lamp",
+            "slots": 9,
+            "elapsedMs": 2385,
+            "valid": true,
+            "text": "ゆきがふるきゃくさくゃ",
+            "reading": "ゆ き が ふ る きゃ く さ くゃ",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "87591c5b-923c-4ed7-bb6c-74a10daa75cc",
+              "peak": 0.121856689453125,
+              "bytes": 720044,
+              "hash": "1de76932d829a3e1fcaa762d37433008200b889447b7cde9f1a535f5d08dd477"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "hill",
+            "slots": 5,
+            "elapsedMs": 1868,
+            "valid": true,
+            "text": "またみちを",
+            "reading": "ま た み ち を",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "ab4baf99-5e32-4376-ad7c-2f53856dd242",
+              "peak": 0.100982666015625,
+              "bytes": 480044,
+              "hash": "708149d59c73139d844d06cee07ec02bd2104699fb591fd2d4621865128c0948"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          },
+          {
+            "id": "water",
+            "slots": 10,
+            "elapsedMs": 1876,
+            "valid": true,
+            "text": "ゆきがふる",
+            "reading": "ゆ き が ふ る ~ ~ ~ ~ ~",
+            "midiAndOutsideUnchanged": true,
+            "vocal": {
+              "ok": true,
+              "assetId": "41587d09-b573-4588-90f4-8899c6f86785",
+              "peak": 0.083770751953125,
+              "bytes": 720044,
+              "hash": "eab919ec0a6cf79bcda03ea84b1d71492119f149fa42d124a931b33f786dc58b"
+            },
+            "reopened": true,
+            "archiveRestored": true
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "passed": 2,
+  "failed": 0,
+  "acceptedCases": [
+    "Opaque legacy dependency is blocked until its original bytes are retained, then survives an offline archive migration",
+    "Pre-update legacy archive restores settings, MIDI, WAV and history after a real IndexedDB transaction rollback and retry"
+  ],
+  "sourceHashes": {
+    "scripts/music-legacy-migration-browser.cjs": "1078516658d8818c9dce23ed86a65e8f1e1f23191c2e8c5e7199e002e6fd7d0f"
+  },
+  "runtimeHashes": {
+    "music-studio.js": "d8ab017295610114bbbd4cc2d705739494a7c3ed81ea57528ed85d055c1a1c4b"
+  },
+  "observed": {
+    "unknownDependency": "archive-external-binaries-not-supported",
+    "abortedAfterStaging": 2,
+    "rollbackError": "The transaction was aborted, so the request cannot be fulfilled.",
+    "referenceBytes": 8,
+    "wavBytes": 1646,
+    "destinationRestart": true,
+    "sourceRestart": true,
+    "offline": true
+  }
+}
