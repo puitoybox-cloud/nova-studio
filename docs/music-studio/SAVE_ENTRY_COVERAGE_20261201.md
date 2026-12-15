@@ -155,3 +155,35 @@ MS22-A04とMS30-A02はopen。音符修正を含む置換の書き込み途中と
 ## 自動バックアップの照合（2026-12-10 JST）
 
 [欠落・短縮の修正](https://github.com/puitoybox-cloud/nova-studio/commit/4a30fbacf35d9b26728c1c17ab39f1bbc73045e5)を継承したうえで、手動の自動バックアップ確認は期限前でも最新Archiveのハッシュを比較する。ファイルが同じ長さで破損した場合、保護された新しい世代を保存・照合した後に保持方針を適用する。通常の定期確認は期限前の同じ長さのArchiveを毎回読み直さない。MS22-A04とMS30-A02はいずれもopen。
+
+## 2026年12月15日 JST　再試行と利用許可の再検証
+
+対象は [#744の実装](https://github.com/puitoybox-cloud/nova-studio/commit/61cf2a375ba1de0b5b03725c37ac00559944027b)。
+追加試験は [music-delete-crash-browser.cjs](../../scripts/music-delete-crash-browser.cjs) に収録。Chromium 149の独立プロファイルで、プロセスグループをSIGKILLして同一保存領域を再度開いた。
+外部の有料サービスは使っていない。
+
+| 入口 | 確認した範囲 | 判定の境界 |
+|---|---|---|
+| 修正付きテイクの採用 | 歌詞「海」、読み「う」、音高65、音長360 tick。保存前後の中断、改名、再試行、元音源と候補・採用音源のSHA-256、Archive後の履歴を照合。音高を67に変更した再試行は拒否 | 強制終了用の音声は固定データ。実Sinsyの部分修正は別の試験 |
+| 設定だけの復元 | 復元前後の中断、通知喪失、設定JSON再読込、再起動。過去のバックアップが同意撤回と利用実績を取り消さないことを確認 | 個別の操作は下記で別に検証 |
+| 本人声の同意撤回 | voice-revoke を直接実行。確定前は全ストア不変、確定直後の再試行で撤回IDが一件。古い設定を読み込んでも生成不可 | 本人声の実学習は対象外 |
+| 利用予約の確定と取消 | billing-run と billing-release を別々に中断。再実行して古い設定を読み込んでも同じ予約IDが一件。模擬利用額は確定4、取消0 | テスト用の既存予約。新規見積や実請求を含まない |
+| 保存先指定による各WAV出力 | finalDownload から同じ書込・読戻し・履歴保存を通る。Master、Mix、Instrumental、Instrument-1、Vocal-Stem、Vocal-2の各バイト列を個別に試験 | ファイル選択の戻り値にはChromiumのOPFSハンドルを使用 |
+
+WAV試験は全種類で同じ保存名を使った。書込半ばの中断では元ファイル、close後で履歴確定前の中断では出力SHA-256と元プロジェクト、履歴確定直後の中断では改名後の再試行で元の履歴IDが残ることを照合した。完了確認を削除できない場合でも、異なるフォルダーと新しいSessionの保存は独立して残る。通常の再保存も含めた4件の出力IDと編集ID、Session・日次を含む制作履歴、元PCMを完全Archiveからの復元後に照合する。
+
+再現コマンド（実行可能なChromiumを CHROME_EXECUTABLE に設定）
+
+```sh
+node --test --test-name-pattern='corrected score and|settings-only recovery|\.wav survives|preserves a single decision' scripts/music-delete-crash-browser.cjs
+```
+
+### MS30-A02 の残件
+
+既存の手動JSON、MIDI・WAV素材、Logic返送、録音、Comp、補正、Checkpoint、Session、Undo/Redoの検証範囲は前節までの各入口の記録を参照。今回のWAVの結果を他の形式へ転用しない。Package.zip と Manifest.json は出力元の版番号を含み、再作成時に内容が変わり得る。単独MIDIのブラウザーダウンロードでは保存先や書込完了を観測できない。これらの再試行と、設定のモデル登録・素材変更・利用予約作成の個別中断から履歴照合までの証拠が未完。MS30-A02 は open を維持する。
+
+Intel Macではテスト用の曲で次の順に確認する。
+
+1. MIDI入力を開き、文章モデルの自動検出と4トラックの名前を確認。文章モデルを使わず84音の1〜7番に「夢を追いかけ」「ゆ め を お い か け」を指定し、7音の表示、プレビュー、取消、再採用を確認。
+2. Vocalで録音メーターとEdit takeを確認。別名保存後に終了し、再起動後の音程・歌詞・履歴を照合。
+3. 本体、iCloud、外付けSSDの別の保存先から復元し、MIDIとWAVの内容、履歴の重複・欠落を確認。Logic Pro往復は単一WAVと複数Stemを分け、開始位置、長さ、割り当てを照合。

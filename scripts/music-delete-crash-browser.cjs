@@ -1350,6 +1350,17 @@ for(const corrected of [false,true])test((corrected?'corrected score and ':'')+'
   assert.equal(result.edit.sessionId,result.session);
   assert.deepEqual(await snapshot(page),committed);
   if(corrected){
+   const changed=await page.evaluate(async({id,baseId,candidateId,options})=>{
+    const p=app.state.projects.find(p=>p.projectId===id);
+    p.midiData.tracks[0].notes[0].pitch=67;
+    p.syllableAssignments[0].assignments[0].pitch=67;
+    const result=await app.vocalReplacementApply(id,baseId,candidateId,options);
+    await app.refresh();
+    return result;
+   },fixture);
+   assert.equal(changed.ok,false);
+   assert.match(changed.error,/vocal-replacement-score-changed/);
+   assert.deepEqual(await snapshot(page),committed);
    const verified=await page.evaluate(async id=>{
     const p=await repo.get(id);
     const copyResult=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
@@ -1452,7 +1463,8 @@ test('settings-only recovery preserves revocations and usage across both SIGKILL
  }
 });
 
-test('Master WAV survives a partial stream, closed stream and lost commit response without dropping distinct saves',{timeout:120000},async()=>{
+for(const output of ['Master.wav','Mix.wav','Instrumental.wav','Instrument-1.wav','Vocal-Stem.wav','Vocal-2.wav'])
+test(output+' survives a partial stream, closed stream and lost commit response without dropping distinct saves',{timeout:120000},async()=>{
  const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
  try{
   let page=await open();
@@ -1461,6 +1473,7 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
    let p=app.makeProject({projectId:id,projectName:'Export',bpm:120});
    const tone={sampleRate:48000,channels:[Array.from({length:24000},(_,i)=>.02*Math.sin(2*Math.PI*997*i/48000))]};
    p=app.pcmImport(p,tone,'Piano.wav');
+   p=app.pcmImport(p,{sampleRate:48000,channels:[tone.channels[0].map(x=>x*.5)]},'Voice.wav');
    await repo.put(p);
    await app.refresh();
    if(!(await app.productionSessionSave(id,'start','Export recovery')).ok)throw Error('session');
@@ -1474,19 +1487,20 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
    }
   },id);
   async function prepare(dest='one'){
-   return page.evaluate(async({id,dest})=>{
+   return page.evaluate(async({id,dest,output})=>{
+    window.exportName=output;
     await app.refresh();
     const p=await repo.get(id);
     const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:false,
-     routes:p.pcmMix.assets.map(s=>({key:'pcm:'+s.id,role:'instrument',startSeconds:0,gainDb:0,muted:false}))};
+     routes:p.pcmMix.assets.map((s,i)=>({key:'pcm:'+s.id,role:i?'vocal':'instrument',startSeconds:0,gainDb:0,muted:false}))};
     const preview=await app.finalPreview(id,plan);
     if(!preview.ok)throw Error(preview.error);
     const folder=await (await navigator.storage.getDirectory()).getDirectoryHandle(dest);
     window.destination=await folder.getFileHandle('Master.wav');
     window.showSaveFilePicker=async()=>destination;
     window.sha=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-    return {project:p,current:await sha(await destination.getFile()),expected:await sha(preview.candidate.files.find(f=>f.name==='Master.wav').blob)};
-   },{id,dest});
+    return {project:p,current:await sha(await destination.getFile()),expected:await sha(preview.candidate.files.find(f=>f.name===output).blob)};
+   },{id,dest,output});
   }
   const initial=await prepare();
   assert.notEqual(initial.current,initial.expected);
@@ -1507,7 +1521,7 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
       return hold();
      };
     }
-    void app.finalDownload(id,'Master.wav',true).then(r=>{window.unexpected=r});
+    void app.finalDownload(id,window.exportName,true).then(r=>{window.unexpected=r});
    },{id,phase});
    await page.waitForFunction(()=>window.held||window.unexpected);
    assert.equal(await page.evaluate(()=>window.held),true,JSON.stringify(await page.evaluate(()=>window.unexpected)));
@@ -1527,10 +1541,10 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
    const next=await prepare(dest);
    assert.equal(next.expected,initial.expected);
    return page.evaluate(async id=>{
-    const r=await app.finalDownload(id,'Master.wav',true);
+    const r=await app.finalDownload(id,window.exportName,true);
     if(!r.ok||!r.historySaved)throw Error(r.error||r.historyError);
     const p=await repo.get(id);
-    return {deliveries:p.finalExportDeliveries,history:p.songVersions,name:p.projectName,hash:await sha(await destination.getFile())};
+    return {deliveries:p.finalExportDeliveries,history:p.songVersions,name:p.projectName,pending:r.acknowledgementPending===true,hash:await sha(await destination.getFile())};
    },id);
   }
   const retry=await deliver('one');
@@ -1539,16 +1553,25 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
   assert.equal(retry.deliveries.length,1,'same verified file after commit must reuse its delivery');
   assert.deepEqual(retry.deliveries,restart.deliveries);
   assert.deepEqual(retry.history,restart.history);
+  await page.evaluate(()=>{
+   window.acknowledge=repo.acknowledgeExport;
+   repo.acknowledgeExport=async()=>{throw Error('unavailable')};
+  });
   const explicit=await deliver('one');
+  assert.equal(explicit.pending,true);
   assert.equal(explicit.deliveries.length,2,'acknowledged, intentional save must stay distinct');
   const other=await deliver('two');
   assert.equal(other.hash,initial.expected);
   assert.equal(other.deliveries.length,3);
+  assert.equal(other.pending,true);
   await page.evaluate(async id=>{
+   repo.acknowledgeExport=window.acknowledge;
    for(const action of ['finish','start'])if(!(await app.productionSessionSave(id,action,'new')).ok)throw Error(action);
   },id);
   const fresh=await deliver('two');
   assert.equal(fresh.deliveries.length,4);
+  assert.equal(fresh.pending,false);
+  assert.deepEqual(fresh.deliveries.map(d=>d.editId),fresh.history.edits.filter(e=>e.source==='final-export').map(e=>e.id));
   assert.notEqual(fresh.history.edits.at(-1).sessionId,other.history.edits.at(-1).sessionId);
   assert.equal(new Set(fresh.deliveries.map(d=>d.id)).size,4);
   await stop();page=await open();
@@ -1561,6 +1584,78 @@ test('Master WAV survives a partial stream, closed stream and lost commit respon
    return {same:JSON.stringify(copy.pcmMix)===JSON.stringify(p.pcmMix),deliveries:copy.finalExportDeliveries,history:copy.songVersions};
   },id);
   assert.equal(restored.same,true);assert.deepEqual(restored.deliveries,fresh.deliveries);assert.deepEqual(restored.history,fresh.history);
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+// Drive the management actions themselves, independently of metadata restore.
+// All usage is a local test-provider reservation. No external service is called.
+for(const action of ['voice-revoke','billing-run','billing-release'])
+test(action+' preserves a single decision across both SIGKILL boundaries and stale backup import',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const initial=await page.evaluate(async()=>{
+   const at=new Date().toISOString(),settings=app.defaultSettings(at);
+   const model={id:'voice',name:'Fixture',engine:'local',materials:[],consent:{
+    reference:'fixture',recordedAt:at,scopes:['generate'],projectId:'p',modelVersion:'local'}};
+   const entry={id:'usage',month:new Date(Date.now()+9*3600000).toISOString().slice(0,7),
+    feature:'composition',provider:'test-provider',outcome:'reserved',price:4,amount:4,testOutcome:'completed',at};
+   settings.productionManagement={models:[model],revocations:[],billing:{limit:8,price:4,
+    routes:{composition:'test-provider'},history:[entry]}};
+   await repo.putSettings(settings);
+   await app.loadSettings();
+   if(!app.managedVoicePermission('voice','generate',settings,'p'))throw Error('invalid fixture');
+   return settings;
+  });
+  const before=await snapshot(page);
+  for(const phase of ['before','after']){
+   await page.evaluate(async({action,phase})=>{
+    await app.loadSettings();
+    window.confirm=()=>true;
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(this.name==='settings'&&value.productionManagement){
+       const hold=()=>{this.get(value.id).onsuccess=hold};
+       request.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return request;
+     };
+    }else{
+     const write=repo.putSettings.bind(repo);
+     repo.putSettings=async(...args)=>{await write(...args);window.held=true;await new Promise(()=>{})};
+    }
+    void app.submitManagement({preventDefault(){},target:{}},action,action==='voice-revoke'?'voice':'usage').then(()=>window.done=true);
+   },{action,phase});
+   await page.waitForFunction(()=>window.held||window.done);
+   assert.equal(await page.evaluate(()=>window.held),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const result=await page.evaluate(async({action,initial})=>{
+   await app.loadSettings();
+   window.confirm=()=>true;
+   const committed=await repo.getSettings();
+   await app.submitManagement({preventDefault(){},target:{}},action,action==='voice-revoke'?'voice':'usage');
+   const retried=await repo.getSettings();
+   const imported=await app.importSettingsText(JSON.stringify(initial));
+   if(!imported.ok)throw Error(imported.message);
+   const persisted=await repo.getSettings();
+   return {committed,retried,management:persisted.productionManagement,
+    permission:app.managedVoicePermission('voice','generate',persisted,'p')};
+  },{action,initial});
+  assert.deepEqual(result.committed,result.retried);
+  assert.deepEqual(result.committed.productionManagement,result.management);
+  assert.equal(result.permission,action!=='voice-revoke');
+  assert.deepEqual(result.management.revocations.map(e=>e.id),action==='voice-revoke'?['voice']:[]);
+  const expected={'voice-revoke':['reserved',4],'billing-run':['completed',4],'billing-release':['cancelled',0]};
+  assert.deepEqual(result.management.billing.history.map(e=>[e.id,e.outcome,e.amount]),[['usage',...expected[action]]]);
+  await stop();page=await open();
+  assert.deepEqual((await snapshot(page)).settings[0].productionManagement,result.management);
  }finally{
   await stop();fs.rmSync(dir,{recursive:true,force:true});
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
