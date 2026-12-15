@@ -1920,3 +1920,337 @@ test(action+' management recovery across SIGKILL, retry, stale settings and full
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
  }
 });
+
+// A browser request has no readable user-selected destination. Always issue
+// another download on retry, but preserve the original pending history ID.
+for(const output of ['Editor.mid','Package.zip','Manifest.json','Song.mid','Master.wav',
+ 'Mix.wav','Instrumental.wav','Instrument-1.wav','Vocal-Stem.wav','Vocal-2.wav'])
+test(output+' download request retains one history ID across both SIGKILL boundaries',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ const editor=output==='Editor.mid',id='browser-download';
+ try{
+  let page=await open();
+  await page.evaluate(async id=>{
+   let p=app.makeProject({projectId:id,projectName:'Download',bpm:120,midiData:{
+    version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},
+    tracks:[{id:'melody',part:'melody',channel:1,notes:[{id:'n',pitch:60,startTick:0,durationTicks:480,velocity:80}]}]
+   }});
+   const tone={sampleRate:48000,channels:[Array.from({length:24000},(_,i)=>.05*Math.sin(i/11))]};
+   p=app.pcmImport(p,tone,'Keys.wav');
+   p=app.pcmImport(p,tone,'Voice.wav');
+   await repo.put(p);await app.refresh();
+   if(!(await app.productionSessionSave(id,'start','Download')).ok||
+      !(await app.productionDaySave(id,'2026-12-15','Download')).ok)throw Error('missing session');
+  },id);
+  async function download(phase){
+   await page.evaluate(async({id,output,editor,phase})=>{
+    await app.refresh();
+    if(!editor){
+     const p=await repo.get(id);
+     const plan={format:'nova-final-export-plan-v1',targetLufs:-18,ceilingDb:-1,includeMidi:true,
+      routes:p.pcmMix.assets.map((s,i)=>({key:'pcm:'+s.id,role:i?'vocal':'instrument',startSeconds:0,gainDb:0,muted:false}))};
+     const preview=await app.finalPreview(id,plan);
+     if(!preview.ok)throw Error(preview.error);
+    }
+    window.downloadNow=()=>editor?app.performMidiExport('all',id):app.finalDownload(id,output,false);
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const request=put.apply(this,arguments);
+      if(editor?this.name==='midiExportHistory':value.finalExportDeliveries?.length){
+       const hold=()=>{this.get(editor?value.id:id).onsuccess=hold};
+       request.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return request;
+     };
+    }else if(phase==='after'||phase==='lost'){
+     const method=editor?'putMidiHistory':'compareAndPut',write=repo[method].bind(repo);
+     repo[method]=async(...args)=>{
+      const result=await write(...args);
+      if(phase==='lost')throw Error('lost download history reply');
+      window.held=true;await new Promise(()=>{});return result;
+     };
+    }
+   },{id,output,editor,phase});
+   const ready=page.waitForEvent('download',{timeout:10000});
+   await page.evaluate(()=>{
+    window.done=null;
+    void downloadNow().then(r=>window.done={ok:r.ok,error:r.error,completion:r.completion||r.history?.completion,
+     history:r.historySaved,warning:r.history?.historyWarning});
+   });
+   const dl=await ready;
+   const file=dir+'/request-'+phase;
+   await dl.saveAs(file);
+   const bytes=fs.readFileSync(file);
+   assert.ok(bytes.length>0);
+   await page.waitForFunction(()=>window.held||window.done);
+   if(['before','after'].includes(phase)){
+    assert.equal(await page.evaluate(()=>window.held),true);
+    await stop();page=await open();
+   }else{
+    const result=await page.evaluate(()=>window.done);
+    assert.equal(result.ok,true,result.error);
+    assert.notEqual(result.history,false);
+    assert.equal(result.warning,undefined);
+    if(!editor)assert.equal(result.completion,'browser-download-requested');
+   }
+   return createHash('sha256').update(bytes).digest('hex');
+  }
+  const before=await snapshot(page);
+  const original=await download('before');
+  assert.deepEqual(await snapshot(page),before);
+  assert.equal(await download('after'),original);
+  const read=()=>page.evaluate(async id=>{
+   const p=await repo.get(id);
+   return {p,rows:await repo.listMidiHistory()};
+  },id);
+  const committed=await read();
+  const entries=value=>editor?value.rows:value.p.finalExportDeliveries;
+  assert.equal(entries(committed).length,1);
+  const retry=await download('retry');
+  assert.equal(entries(await read()).length,1);
+  assert.deepEqual(await read(),committed);
+  assert.equal(retry,original);
+  const row=entries(committed)[0],v=committed.p.songVersions;
+  assert.equal(row.completion,'browser-download-requested');
+  assert.equal(editor?row.sessionId:v.edits.find(e=>e.id===row.editId).sessionId,v.sessions[0].id);
+  if(editor)assert.equal(row.contentSha256,original);
+  assert.deepEqual((await snapshot(page)).settings,before.settings);
+  await download('lost');
+  const next=await read();
+  assert.equal(entries(next).length,2);
+  assert.notEqual(entries(next)[0].id,entries(next)[1].id);
+  assert.deepEqual((await snapshot(page)).settings,before.settings);
+  const archive=await page.evaluate(async id=>{
+   const p=await repo.get(id),result=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+   if(!result.ok)throw Error(result.error);
+   const copy=result.projects[0];
+   return {history:JSON.stringify(copy.songVersions)===JSON.stringify(p.songVersions),
+    deliveries:JSON.stringify(copy.finalExportDeliveries)===JSON.stringify(p.finalExportDeliveries),
+    rows:(await repo.listMidiHistory()).filter(entry=>entry.projectId===copy.projectId).map(entry=>entry.contentSha256)};
+  },id);
+  assert.deepEqual(archive,{history:true,deliveries:true,rows:editor?[original,original]:[]});
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+for(const action of ['save','duplicate','rename','asset'])
+test(action+' instrument preset recovery preserves the edit, session and sample across SIGKILL',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const id='keys';
+  const presetId=await page.evaluate(async id=>{
+   const E=window.MusicStudioEditor;
+   let p=app.makeProject({projectId:id,projectName:'Piano',midiData:{tracks:[
+    {id:'melody',part:'melody',notes:[{id:'n',pitch:60,startTick:0,durationTicks:480,velocity:90}]}]}});
+   p=app.pcmImport(p,{sampleRate:8000,channels:[Array(800).fill(.125)]},'Sample.wav');
+   await repo.put(p);await app.refresh();
+   if(!(await app.productionSessionSave(id,'start','Instruments')).ok||
+      !(await app.productionDaySave(id,'2026-12-15','Instruments')).ok)throw Error('session');
+   const session=app.state.midiEditor=E.createSession(await repo.get(id));
+   E.setTrackInstrument(session,E.currentTrackId(session),{assetId:p.pcmMix.assets[0].id,rootPitch:60});
+   if(!(await app.saveMidiEditor()).ok)throw Error('MIDI');
+   const seed=await app.instrumentSavePreset({preventDefault(){},target:{elements:{presetName:{value:'Original'}}}});
+   if(!seed.ok)throw Error(seed.error);
+   return seed.project.instrumentLibrary.patches[0].id;
+  },id);
+  const get=()=>page.evaluate(id=>repo.get(id),id);
+  const initial=await get(),before=await snapshot(page);
+  async function request(phase){
+   return page.evaluate(async({action,phase,id,presetId})=>{
+    await app.refresh();
+    const p=await repo.get(id);
+    app.state.midiEditor=MusicStudioEditor.createSession(p);
+    const event={preventDefault(){},target:{elements:{presetName:{value:'New'},assetName:{value:'Soft C4'}}}};
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const r=put.apply(this,arguments);
+      if(value.projectId===id&&value.songVersions){
+       const hold=()=>{this.get(id).onsuccess=hold};
+       r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return r;
+     };
+    }else if(phase==='after'||phase==='lost'){
+     const write=repo.compareAndPut.bind(repo);
+     repo.compareAndPut=async(...args)=>{
+      await write(...args);
+      if(phase==='lost')throw Error('missing preset save response');
+      window.held=true;await new Promise(()=>{});
+     };
+    }
+    const job=action==='save'?app.instrumentSavePreset(event):action==='duplicate'?app.instrumentDuplicatePreset(presetId):
+     action==='rename'?app.instrumentEditPreset(event,presetId,'rename'):app.instrumentRenameAsset(event,p.pcmMix.assets[0].id);
+    if(['before','after'].includes(phase)){
+     void job.then(result=>window.finished=result);
+     return;
+    }
+    const result=await job;
+    if(!result.ok)throw Error(result.error);
+    return result.project;
+   },{action,phase,id,presetId});
+  }
+  for(const phase of ['before','after']){
+   await request(phase);
+   await page.waitForFunction(()=>window.held||window.finished);
+   assert.equal(await page.evaluate(()=>window.held),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const committed=await get(),edit=committed.songVersions.edits.at(-1);
+  assert.equal(committed.revision,initial.revision+1);
+  assert.equal(edit.source,'instrument-editor');
+  assert.equal(edit.sessionId,initial.songVersions.sessions[0].id);
+  assert.deepEqual(committed.songVersions.days,initial.songVersions.days);
+  assert.deepEqual(committed.midiData,initial.midiData);
+  assert.deepEqual(committed.pcmMix.assets[0].original,initial.pcmMix.assets[0].original);
+  const names={save:['Original','New'],duplicate:['Original','Original copy'],rename:['New'],asset:['Original']};
+  assert.deepEqual(committed.instrumentLibrary.patches.map(p=>p.name),names[action]);
+  if(action==='asset')assert.equal(committed.pcmMix.assets[0].name,'Soft C4');
+  assert.equal((await request('retry')).revision,committed.revision);
+  assert.deepEqual(await get(),committed);
+  assert.deepEqual((await snapshot(page)).settings,before.settings);
+  const restored=await page.evaluate(async()=>{
+   const result=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+   if(!result.ok)throw Error(result.error);
+   return result.projects[0];
+  });
+  for(const key of ['instrumentLibrary','pcmMix','midiData','songVersions'])assert.deepEqual(restored[key],committed[key]);
+  if(action==='save'||action==='duplicate'){
+   const next=await request('lost');
+   assert.equal(next.instrumentLibrary.patches.length,3);
+   assert.equal(next.revision,committed.revision+1);
+   assert.notEqual(next.songVersions.edits.at(-1).id,edit.id);
+   assert.deepEqual(await get(),next);
+   assert.deepEqual((await snapshot(page)).settings,before.settings);
+  }
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+for(const action of ['mode','favorite','visibility','settings','reset'])
+test(action+' independent settings save leaves the project ledger intact across SIGKILL',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const initial=await page.evaluate(async()=>{
+   const settings=app.defaultSettings();
+   settings.projectDefaults.bpm=132;
+   settings.productionManagement={models:[],revocations:[{id:'revoked',at:new Date().toISOString()}],
+    billing:{price:2,limit:8,routes:{composition:'test-provider'},history:[]}};
+   await repo.putSettings(settings);
+   await repo.put(app.makeProject({projectId:'independent',projectName:'Unchanged song'}));
+   await app.refresh();await app.loadSettings();
+   if(!(await app.productionSessionSave('independent','start','Settings')).ok||
+      !(await app.productionDaySave('independent','2026-12-15','Settings')).ok)throw Error('history');
+   return settings;
+  });
+  const original=await snapshot(page);
+  async function change(phase){
+   return page.evaluate(async({action,phase})=>{
+    await app.loadSettings();window.confirm=()=>true;
+    if(phase==='before'){
+     const put=IDBObjectStore.prototype.put;
+     IDBObjectStore.prototype.put=function(value){
+      const r=put.apply(this,arguments);
+      if(this.name==='settings'&&value.id==='current'){
+       const hold=()=>{this.get(value.id).onsuccess=hold};
+       r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return r;
+     };
+    }else{
+     const write=repo.putSettings.bind(repo);
+     repo.putSettings=async(...args)=>{
+      await write(...args);
+      if(phase==='lost')throw Error('lost independent settings notification');
+      window.held=true;await new Promise(()=>{});
+     };
+    }
+    const next=structuredClone(app.state.settings);
+    next.projectDefaults.bpm=155;
+    // Favorites are toggles. Repeat the desired selection, never invert the
+    // value which the reopened UI already shows as selected.
+    const job=action==='mode'?app.setWorkMode('record'):action==='favorite'?
+     (next.workspace.favorites.includes('lyrics')?Promise.resolve({ok:true}):app.toggleFavorite('lyrics')):
+     action==='visibility'?app.setWorkActionVisible('lyrics',false):action==='reset'?app.resetSettings():app.persistSettings(next);
+    if(phase!=='lost'){void job.then(()=>window.finished=true);return}
+    const result=await job;
+    if(result?.ok===false)throw Error(result.error||result.message);
+    return repo.getSettings();
+   },{action,phase});
+  }
+  for(const phase of ['before','after']){
+   await change(phase);
+   await page.waitForFunction(()=>window.held||window.finished);
+   assert.equal(await page.evaluate(()=>window.held),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),original);
+  }
+  const committed=await page.evaluate(()=>repo.getSettings());
+  const expected=structuredClone(initial);
+  if(action==='mode')expected.workspace.mode='record';
+  if(action==='visibility')expected.workspace.hidden=['lyrics'];
+  if(action==='favorite')expected.workspace.favorites=['lyrics'];
+  if(action==='settings')expected.projectDefaults.bpm=155;
+  if(action==='reset')expected.projectDefaults.bpm=120;
+  const check=settings=>{
+   assert.deepEqual(settings.productionManagement,initial.productionManagement);
+   assert.deepEqual(settings.workspace,expected.workspace);
+   assert.deepEqual(settings.projectDefaults,expected.projectDefaults);
+  };
+  check(committed);
+  const retried=await change('lost');
+  check(retried);
+  await stop();page=await open();
+  const after=await snapshot(page);
+  assert.deepEqual(after.settings,[retried]);
+  assert.deepEqual({...after,settings:[]},{...original,settings:[]});
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
+
+test('full preset library recovers its last pending copy and rejects a distinct 33rd patch',{timeout:60000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ try{
+  let page=await open();
+  const committed=await page.evaluate(async()=>{
+   let p=app.makeProject({projectId:'capacity',projectName:'Full instruments',midiData:{
+    tracks:[{id:'melody',part:'melody',notes:[{id:'n',pitch:60,startTick:0,durationTicks:480,velocity:90}]}]}});
+   p=app.pcmImport(p,{sampleRate:8000,channels:[Array(800).fill(.125)]},'Sample.wav');
+   const instrument={assetId:p.pcmMix.assets[0].id,rootPitch:60};
+   p.instrumentLibrary=MusicStudioInstruments.library({version:1,patches:Array.from({length:31},(_,i)=>({
+    id:'preset-'+i,name:'Preset '+i,instrument
+   }))});
+   await repo.put(p);await app.refresh();
+   app.state.midiEditor=MusicStudioEditor.createSession(p);
+   repo.acknowledgeInstrument=async()=>{throw Error('lost acknowledgement')};
+   const r=await app.instrumentDuplicatePreset('preset-0');
+   if(!r.ok||!r.acknowledgementPending)throw Error(r.error||'expected pending receipt');
+   return repo.get('capacity');
+  });
+  assert.equal(committed.instrumentLibrary.patches.length,32);
+  await stop();page=await open();
+  const after=await page.evaluate(async()=>{
+   await app.refresh();
+   app.state.midiEditor=MusicStudioEditor.createSession(await repo.get('capacity'));
+   const other=await app.instrumentDuplicatePreset('preset-1');
+   const retry=await app.instrumentDuplicatePreset('preset-0');
+   const again=await app.instrumentDuplicatePreset('preset-0');
+   return {other:other.ok,retry:retry.ok&&retry.alreadySaved,again:again.ok,
+    pending:await repo.pendingInstruments(),stored:await repo.get('capacity')};
+  });
+  assert.deepEqual(after,{other:false,retry:true,again:false,pending:[],stored:committed});
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});

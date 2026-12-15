@@ -663,6 +663,27 @@
       tx.onerror=()=>{reject(tx.error||Error('IndexedDB transaction failed.'));try{tx.abort()}catch(_){} };
       try{guard?.();const result=operation(tx.objectStore(storeName));result.onsuccess=()=>{try{guard?.();value=result.result;requestSucceeded=true}catch(error){try{tx.abort()}catch(_){}reject(error)}};result.onerror=()=>{reject(result.error||Error('IndexedDB request failed.'));try{tx.abort()}catch(_){} }}catch(error){try{tx.abort()}catch(_){}reject(error)}
     }));
+    async function pendingMarkers(prefix){
+      const range=root.IDBKeyRange?.bound(prefix,prefix+'\uffff');
+      const rows=await request(SETTINGS_STORE_NAME,'readonly',store=>store.getAll(range));
+      return rows.filter(row=>row.id?.startsWith(prefix));
+    }
+    async function putMidiHistory(value,{pending=false}={}){
+      if(!pending){
+        await request(MIDI_HISTORY_STORE_NAME,'readwrite',store=>store.put(clone(value)));
+        return clone(value);
+      }
+      const db=await database;
+      return new Promise((resolve,reject)=>{
+        const tx=openTransaction(db,[MIDI_HISTORY_STORE_NAME,SETTINGS_STORE_NAME],'readwrite');
+        tx.onabort=()=>reject(tx.error||Error('midi-download-history-aborted'));
+        tx.oncomplete=()=>resolve(clone(value));
+        try{
+          tx.objectStore(SETTINGS_STORE_NAME).add({id:'pending-midi-download:'+value.id,historyId:value.id});
+          tx.objectStore(MIDI_HISTORY_STORE_NAME).put(clone(value));
+        }catch(error){tx.abort();reject(error)}
+      });
+    }
     function commitMidiImport(item,history,sourceId,baseline,guard){const value=clone(item),entry=clone(history);return database.then(db=>new Promise((resolve,reject)=>{
       let tx,failure;const abort=e=>{failure=failure||e;try{tx.abort()}catch(_){reject(failure)}};
       try{guard?.();if(entry.projectId!==value.projectId)throw Error('midi-import-history-project-mismatch');
@@ -706,16 +727,18 @@
       tx.onabort=()=>reject(failure||tx.error||Error('project-delete-aborted'));tx.onerror=()=>abort(tx.error||Error('project-delete-failed'));tx.oncomplete=()=>resolve();
       const get=store.get(id);get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{guard?.();if(JSON.stringify(get.result)!==baseline)throw Error('project-delete-conflict');const del=store.delete(id);del.onerror=()=>abort(del.error);del.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
     }))}
-    function compareAndPut(item,baseline,guard,pendingDelivery){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
-      const tx=openTransaction(db,pendingDelivery?[STORE_NAME,SETTINGS_STORE_NAME]:STORE_NAME,'readwrite'),store=tx.objectStore(STORE_NAME);let failure=null;
+    function compareAndPut(item,baseline,guard,pendingWrite){const value=clone(item);return database.then(db=>new Promise((resolve,reject)=>{
+      const tx=openTransaction(db,pendingWrite?[STORE_NAME,SETTINGS_STORE_NAME]:STORE_NAME,'readwrite'),store=tx.objectStore(STORE_NAME);let failure=null;
       const abort=e=>{failure=failure||e;try{tx.abort()}catch(_){guard?.clearAbort?.();reject(failure)}};
       guard?.registerAbort?.(abort);
       tx.onabort=()=>{guard?.clearAbort?.();reject(failure||tx.error||Error('lyrics-save-aborted'))};tx.onerror=()=>abort(tx.error||Error('lyrics-save-failed'));tx.oncomplete=()=>{guard?.clearAbort?.();resolve(clone(value))};
       const get=store.get(value.projectId);get.onerror=()=>abort(get.error);get.onsuccess=()=>{try{guard?.();if(JSON.stringify(get.result)!==baseline)throw Error('stale-lyrics-assignment-storage');preserveFinishedSnapshots(get.result,value);
-        // Commit the pending acknowledgement and the delivery in one transaction.
-        // This private, per-delivery record is never included in project backups.
-        if(pendingDelivery){
-          const marker=tx.objectStore(SETTINGS_STORE_NAME).put({id:'pending-export:'+pendingDelivery.deliveryId,...pendingDelivery});
+        // Local receipts and their project commit together. They never travel
+        // in an Archive, which can be opened as a separate project.
+        if(pendingWrite){
+          const key=pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
+            'pending-export:'+pendingWrite.deliveryId;
+          const marker=tx.objectStore(SETTINGS_STORE_NAME).put({...pendingWrite,id:key});
           marker.onerror=()=>abort(marker.error);
         }
         const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
@@ -842,12 +865,11 @@
       getVocalJournal: id=>request('vocalJournals','readonly',store=>store.get(id)),
       getVocalJournalChunk: id=>request('vocalJournalChunks','readonly',store=>store.get(id)),
       closeVocalJournal: id=>journalWrite(id,(m,meta,chunks,abort)=>{if(m){const r=(m.frames||m.encodedBytes)?meta.put({...m,closed:true}):meta.delete(m.id);r.onerror=()=>abort(r.error)}}),
-      async pendingManagement(action){
-        const prefix='pending-management:'+action+':';
-        const range=root.IDBKeyRange?.bound(prefix,prefix+'\uffff');
-        const rows=await request(SETTINGS_STORE_NAME,'readonly',store=>store.getAll(range));
-        return rows.filter(row=>row.id?.startsWith(prefix));
-      },
+      pendingInstruments:()=>pendingMarkers('pending-instrument:'),
+      acknowledgeInstrument:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-instrument:'+id)),
+      pendingManagement:action=>pendingMarkers('pending-management:'+action+':'),
+      pendingMidiDownloads:()=>pendingMarkers('pending-midi-download:'),
+      acknowledgeMidiDownload:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-midi-download:'+id)),
       acknowledgeManagement:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete(id)),
       pendingExport:id=>request(SETTINGS_STORE_NAME,'readonly',store=>store.get('pending-export:'+id)),
       acknowledgeExport:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-export:'+id)),
@@ -886,7 +908,7 @@
         }
         await request(AUTO_BACKUP_STORE_NAME,'readwrite',store=>store.put(record),guard);
         return record;
-      },async deleteAutoBackup(id,guard){await request(AUTO_BACKUP_STORE_NAME,'readwrite',store=>store.delete(id),guard)},async listMidiHistory(){return request(MIDI_HISTORY_STORE_NAME,'readonly',store=>store.getAll())},async putMidiHistory(value){await request(MIDI_HISTORY_STORE_NAME,'readwrite',store=>store.put(clone(value)));return clone(value)},async listMidiImportHistory(){return request(MIDI_IMPORT_HISTORY_STORE_NAME,'readonly',store=>store.getAll())},async putMidiImportHistory(value){await request(MIDI_IMPORT_HISTORY_STORE_NAME,'readwrite',store=>store.put(clone(value)));return clone(value)}};
+      },async deleteAutoBackup(id,guard){await request(AUTO_BACKUP_STORE_NAME,'readwrite',store=>store.delete(id),guard)},async listMidiHistory(){return request(MIDI_HISTORY_STORE_NAME,'readonly',store=>store.getAll())},putMidiHistory,async listMidiImportHistory(){return request(MIDI_IMPORT_HISTORY_STORE_NAME,'readonly',store=>store.getAll())},async putMidiImportHistory(value){await request(MIDI_IMPORT_HISTORY_STORE_NAME,'readwrite',store=>store.put(clone(value)));return clone(value)}};
   }
   let repository=indexedDbRepository(),repositoryGeneration=0;
   function setRepository(next){
@@ -4887,7 +4909,99 @@
   function cancelMidiExport(){state.midiExportPreview=null;state.midiExporting=false;notice('MIDI書き出しをキャンセルしました。入力データは変更していません。','info')}
   async function createMidiTestProject(){const midi=root.MusicStudioMidi;if(!midi)return notice('MIDI生成モジュールを読み込めません。','error');const target=repository,timestamp=now(),project=makeProject({projectName:'MS-05 MIDI書き出しテスト',songTitle:'Cメジャー音階',midiData:midi.createTestMidiData()},timestamp);try{const saved=await publishNewProject(project,'midi-test',target);if(repository!==target)return saved;state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);notice('既存プロジェクトを変更せず、テスト用MIDIプロジェクトを作成しました。','success');return saved}catch(error){console.warn(error);notice('テスト用プロジェクトを保存できませんでした。既存データは変更していません。','error')}return project}
   async function loadMidiHistory(){try{state.midiExportHistory=((await repository.listMidiHistory?.())||[]).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));return state.midiExportHistory}catch(error){console.warn('Music Studio MIDI history could not be read',error);state.midiExportHistory=[];return[]}}
-  async function performMidiExport(scope='all',projectId='',trackId=''){if(state.midiExporting)return{ok:false,message:'書き出し処理中です。'};if(scope==='track'){const session=state.midiEditor,editor=root.MusicStudioEditor,current=editor?.currentTrack?.(session),externalMidi=session?.projectId===projectId&&current?.id===trackId&&!editor?.resolveCoreTrackRole?.(current)&&['midi-melodic','midi-drums'].includes(editor?.resolveTrackType?.(current));if(!externalMidi){notice('選択中のExternal Trackが変更されたため、MIDI書き出しを中止しました。','error');return{ok:false,reason:'stale-track'}}}const target=repository,summary=midiExportSummary(currentMidiExportProject(projectId),scope,trackId);if(!summary.validation.ok){notice(`${summary.label} MIDIを書き出せません：${summary.validation.errors.join(' ')}`,'error');return{ok:false,validation:summary.validation}}state.midiExporting=true;requestPaint();let result;try{result=root.MusicStudioMidi.createMidiFile(summary.input);const blob=root.MusicStudioMidi.createMidiBlob(result.bytes);if(blob.size===0)throw Error('生成ファイルが0バイトです。');if(!root.document||!root.URL?.createObjectURL)throw Error('このブラウザではダウンロードURLを作成できません。');const url=root.URL.createObjectURL(blob);try{const link=root.document.createElement('a');link.href=url;link.download=summary.filename;root.document.body.appendChild(link);link.click();link.remove()}finally{root.setTimeout?.(()=>root.URL.revokeObjectURL(url),1000)}const history={id:uuid(),createdAt:now(),projectId:summary.project.projectId,projectName:summary.project.projectName,songTitle:summary.project.songTitle||'',scope,...(scope==='track'?{targetTrackId:trackId}:{}),format:'smf',midiType:1,ppq:result.inspection.ppq,bpm:summary.input.tempo,timeSignature:`${summary.input.timeSignature.numerator}/${summary.input.timeSignature.denominator}`,trackCount:result.validation.trackCount,noteCount:result.validation.noteCount,filename:summary.filename,fileSize:result.bytes.length,success:true,warnings:result.validation.warnings,appVersion:APP_VERSION,inspectionOk:result.inspection.ok};try{await target.putMidiHistory?.(history);const rows=await target.listMidiHistory?.();if(repository===target&&rows)state.midiExportHistory=rows.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''))}catch(error){console.warn('MIDI export history could not be saved',error);history.historyWarning='履歴を保存できませんでした。'}if(repository!==target)return{ok:true,...result,blob,filename:summary.filename,history,refreshPending:true};state.lastMidiExport={...history,inspection:result.inspection};notice(`${summary.filename}（${byteLabel(result.bytes.length)}）を書き出しました。内部検査は成功しました。${history.historyWarning||''}`,'success');return{ok:true,...result,blob,filename:summary.filename,history}}catch(error){console.error('Music Studio MIDI export failed',error);notice(`MIDIを書き出せませんでした：${error.message} 入力データは変更していません。`,'error');return{ok:false,error}}finally{state.midiExporting=false;requestPaint()}}
+  function requestBrowserDownload(blob,filename){
+    if(!root.document||!root.URL?.createObjectURL)throw Error('このブラウザではダウンロードURLを作成できません。');
+    const url=root.URL.createObjectURL(blob);
+    try{
+      const link=root.document.createElement('a');
+      link.href=url;link.download=filename;
+      root.document.body.appendChild(link);
+      try{link.click()}finally{link.remove()}
+    }finally{root.setTimeout?.(()=>root.URL.revokeObjectURL(url),1000)}
+  }
+
+  async function saveMidiDownloadHistory(target,history,bytes){
+    const pending=Boolean(target.pendingMidiDownloads&&root.crypto?.subtle);
+    let prior;
+    if(pending){
+      history.contentSha256=Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)),
+        n=>n.toString(16).padStart(2,'0')).join('');
+      const markers=await target.pendingMidiDownloads();
+      if(markers.length){
+        const keys=['projectId','scope','targetTrackId','filename','fileSize','contentSha256','completion',
+          'sourceRevision','sessionId','dayId','editId'];
+        const ids=new Set(markers.map(row=>row.historyId));
+        prior=(await target.listMidiHistory()).find(row=>ids.has(row.id)&&keys.every(k=>row[k]===history[k]));
+      }
+    }
+    const saved=prior||history;
+    if(!prior){
+      try{await target.putMidiHistory(history,{pending})}
+      catch(error){
+        const found=(await target.listMidiHistory()).find(row=>row.id===history.id);
+        if(JSON.stringify(found)!==JSON.stringify(history))throw error;
+      }
+    }
+    if(pending){
+      try{await target.acknowledgeMidiDownload(saved.id)}
+      catch{return {...saved,historyWarning:'履歴を保存しました。完了確認は保留中です。'}}
+    }
+    return saved;
+  }
+
+  async function performMidiExport(scope='all',projectId='',trackId=''){
+    if(state.midiExporting)return{ok:false,message:'書き出し処理中です。'};
+    if(scope==='track'){
+      const session=state.midiEditor,editor=root.MusicStudioEditor,current=editor?.currentTrack?.(session);
+      const externalMidi=session?.projectId===projectId&&current?.id===trackId&&!editor?.resolveCoreTrackRole?.(current)&&
+        ['midi-melodic','midi-drums'].includes(editor?.resolveTrackType?.(current));
+      if(!externalMidi){
+        notice('選択中のExternal Trackが変更されたため、MIDI書き出しを中止しました。','error');
+        return{ok:false,reason:'stale-track'};
+      }
+    }
+    const target=repository,generation=repositoryGeneration;
+    const summary=midiExportSummary(currentMidiExportProject(projectId),scope,trackId);
+    if(!summary.validation.ok){
+      notice(`${summary.label} MIDIを書き出せません：${summary.validation.errors.join(' ')}`,'error');
+      return{ok:false,validation:summary.validation};
+    }
+    state.midiExporting=true;requestPaint();
+    try{
+      const result=root.MusicStudioMidi.createMidiFile(summary.input);
+      const blob=root.MusicStudioMidi.createMidiBlob(result.bytes);
+      if(blob.size===0)throw Error('生成ファイルが0バイトです。');
+      const p=summary.project,v=p.songVersions;
+      let history={id:uuid(),createdAt:now(),projectId:p.projectId,projectName:p.projectName,songTitle:p.songTitle||'',
+        scope,...(scope==='track'?{targetTrackId:trackId}:{}),format:'smf',midiType:1,ppq:result.inspection.ppq,
+        bpm:summary.input.tempo,timeSignature:`${summary.input.timeSignature.numerator}/${summary.input.timeSignature.denominator}`,
+        trackCount:result.validation.trackCount,noteCount:result.validation.noteCount,filename:summary.filename,
+        fileSize:result.bytes.length,success:true,warnings:result.validation.warnings,appVersion:APP_VERSION,
+        inspectionOk:result.inspection.ok,completion:'browser-download-requested',sourceRevision:p.revision,
+        sessionId:v?.sessions?.find(s=>!s.endedAt)?.id,dayId:v?.days?.at(-1)?.id,editId:v?.edits?.at(-1)?.id};
+      // Keep the click synchronous. We cannot inspect the user's download
+      // folder or infer that an interrupted browser finished writing a file.
+      requestBrowserDownload(blob,summary.filename);
+      const current=()=>repository===target&&repositoryGeneration===generation;
+      try{
+        history=await saveMidiDownloadHistory(target,history,result.bytes);
+        const rows=await target.listMidiHistory();
+        if(current())state.midiExportHistory=rows.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+      }catch(error){
+        console.warn('MIDI export history could not be confirmed',error);
+        history.historyWarning='履歴の保存を確認できませんでした。';
+      }
+      const response={ok:true,...result,blob,filename:summary.filename,history};
+      if(!current())return {...response,refreshPending:true};
+      state.lastMidiExport={...history,inspection:result.inspection};
+      notice(`${summary.filename}（${byteLabel(result.bytes.length)}）のダウンロードを依頼しました。内部検査は成功しました。保存完了は確認できません。${history.historyWarning||''}`,history.historyWarning?'warning':'success');
+      return response;
+    }catch(error){
+      console.error('Music Studio MIDI export failed',error);
+      notice(`MIDIを書き出せませんでした：${error.message} 入力データは変更していません。`,'error');
+      return{ok:false,error};
+    }finally{state.midiExporting=false;requestPaint()}
+  }
   function performCurrentTrackMidiExport(projectId=''){const session=state.midiEditor,trackId=root.MusicStudioEditor?.currentTrackId?.(session)||'';return performMidiExport('track',projectId,trackId)}
   function fileResult(id,message,kind='info'){const target=root.document?.querySelector(id);if(target){target.className=`music-file-result is-${kind}`;target.textContent=message}return{ok:kind==='success',message}}
   function inspectAudioReference(file){if(!file)return{ok:false,cancelled:true,message:'ファイル選択をキャンセルしました。'};if(!/\.(?:wav|wave|aif|aiff|caf)$/i.test(file.name||''))return fileResult('#logicAudioResult','対応していない形式です。WAV、AIFF、CAFを選択してください。','error');return fileResult('#logicAudioResult',`${file.name} / ${file.type||'形式情報なし'} / ${byteLabel(file.size)}。このタブ内で確認しただけで、本体・パスは保存していません。`,'success')}
@@ -5384,15 +5498,79 @@
   function editorLoadInstrumentPreset(id){if(!id)return false;try{const s=instrumentGuard(),p=editorProject(s.projectId),preset=root.MusicStudioInstruments.library(p?.instrumentLibrary).patches.find(p=>p.id===id);if(!preset)throw Error('音色を確認できません');const available=new Set(instrumentEntries(p).map(a=>a.id));if(root.MusicStudioInstruments.expand(preset.instrument).regions.some(r=>!available.has(r.assetId)))throw Error('音色の素材を確認できません');return editorAdoptInstrument(preset.instrument)}catch(e){notice(e.message,'error');return false}}
   async function editorAuditionInstrument(index){try{const s=instrumentGuard(),patch=instrumentDraft(),r=patch.regions[index];if(!r)throw Error('音域を確認できません');const synth=prepareInstruments(melodySynth(),editorProject(s.projectId));await synth.unlock();if(state.midiEditor!==s)throw Error('試聴を取り消しました');synth.stopPreview();return synth.previewInstrument({version:2,name:patch.name,regions:[r]},Math.max(r.keyLow,Math.min(r.keyHigh,r.rootPitch)),Math.round((r.velocityLow+r.velocityHigh)/2),.5)}catch(e){notice(e.message,'error');return false}}
   let instrumentSaving=false;
-  async function instrumentProjectCommit(id,operation){
-    const s=instrumentGuard(),target=repository;if(instrumentSaving||s.projectId!==id)throw Error('instrument-save-busy');instrumentSaving=true;
-    try{const saved=await saveMidiEditor();if(saved?.ok===false)throw Error('MIDI保存を完了できません');if(repository!==target||state.midiEditor!==s)throw Error('instrument-stale-project');const baseline=await target.get(id),serialized=JSON.stringify(baseline),midiBaseline=JSON.stringify(s.midiData),guard=()=>{if(repository!==target||state.midiEditor!==s||state.dirty||JSON.stringify(state.projects.find(p=>p.projectId===id))!==serialized||JSON.stringify(s.midiData)!==midiBaseline||s.dirty)throw Error('instrument-stale-project');instrumentGuard()};guard();const next=operation(clone(baseline));next.revision++;next.updatedAt=now();if(next.aiWorkspace)next.aiWorkspace=rebindAIWorkspace(next.aiWorkspace,id,next.revision);automaticEditRecord(baseline,next,'instrument-editor');if(pcmJsonBytes(next)>PCM_JSON_LIMIT)throw Error('instrument-project-capacity-exceeded');const check=validateProject(next);if(!check.valid)throw Error(check.errors.join(';'));if(typeof target.compareAndPut!=='function')throw Error('instrument-atomic-storage-required');await target.compareAndPut(next,serialized,guard);if(repository===target&&state.midiEditor===s){state.projects=state.projects.map(p=>p.projectId===id?next:p);instrumentPrepared.delete(state.melodyAudio.synth||{});requestPaint()}return{ok:true,project:next};
+  async function instrumentProjectCommit(id,operation,origin){
+    const s=instrumentGuard(),target=repository,generation=repositoryGeneration;
+    if(instrumentSaving||s.projectId!==id)throw Error('instrument-save-busy');
+    const current=()=>repository===target&&generation===repositoryGeneration&&state.midiEditor===s;
+    instrumentSaving=true;
+    try{
+      const saved=await saveMidiEditor();
+      if(saved?.ok===false)throw Error('MIDI保存を完了できません');
+      if(!current())throw Error('instrument-stale-project');
+      const baseline=await target.get(id),serialized=JSON.stringify(baseline),midiBaseline=JSON.stringify(s.midiData);
+      const guard=()=>{
+        if(!current()||state.dirty||JSON.stringify(state.projects.find(p=>p.projectId===id))!==serialized||
+          JSON.stringify(s.midiData)!==midiBaseline||s.dirty)throw Error('instrument-stale-project');
+        instrumentGuard();
+      };
+      guard();
+      const tracked=origin&&typeof target.pendingInstruments==='function';
+      const finish=async(project,editId,alreadySaved=false)=>{
+        let acknowledgementPending=false;
+        if(editId){
+          try{await target.acknowledgeInstrument(editId)}
+          catch{acknowledgementPending=true}
+        }
+        if(current()&&acknowledgementPending)notice('音色を保存しました。完了確認は保留中です。','warning');
+        else if(current()&&alreadySaved)notice('前回保存した音色を確認しました。','success');
+        return {ok:true,project,alreadySaved,acknowledgementPending};
+      };
+      if(tracked){
+        const pending=await target.pendingInstruments();
+        guard();
+        const session=baseline.songVersions?.sessions?.find(row=>!row.endedAt);
+        for(const row of pending){
+          if(row.projectId!==id||row.origin!==origin)continue;
+          const edit=baseline.songVersions?.edits?.find(e=>e.id===row.editId);
+          if(edit?.source!=='instrument-editor'||edit.sessionId!==session?.id)continue;
+          const existing=baseline.instrumentLibrary?.patches.find(p=>p.id===row.presetId);
+          if(!existing)continue;
+          // Compare a proposed addition without appending a 33rd preset
+          // to a full library. The saved patch and audio are never removed.
+          const probe=clone(baseline);
+          probe.instrumentLibrary.patches=probe.instrumentLibrary.patches.filter(p=>p.id!==existing.id);
+          const candidate=operation(probe).instrumentLibrary.patches.at(-1);
+          if(candidate.name!==existing.name||JSON.stringify(candidate.instrument)!==JSON.stringify(existing.instrument))continue;
+          if(JSON.stringify(await target.get(id))!==serialized)throw Error('instrument-stale-project');
+          guard();
+          return await finish(baseline,edit.id,true);
+        }
+      }
+      const next=operation(clone(baseline));
+      if(JSON.stringify(next)===serialized)return {ok:true,project:baseline,alreadySaved:true};
+      versionTouch(next);
+      automaticEditRecord(baseline,next,'instrument-editor');
+      if(pcmJsonBytes(next)>PCM_JSON_LIMIT)throw Error('instrument-project-capacity-exceeded');
+      const check=validateProject(next);
+      if(!check.valid)throw Error(check.errors.join(';'));
+      if(typeof target.compareAndPut!=='function')throw Error('instrument-atomic-storage-required');
+      const edit=next.songVersions?.edits?.findLast(e=>e.revision===next.revision);
+      if(!edit)throw Error('instrument-edit-missing');
+      const pending=tracked?{kind:'instrument',projectId:id,origin,editId:edit.id,presetId:next.instrumentLibrary.patches.at(-1).id}:undefined;
+      const committed=await confirmProjectWrite(target,next,()=>target.compareAndPut(next,serialized,guard,pending),edit);
+      if(!current()||s.dirty||JSON.stringify(s.midiData)!==midiBaseline||
+         JSON.stringify(state.projects.find(p=>p.projectId===id))!==serialized)
+        return {ok:true,project:committed,refreshPending:true};
+      state.projects=state.projects.map(p=>p.projectId===id?committed:p);
+      instrumentPrepared.delete(state.melodyAudio.synth||{});
+      requestPaint();
+      return await finish(committed,pending?.editId);
     }finally{instrumentSaving=false}
   }
-  async function instrumentSavePreset(event){event.preventDefault();try{const s=instrumentGuard(),trackId=root.MusicStudioEditor.currentTrackId(s),current=root.MusicStudioEditor.currentTrack(s)?.sampleInstrument,name=event.target.elements.presetName.value;if(!current)throw Error('音源を選択してください');const binding=clone(current);return await instrumentProjectCommit(s.projectId,p=>{if(root.MusicStudioEditor.currentTrackId(s)!==trackId||JSON.stringify(root.MusicStudioEditor.currentTrack(s)?.sampleInstrument)!==JSON.stringify(binding))throw Error('instrument-stale-selection');const library=root.MusicStudioInstruments.library(p.instrumentLibrary);library.patches.push({id:uuid(),name,instrument:{...root.MusicStudioInstruments.expand(binding),name}});p.instrumentLibrary=root.MusicStudioInstruments.library(library);return p})}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
+  async function instrumentSavePreset(event){event.preventDefault();try{const s=instrumentGuard(),trackId=root.MusicStudioEditor.currentTrackId(s),current=root.MusicStudioEditor.currentTrack(s)?.sampleInstrument,name=event.target.elements.presetName.value;if(!current)throw Error('音源を選択してください');const binding=clone(current);return await instrumentProjectCommit(s.projectId,p=>{if(root.MusicStudioEditor.currentTrackId(s)!==trackId||JSON.stringify(root.MusicStudioEditor.currentTrack(s)?.sampleInstrument)!==JSON.stringify(binding))throw Error('instrument-stale-selection');const library=root.MusicStudioInstruments.library(p.instrumentLibrary);library.patches.push({id:uuid(),name,instrument:{...root.MusicStudioInstruments.expand(binding),name}});p.instrumentLibrary=root.MusicStudioInstruments.library(library);return p},'track:'+trackId)}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
   function editorAutoMapInstrument(){try{return editorAdoptInstrument(root.MusicStudioInstruments.autoMap(instrumentDraft()))}catch(e){notice(e.message,'error');return false}}
-  async function instrumentEditPreset(event,id,operation){event.preventDefault();try{const s=instrumentGuard(),name=event.target.elements.presetName.value;return await instrumentProjectCommit(s.projectId,p=>{p.instrumentLibrary=root.MusicStudioInstruments.editPreset(p.instrumentLibrary,id,operation,name,uuid());return p})}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
-  async function instrumentDuplicatePreset(id){try{const s=instrumentGuard();return await instrumentProjectCommit(s.projectId,p=>{const preset=root.MusicStudioInstruments.library(p.instrumentLibrary).patches.find(p=>p.id===id);if(!preset)throw Error('instrument-preset-not-found');p.instrumentLibrary=root.MusicStudioInstruments.editPreset(p.instrumentLibrary,id,'duplicate',preset.name.slice(0,72)+' copy',uuid());return p})}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
+  async function instrumentEditPreset(event,id,operation){event.preventDefault();try{const s=instrumentGuard(),name=event.target.elements.presetName.value;return await instrumentProjectCommit(s.projectId,p=>{p.instrumentLibrary=root.MusicStudioInstruments.editPreset(p.instrumentLibrary,id,operation,name,uuid());return p},operation==='duplicate'?'preset:'+id:null)}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
+  async function instrumentDuplicatePreset(id){try{const s=instrumentGuard();return await instrumentProjectCommit(s.projectId,p=>{const preset=root.MusicStudioInstruments.library(p.instrumentLibrary).patches.find(p=>p.id===id);if(!preset)throw Error('instrument-preset-not-found');p.instrumentLibrary=root.MusicStudioInstruments.editPreset(p.instrumentLibrary,id,'duplicate',preset.name.slice(0,72)+' copy',uuid());return p},'preset:'+id)}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
   async function instrumentRenameAsset(event,assetId){event.preventDefault();try{const s=instrumentGuard(),name=event.target.elements.assetName.value.trim();if(!name||name.length>240)throw Error('素材名は1〜240文字で入力してください');return await instrumentProjectCommit(s.projectId,p=>{pcmAsset(p,assetId).name=name;return p})}catch(e){notice(e.message,'error');return{ok:false,error:e.message}}}
   async function instrumentOpenMix(){try{const s=instrumentGuard(),target=repository;if(instrumentSaving)throw Error('音色の保存完了を待ってください');const result=await saveMidiEditor();if(result?.ok===false||repository!==target||state.midiEditor!==s)throw Error('MIDI保存を完了できません');instrumentGuard();return pcmOpen(s.projectId)}catch(e){notice(e.message,'error');return false}}
   function editorSetInstrument(event){event.preventDefault();try{const s=instrumentGuard(),f=event.target.elements,assetId=f.assetId.value,rootPitch=Number(f.rootPitch.value),p=editorProject(s.projectId);if(assetId&&!instrumentEntries(p).some(e=>e.id===assetId))throw Error('音源素材を確認できません');return editorAdoptInstrument(assetId?{assetId,rootPitch}:null)}catch(e){notice(e.message,'error');return false}}
@@ -7839,9 +8017,11 @@
   async function exportRetryKey(id,handle,file,guard){
     // A name cannot distinguish two directories. Use a storage-relative entry
     // or an opaque native identifier and persist only a content-bound digest.
-    if(!handle||!root.crypto?.subtle)return null;
-    let identity;
-    try{
+    if(!root.crypto?.subtle)return null;
+    // Browser requests deliberately have no file identity and must never
+    // match a verified file save, even if both use the same suggested name.
+    let identity=handle?null:['browser-download-requested'];
+    if(handle)try{
       const storageRoot=await root.navigator?.storage?.getDirectory?.();
       const parts=await storageRoot?.resolve?.(handle);
       if(parts?.length)identity=['private',...parts];
@@ -7861,12 +8041,13 @@
     try{await target.acknowledgeExport(id);return result}
     catch{return {...result,acknowledgementPending:true}}
   }
-  async function recoverPackageDelivery(id,c,target,token,handle,file){
+  async function recoverPackageDelivery(id,c,target,token,handle,file,outputName){
     if(!target.pendingExport||!['Package.zip','Manifest.json'].includes(file.name))return null;
     const guard=()=>finalDeliveryGuard(id,c,target,token);
     const project=state.projects.find(p=>p.projectId===id);
     const last=project.finalExportDeliveries?.at(-1);
-    if(last?.completion!=='file-written-verified'||last.name!==handle.name)return null;
+    const completion=handle?'file-written-verified':'browser-download-requested';
+    if(last?.completion!==completion||last.name!==(handle?handle.name:outputName))return null;
     const edit=project.songVersions?.edits?.find(e=>e.id===last.editId);
     const session=project.songVersions?.sessions?.find(s=>!s.endedAt);
     if(edit?.source!=='final-export'||edit.sessionId!==session?.id)return null;
@@ -7886,13 +8067,15 @@
     if(prior.size!==last.size||!marker.key||
        await exportRetryKey(id,handle,{name:file.name,blob:prior},guard)!==marker.key)return null;
     guard();
-    await verifySavedFile(handle,prior,'前回の保存後にファイルが変更されました。別の保存先を選んでください。');
+    if(handle)await verifySavedFile(handle,prior,'前回の保存後にファイルが変更されました。別の保存先を選んでください。');
     if(JSON.stringify(await target.get(id))!==c.baseline)throw Error('final-storage-conflict');
     guard();
-    const result=await acknowledgeDelivery(target,last.id,{ok:true,alreadySaved:true,historySaved:true,
+    if(!handle)requestBrowserDownload(prior,outputName);
+    const result=await acknowledgeDelivery(target,last.id,{ok:true,alreadySaved:Boolean(handle),historySaved:true,
       name:last.name,size:last.size,completion:last.completion});
     if(repository===target&&token===finalExport.generation){
-      finalExport.message='前回の保存内容を照合しました。ファイルと履歴は変更していません。'+
+      finalExport.message=(handle?'前回の保存内容を照合しました。ファイルと履歴は変更していません。':
+        '前回と同じ内容でダウンロードを再依頼しました。保存完了は確認できません。履歴は変更していません。')+
         (result.acknowledgementPending?'完了確認は保留中です。':'');
     }
     return result;
@@ -7902,7 +8085,7 @@
     const previous=state.projects.find(p=>p.projectId===id);
     const key=target.pendingExport?await exportRetryKey(id,handle,file,guard):null;
     const last=previous.finalExportDeliveries?.at(-1);
-    if(key&&last?.completion==='file-written-verified'&&last.name===delivery.name&&last.size===delivery.size){
+    if(key&&last?.completion===delivery.completion&&last.name===delivery.name&&last.size===delivery.size){
       const marker=await target.pendingExport(last.id);
       const sessionId=previous.songVersions?.sessions?.find(s=>!s.endedAt)?.id;
       const edit=previous.songVersions?.edits?.find(e=>e.id===last.editId);
@@ -7933,17 +8116,16 @@
       const picker=chooseDestination?(typeof root.showSaveFilePicker==='function'?root.showSaveFilePicker({suggestedName:outputName}):Promise.reject(Error('final-save-picker-unavailable'))):null;
       finalExport.busy=true;pcmEditor.busy=true;requestPaint();if(picker)handle=await picker;finalDeliveryGuard(id,c,target,token);
       if(JSON.stringify(await target.get(id))!==c.baseline)throw Error('final-storage-conflict');finalDeliveryGuard(id,c,target,token);
+      const recovered=await recoverPackageDelivery(id,c,target,token,handle,file,outputName);
+      if(recovered)return recovered;
+      finalDeliveryGuard(id,c,target,token);
       if(handle){
-        const recovered=await recoverPackageDelivery(id,c,target,token,handle,file);
-        if(recovered)return recovered;
-        finalDeliveryGuard(id,c,target,token);
         writeStarted=true;
         writable=await handle.createWritable();finalDeliveryGuard(id,c,target,token);await writable.write(file.blob);finalDeliveryGuard(id,c,target,token);await writable.close();writable=null;
         await verifySavedFile(handle,file.blob,'final-file-verification-failed');
         outputName=handle.name;completion='file-written-verified';
       }else{
-        if(!root.document||!root.URL?.createObjectURL)throw Error('final-download-unavailable');const url=root.URL.createObjectURL(file.blob);
-        try{const a=root.document.createElement('a');a.href=url;a.download=outputName;root.document.body.appendChild(a);try{a.click()}finally{a.remove()}}finally{root.setTimeout?.(()=>root.URL.revokeObjectURL(url),1000)}
+        requestBrowserDownload(file.blob,outputName);
         completion='browser-download-requested';
       }
       let historySaved=true,historyError,refreshPending=false,acknowledgementPending=false;

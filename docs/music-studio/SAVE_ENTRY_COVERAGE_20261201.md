@@ -207,3 +207,32 @@ node --test --test-name-pattern='previous revision only' scripts/music-delete-cr
 保存先が識別できる場合の試験。既存の版番号情報を持たない旧版の保留記録や、ブラウザーに依頼するだけのダウンロード、物理ディスクの永続性には適用しない。MS30-A02 は全経路の証拠が揃うまで open。
 
 Song.mid についても最終出力画面の保存先指定で3か所の中断、完了確認の削除失敗、別フォルダー、別Session、復元後のMIDI・PCM・履歴一致を確認。独立したMIDIダウンロード操作は別経路。
+
+## 2026年12月15日 JST　管理情報・音色・ダウンロードの再試行
+
+起点は [Draft #745](https://github.com/puitoybox-cloud/nova-studio/pull/745) の 161cbbcf10e4c0ee6d6b684369fe164b8d4cef54。
+[Chromium 149 試験](../../scripts/music-delete-crash-browser.cjs) で追加した30件の内訳を示す。
+実機の個人データは使わず、操作ごとに独立したプロファイルとテスト用の曲を用意した。
+
+| 対象 | 件数 | 操作と照合内容 |
+|---|---:|---|
+| 本人声・テスト利用の管理 | 10 | モデル登録・編集・削除、同意の記録、素材登録・解除・解析、単価と上限の設定、見積の予約・取消。確定した設定と再試行後の設定を日時とIDも含めて比較した。古い設定の取込後に完全Archiveを復元し、制作履歴と合成テスト音のSHA-256を照合した。 |
+| 音色とサンプル | 4 | プリセット保存・複製・改名と素材名の変更。編集ID、Session、日次記録、リビジョン、MIDI、登録した音色と元PCMを復元後まで照合した。 |
+| ブラウザーへのダウンロード依頼 | 10 | MIDI編集画面の全トラック出力、最終出力のPackage.zip、Manifest.json、Song.mid、Master、Mix、Instrumental、Instrument-1、Vocal-Stem、Vocal-2。実際のダウンロードを受け取り、各再試行でSHA-256と履歴IDが一致した。確認後のもう一度の操作には別IDを発行した。 |
+| 曲と独立した設定 | 5 | 作業モード、お気に入り、表示項目、一般設定、初期化。設定以外の全ストアと同意撤回の記録を照合した。お気に入りは再起動時に選択済みなら再度反転しない。 |
+| 音色の登録上限 | 1 | 31件から32件へ複製し、完了確認の削除失敗を注入した。再起動後に元の複製だけを確認でき、別の複製と確認後の33件目は拒否された。 |
+
+最初の29件はIndexedDBの書き込み中と確定直後の2か所でChromiumをSIGKILLした。書き込み中の停止では全ストアが元の状態と一致した。残る1件は確定済みの音色を上限到達後も確認できることを別途検証した。
+
+修正前は本人声モデルの登録、模擬予約、見積取消が二重になり、同意と解析の日時も更新された。音色の4操作では曲の版番号が再度増えた。MIDI編集画面、Package.zip、Master.wavでダウンロード履歴が1件から2件に増える問題も再現した。
+
+保存した設定や曲と同じトランザクションで、完了確認に必要なIDを端末内に記録する。未確認の記録は曲のバックアップに含めない。ダウンロード依頼では、ユーザーがファイルを受け取れるよう再度ブラウザーに渡す。アプリが識別できる履歴とダウンロード先のファイルは別々に扱う。ファイルの有無や同名ファイルの重複はアプリから確認できない。実課金、本人声の学習、実機の物理ディスクは試験対象外。
+
+再現コマンド（CHROME_EXECUTABLE にChromiumのパスを設定）
+
+```sh
+node --test --test-name-pattern='management recovery across|download request retains|instrument preset recovery|independent settings save|full preset library recovers' scripts/music-delete-crash-browser.cjs
+node --test --test-name-pattern='pending model|pending reservation|delayed management' tests/music-studio-score-vocal-return.test.js
+```
+
+MS30-A02は継続。編曲WAVの追加・差替について、[既存の編曲試験](../../scripts/music-arrangement-wav-browser.cjs) のUndo・Redo・復元に加え、保存途中と確定直後の強制終了後に同じ候補を再採用し、音源IDと編集IDが重複しないことを照合する必要がある。Logic用音源の登録・割付も[通常のブラウザー試験](../../scripts/music-logic-instruments-browser.js)と中断試験を区別する。この2経路を今回確認した音色プリセットの結果で代用しない。MS22-A04の物理保存先は引き続き実機確認が必要。
