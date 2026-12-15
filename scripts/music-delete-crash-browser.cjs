@@ -2471,12 +2471,14 @@ test('selected stems resume the verified prefix across three SIGKILL boundaries'
   let page=await open();
   await page.evaluate(async id=>{
    const tracks=['piano','second'].map((name,i)=>({id:name,name,role:i?'bass':'piano',part:i?'bass':'melody',
-    channel:i,notes:[{id:'n'+i,pitch:i?48:60,startTick:0,durationTicks:120,velocity:80}]}));
+    channel:i+1,notes:[{id:'n'+i,pitch:i?48:60,startTick:0,durationTicks:120,velocity:80}]}));
    const p=app.makeProject({projectId:id,projectName:'Two stems',bpm:120,midiData:{
     version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},editor:{measureCount:2},tracks}});
    await repo.put(p);await app.refresh();
-   if(!(await app.productionSessionSave(id,'start','Stems')).ok||
-      !(await app.productionDaySave(id,'2026-12-16','Recording')).ok)throw Error('history setup failed');
+   const session=await app.productionSessionSave(id,'start','Stems');
+   if(!session.ok)throw Error('stem session setup: '+session.error);
+   const day=await app.productionDaySave(id,'2026-12-16','Recording');
+   if(!day.ok)throw Error('stem day setup: '+day.error);
   },id);
   const read=()=>page.evaluate(id=>repo.get(id),id),original=await read();
   async function interrupt(phase){
