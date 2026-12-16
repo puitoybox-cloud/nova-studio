@@ -1,0 +1,183 @@
+{
+  "date": "2026-11-29 JST",
+  "baselineHead": "20d071cc758a28f9e88095b717b964e91ae3da04",
+  "passed": 2,
+  "failed": 0,
+  "acceptedCases": [
+    "section and instrumentation generation",
+    "preview, approval, new-project save, restart and archive restore"
+  ],
+  "sourceHashes": {
+    "scripts/music-full-song-composition-browser.cjs": "8a96a9ef3582442f0834b040069dfc1ec7159dba64cb2fe89f364f7e6519f068"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "b9a3c59993771ea05da23337ea2b0e7a8142c15199a99b56fbbec8f8111001ae",
+    "music-studio.js": "ac56e52f5d82b1059a28538b333789a85120f69575854fe7227cb10e77cd90af",
+    "music-studio-editor.js": "503b92be2b94f3bdd3e68e1f32ceee65565f99568806eba15cf5602714a29355",
+    "music-studio-audio.js": "badceb3243ab3b90d2939366104838ce6e46596c237263e366a5207ca4419782",
+    "music-studio-ai-workflow.js": "82b1c26fa40789d496dcc61945e37b7e62396f5681c3a6c461d2c51cec42d38f",
+    "music-studio-ai-assistant-panel.js": "8bcec83fcbfb0633e33c2cf65670c7cf079eb831ed967a944e2b163d06fbafb2",
+    "music-studio-ai-composition.js": "bb793435a7ccacad83c9278acdf78fa2657524306e2ed3c2f82cafdd0a012e1a",
+    "tools/music-local-generation/serve.py": "b84705c129b07fb64f9eae4f5754c96525bacb2bcb3c3a5fff451db9006fef38",
+    "tools/music-local-generation/compose.py": "4739b09376782634e4ed97e7b63cb3600ffd8ba3b6637779dfe0174489118814"
+  },
+  "observed": {
+    "bars": 64,
+    "sections": [
+      {
+        "id": "intro",
+        "label": "イントロ",
+        "startMeasure": 1,
+        "endMeasure": 4,
+        "adopted": false
+      },
+      {
+        "id": "verse",
+        "label": "Aメロ",
+        "startMeasure": 5,
+        "endMeasure": 12,
+        "adopted": false
+      },
+      {
+        "id": "pre",
+        "label": "Bメロ",
+        "startMeasure": 13,
+        "endMeasure": 16,
+        "adopted": false
+      },
+      {
+        "id": "chorus",
+        "label": "サビ",
+        "startMeasure": 17,
+        "endMeasure": 24,
+        "adopted": false
+      },
+      {
+        "id": "verse2",
+        "label": "2番",
+        "startMeasure": 25,
+        "endMeasure": 40,
+        "adopted": false
+      },
+      {
+        "id": "bridge",
+        "label": "間奏",
+        "startMeasure": 41,
+        "endMeasure": 48,
+        "adopted": false
+      },
+      {
+        "id": "final",
+        "label": "ラスサビ",
+        "startMeasure": 49,
+        "endMeasure": 60,
+        "adopted": false
+      },
+      {
+        "id": "outro",
+        "label": "アウトロ",
+        "startMeasure": 61,
+        "endMeasure": 64,
+        "adopted": false
+      }
+    ],
+    "phrases": [
+      {
+        "first": 1,
+        "last": 4,
+        "seed": 91,
+        "chords": "Dm A# F C",
+        "conditioned": false
+      },
+      {
+        "first": 5,
+        "last": 12,
+        "seed": 167,
+        "chords": "Dm A# F C Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 13,
+        "last": 16,
+        "seed": 319,
+        "chords": "Gm A# Edim Am",
+        "conditioned": true
+      },
+      {
+        "first": 17,
+        "last": 24,
+        "seed": 395,
+        "chords": "Dm A# F C Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 25,
+        "last": 32,
+        "seed": 547,
+        "chords": "Dm A# F C Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 33,
+        "last": 40,
+        "seed": 699,
+        "chords": "Dm A# F C Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 41,
+        "last": 48,
+        "seed": 851,
+        "chords": "Gm A# Edim Am Gm A# Edim Am",
+        "conditioned": true
+      },
+      {
+        "first": 49,
+        "last": 56,
+        "seed": 1003,
+        "chords": "Dm A# F C Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 57,
+        "last": 60,
+        "seed": 1155,
+        "chords": "Dm A# F C",
+        "conditioned": true
+      },
+      {
+        "first": 61,
+        "last": 64,
+        "seed": 1231,
+        "chords": "Dm A# F C",
+        "conditioned": true
+      }
+    ],
+    "tracks": [
+      [
+        "melody",
+        305
+      ],
+      [
+        "piano",
+        456
+      ],
+      [
+        "bass",
+        304
+      ],
+      [
+        "strings",
+        192
+      ]
+    ],
+    "candidates": 3,
+    "auditioned": [
+      "A",
+      "B"
+    ],
+    "adopted": "B",
+    "restart": true,
+    "archive": true
+  }
+}
