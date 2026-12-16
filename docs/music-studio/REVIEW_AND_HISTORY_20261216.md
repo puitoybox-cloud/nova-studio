@@ -24,3 +24,9 @@ AI画面の「音声のBPM候補」でWAVを解析する。開始小節は現在
 - 再実行は node --test --test-name-pattern='special history' scripts/music-delete-crash-browser.cjs を使用する。
 
 [過去の経路表](SAVE_ENTRY_COVERAGE_20261201.md) の全入口と復元履歴IDの照合、Intel Macでの実ファイル検証は引き続き必要。
+
+### MixとMasteringの追加検証
+
+短いWAVと長いWAVのMix設定保存、長いWAVのUndo・Redoの4経路で、保存直後の強制終了から再試行すると版が重複する、履歴が余分に移動する、または履歴の末尾として拒否される問題を再現した。保存操作と結果を照合して再試行を処理するよう修正した。Masteringの設定保存を含め、5経路の強制終了・再試行・Archive復元を確認した。Mastering試験は48 kHzの試験音声を実際のプレビュー処理に通している。
+
+追加試験は合計30件。これは保存経路別の試験件数で、正式受入の項目数には加算しない。

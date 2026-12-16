@@ -6,7 +6,26 @@ async function exercise({id,action,phase}){
  const p=await repo.get(id),first=p.longWavAssets[0],second=p.longWavAssets[1];
  const reference=action.startsWith('reference');
  const method=reference?'putLongWav':'compareAndPut',write=repo[method].bind(repo);
- function submit(){
+ async function submit(){
+  const event={currentTarget:{elements:{versionName:{value:'Mix A'}}}};
+  if(action.startsWith('pcm-long-')){
+   app.pcmOpen(id);
+   if(action==='pcm-long-version'){
+    const r=await app.longMixPreview(id,first.id,{gainDb:-3,eq:{frequency:1000,gainDb:0,q:1},compressor:{thresholdDb:-20,ratio:1,attackMs:10,releaseMs:100}});
+    if(!r.ok)return r;
+    return app.longMixVersionSave(event,id,first.id);
+   }
+   return app.longMixSave(id,first.id,action==='pcm-long-undo'?-1:1);
+  }
+  if(action==='pcm-recipe'){
+   app.pcmOpen(id);
+   app.productionPreview.master=await app.masterPreview(p,p.pcmMix.assets[0].id,-14,-1);
+   return app.masterRecipeSave({currentTarget:{elements:{recipeName:{value:'Master A'}}}},id);
+  }
+  if(action==='pcm-version'){
+   app.pcmOpen(id);app.pcmEditor.assetId=p.pcmMix.assets[0].id;
+   return app.pcmVersionSave(event,id);
+  }
   if(action.startsWith('pcm-history-')){
    const [,,kind,direction]=action.split('-');
    app.pcmOpen(id);
@@ -57,7 +76,7 @@ async function exercise({id,action,phase}){
   };
  }
  if(phase==='before'||phase==='after'){
-  void submit().then(r=>window.unexpected=r.error||'did not interrupt');
+  void submit().then(r=>window.unexpected=r.error||'did not interrupt',e=>window.unexpected=e.message);
   return;
  }
  const result=await submit();
@@ -67,7 +86,7 @@ async function exercise({id,action,phase}){
 
 module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
  const histories=['Gain','Eq','Spatial','Compressor'].flatMap(kind=>['undo','redo'].map(d=>'pcm-history-'+kind+'-'+d));
- for(const action of [...histories,'pcm-import','material-capture','material-import','comp-add','comp-remove','comp-move','comp-fade','comp-undo','comp-redo',
+ for(const action of ['pcm-recipe','pcm-version','pcm-long-version','pcm-long-undo','pcm-long-redo',...histories,'pcm-import','material-capture','material-import','comp-add','comp-remove','comp-move','comp-fade','comp-undo','comp-redo',
   'take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
   test('special history '+action+' keeps one edit through both SIGKILL boundaries and Archive',{timeout:90000},async()=>{
    const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='history';
@@ -91,6 +110,18 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
        await check(app.vocalCompAdd(id,r.assetId));
       }
       const first=(await repo.get(id)).longWavAssets[0];
+      if(action==='pcm-version'||action==='pcm-recipe'){
+       const pcm=app.pcmDecodeWav(await app.vocalWav([Float32Array.from({length:24000},(_,i)=>.1*Math.sin(i*.1))],48000).blob.arrayBuffer());
+       await repo.put(app.pcmImport(await repo.get(id),pcm,'lead.wav'));await app.refresh();
+      }
+      if(['pcm-long-undo','pcm-long-redo'].includes(action)){
+       app.pcmOpen(id);
+       for(const gainDb of [-3,-6]){
+        await check(app.longMixPreview(id,first.id,{gainDb,eq:{frequency:1000,gainDb:0,q:1},compressor:{thresholdDb:-20,ratio:1,attackMs:10,releaseMs:100}}));
+        await check(app.longMixSave(id,first.id));
+       }
+       if(action==='pcm-long-redo')await check(app.longMixSave(id,first.id,-1));
+      }
       if(action.startsWith('pcm-history-')){
        const [,,kind,direction]=action.split('-'),samples=new Float32Array(800).fill(.1);
        const pcm=app.pcmDecodeWav(await app.vocalWav([samples,samples],8000).blob.arrayBuffer());
@@ -144,7 +175,7 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
       for(const a of p.longWavAssets)wavs.push(Array.from(new Uint8Array(await (await app.pcmLoadLongWav(p.projectId,a.id)).arrayBuffer())));
       const original=p.fileReferences?.length?await (await app.loadReferenceFile(p.projectId,'fileReferences',0)).blob.text():null;
       return {wavs,original,pcm:p.pcmMix,materials:p.materialLibrary,versions:p.songVersions,comp:p.vocalComp,profiles:p.vocalInputProfiles,
-       takes:p.longWavAssets.map(a=>[a.name,a.vocalTake]),selection:p.longWavAssets.findIndex(a=>a.id===p.vocalWorkspace.selectedAssetId)};
+       takes:p.longWavAssets.map(a=>[a.name,a.vocalTake,a.mixVersions,a.mixHistory]),selection:p.longWavAssets.findIndex(a=>a.id===p.vocalWorkspace.selectedAssetId)};
      };
      return {different:source.projectId!==copy.projectId,a:await inspect(source),b:await inspect(copy)};
     },id);

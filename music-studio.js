@@ -2376,7 +2376,8 @@
   async function pcmCommit(id,operation,token=pcmEditor.generation,extraGuard=()=>{},request){
     if(pcmEditor.busy)return{ok:false,error:'pcm-save-busy'};const target=repository,baseline=JSON.stringify(state.projects.find(p=>p.projectId===id));pcmEditor.busy=true;pcmStop();requestPaint();
     try{const guard=()=>{extraGuard();if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('pcm-unsaved-or-stale-state')};guard.registerAbort=extraGuard.registerAbort;guard.clearAbort=extraGuard.clearAbort;guard();if(typeof target.compareAndPut!=='function')throw Error('pcm-atomic-save-unavailable');const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('pcm-storage-conflict');
-      const retry=await pendingMutation(target,current,'audio-editor','pcm-edit',request,x=>x.pcmMix,guard);
+      const retry=await pendingMutation(target,current,'audio-editor','pcm-edit',request,
+        x=>request[0].startsWith('long-')?x.longWavAssets.map(a=>[a.id,a.hashes,a.mixVersions,a.mixHistory]):x.pcmMix,guard);
       if(retry.recovered){pcmEditor.preview=null;pcmEditor.message='前回の保存を確認しました。';return retry.recovered}
       const updated=operation(current);
       if(updated===current){
@@ -4438,7 +4439,8 @@
     event?.preventDefault?.();const candidate=longMix.candidate,token=longMix.generation,name=event.currentTarget.elements.versionName.value;
     if(archiveTransfer.busy||vocalBusy())return Promise.resolve({ok:false,error:'production-busy'});
     const extraGuard=()=>{if(token!==longMix.generation)throw Error('long-mix-cancelled')};extraGuard.registerAbort=abort=>{longMix.abort=abort};extraGuard.clearAbort=()=>{longMix.abort=null};
-    return pcmCommit(id,p=>longMixVersionCapture(p,assetId,name,candidate),pcmEditor.generation,extraGuard).then(r=>{if(r.ok){longMix.candidate=null;longMix.masterChoices=null;longMixStop()}return r});
+    return pcmCommit(id,p=>longMixVersionCapture(p,assetId,name,candidate),pcmEditor.generation,extraGuard,
+      candidate?.assetId===assetId?['long-version',assetId,name,candidate.settings,candidate.mastering?.targetLufs,candidate.mastering?.ceilingDb]:undefined).then(r=>{if(r.ok){longMix.candidate=null;longMix.masterChoices=null;longMixStop()}return r});
   }
   async function longMixVersionRecall(id,assetId,versionId){
     if(pcmEditor.busy||archiveTransfer.busy||vocalBusy())return{ok:false,error:'production-busy'};
@@ -4488,7 +4490,7 @@
       }
       const updated=clone(p);updated.longWavAssets.find(a=>a.id===assetId).mixHistory=h;if(!direction&&candidate?.mastering)updated.masteringNotes.push({...clone(candidate.mastering),settings:clone(candidate.settings),historyCursor:h.cursor,createdAt:now()});updated.revision=(p.revision||0)+1;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,updated.projectId,updated.revision);
       if(!validateProject(updated).valid)throw Error('invalid-long-mix-project');return updated;
-    },pcmEditor.generation,extraGuard).then(r=>{if(r.ok){longMix.candidate=null;longMix.masterChoices=null;longMixStop()}return r});
+    },pcmEditor.generation,extraGuard,direction?['long-history',assetId,direction]:undefined).then(r=>{if(r.ok){longMix.candidate=null;longMix.masterChoices=null;longMixStop()}return r});
   }
   async function longMixListen(id,assetId,side){
     longMixStop();const token=longMix.generation;
@@ -4629,7 +4631,7 @@
     const settings=part==='all'?clone(row.settings):{...clone(pcmSettings(asset)),[part]:clone(row.settings[part])};
     return pcmSettingsPreview(project,assetId,settings);
   }
-  function pcmVersionSave(event,id){event?.preventDefault?.();if(archiveTransfer.busy||vocalBusy())return Promise.resolve({ok:false,error:'production-busy'});const name=event?.currentTarget?.elements?.versionName?.value,assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmVersionCapture(p,assetId,name))}
+  function pcmVersionSave(event,id){event?.preventDefault?.();if(archiveTransfer.busy||vocalBusy())return Promise.resolve({ok:false,error:'production-busy'});const name=event?.currentTarget?.elements?.versionName?.value,assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmVersionCapture(p,assetId,name),undefined,undefined,['version',assetId,name])}
   function pcmVersionSelect(id,versionId,part='all'){
     try{if(pcmEditor.busy||archiveTransfer.busy||pcmEditor.projectId!==id)throw Error('pcm-save-busy');const p=state.projects.find(p=>p.projectId===id);pcmStop();pcmEditor.preview=pcmVersionPreview(p,pcmEditor.assetId,versionId,part);pcmEditor.message='保存版をBで試聴できます。Apply / Saveで採用してください。';requestPaint();return{ok:true}}
     catch(e){pcmEditor.message=e.message;requestPaint();return{ok:false,error:e.message}}
@@ -7350,7 +7352,7 @@
     catch(e){productionPreview.message=e.message;requestPaint();return{ok:false,error:e.message}}
   }
   function masterCompareSubmit(event,id){event?.preventDefault?.();const f=event.currentTarget.elements;return masterCompare(id,f.assetId.value,Number(f.target.value),Number(f.ceiling.value))}
-  function masterRecipeSave(event,id){event?.preventDefault?.();const c=productionPreview.master,name=event.currentTarget.elements.recipeName.value;if(!c||pcmEditor.projectId!==id||archiveTransfer.busy||vocalBusy())return Promise.resolve({ok:false,error:'master-preview-required'});return pcmCommit(id,p=>{if(c.baseline!==JSON.stringify(p))throw Error('master-preview-stale');return masterRecipeCapture(p,c.assetId,name,c.targetLufs,c.ceilingDb)})}
+  function masterRecipeSave(event,id){event?.preventDefault?.();const c=productionPreview.master,name=event.currentTarget.elements.recipeName.value;if(!c||pcmEditor.projectId!==id||archiveTransfer.busy||vocalBusy())return Promise.resolve({ok:false,error:'master-preview-required'});return pcmCommit(id,p=>{if(c.baseline!==JSON.stringify(p))throw Error('master-preview-stale');return masterRecipeCapture(p,c.assetId,name,c.targetLufs,c.ceilingDb)},undefined,undefined,['master-recipe',c.assetId,name,c.targetLufs,c.ceilingDb])}
   async function masterRecipeRecall(id,assetId,recipeId){
     if(pcmEditor.busy||archiveTransfer.busy||vocalBusy()||pcmEditor.projectId!==id)return{ok:false,error:'production-busy'};
     const p=state.projects.find(p=>p.projectId===id),row=pcmAsset(p,assetId).masterRecipes?.find(r=>r.id===recipeId);if(!row)return{ok:false,error:'master-recipe-missing'};
