@@ -35,10 +35,51 @@
   function applyEdit(workspace,requestId,project,session,core,selection){const request=workspace.requests.find(item=>item.requestId===requestId);if(!request||request.status!=='preview')throw Error('preview-required');if(signature(projectSnapshot(project))!==signature(request.sourceSnapshot.project))throw Error('stale-project');const current=core.getTrackById(session.midiData.tracks,request.context.target.trackId);if(!current||signature(current.notes)!==request.context.target.trackSignature)throw Error('stale-track');const result=selection?core.createPartialEditResult(request.partialRequest,subsetProposal(request,selection)):request.proposal.result,preview=core.createPartialEditPreview(request.partialRequest,result),before=signature(session.midiData),applied=core.applyPartialEditPreview(session,request.partialRequest,result,preview);if(applied?.applied!==true)throw Error(`apply-rejected:${applied?.reason||'protected'}`);request.status='applied';request.decision={kind:'apply',partial:Boolean(selection),resultSignature:signature(result)};workspace.status='applied';workspace.history.push({eventId:id('history',{requestId,before,result}),kind:'edit-applied',requestId,beforeSignature:before,afterSignature:signature(session.midiData),provenance:clone(request.provenance)});return{ok:true,request:clone(request),applied}}
   function rejectEdit(workspace,requestId,reason='user-rejected'){const request=workspace.requests.find(item=>item.requestId===requestId);if(!request||!['requested','preview'].includes(request.status))throw Error('request-not-rejectable');request.status='rejected';request.decision={kind:'reject',reason:text(reason,500)};workspace.status='rejected';workspace.history.push({eventId:id('history',{requestId,reason}),kind:'edit-rejected',requestId,reason:text(reason,500)});return clone(request)}
   function newSongPlan(input={}){const numerator=integer(input.numerator,1,16,4),denominator=[1,2,4,8,16,32].includes(Number(input.denominator))?Number(input.denominator):4,bars=integer(input.bars,1,10000,16),bpm=Number(input.bpm);if(!Number.isFinite(bpm)||bpm<20||bpm>400)throw Error('invalid-bpm');const plan={version:VERSION,kind:'new-song',status:'preview',title:text(input.title,200)||'Untitled',bpm,signature:{numerator,denominator},key:text(input.key,20)||null,bars,mood:text(input.mood,200),genre:text(input.genre,200),memo:text(input.memo,2000),tracks:(Array.isArray(input.tracks)&&input.tracks.length?input.tracks:['melody','drums','bass']).map((item,index)=>({id:text(item.id||item,100)||`track-${index+1}`,role:text(item.role||item,100)||'unassigned',name:text(item.name||item,200)||`Track ${index+1}`})),sections:(Array.isArray(input.sections)?input.sections:[]).map((item,index)=>({id:text(item.id,100)||`section-${index+1}`,label:text(item.label,100)||`Section ${index+1}`,startMeasure:integer(item.startMeasure,1,bars,1),endMeasure:integer(item.endMeasure,1,bars,bars),adopted:false}))};plan.planId=id('song',plan);return plan}
+  // Explicit measures describe the complete form. Never promote a matched
+  // substring (e.g. Bメロ + サビ inside a longer brief) to the whole piece.
+  function songForm(input,brief,bpm){
+    const names={'イントロ':'intro','Aメロ':'verse','Bメロ':'pre','サビ':'chorus','間奏':'interlude','Cメロ':'bridge','ラスサビ':'final','アウトロ':'outro','2番':'verse2'};
+    const spec=text(input.form,1000).normalize('NFKC');
+    const instruction=(spec||brief).replace(/([abc])メロ/gi,(_,x)=>x.toUpperCase()+'メロ');
+    const pattern=/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*(?:だけ|のみ)?\s*(?:は|を|で|:|=|\()?\s*(\d{1,5})\s*(?:小節|bars?)\)?/gi;
+    const terms=[...instruction.matchAll(pattern)].map(m=>[m[1],Number(m[2])]);
+    const residue=instruction.replace(pattern,'');
+    const only=/(?:サビ|chorus)\s*(?:だけ|のみ|only)|\bonly\s+(?:the\s+)?chorus\b/i.test(instruction);
+    if(!terms.length&&only){
+      const count=instruction.match(/(\d+)\s*小節(?:の)?\s*サビ|chorus\s*only\s*(\d+)\s*小節/i);
+      if(count)terms.push(['サビ',Number(count[1]||count[2])]);
+    }
+    if(spec&&(!terms.length||residue.replace(/[\s→,+/・、。()\-]/g,'')))throw Error('構成は「イントロ4小節、Aメロ8小節」のように全区間の長さを指定してください。');
+    const stated=brief.replace(pattern,'').match(/(?:全体で|全|合計|計|長さは)?\s*(\d{1,5})\s*小節(?!目|から|まで)/);
+    const seconds=brief.match(/(?:(\d+)\s*分\s*(?:(\d+(?:\.\d+)?)\s*秒)?|(\d+(?:\.\d+)?)\s*秒)/);
+    const duration=input.duration?Number(input.duration)*(input.durationUnit==='min'?60:1):
+      seconds?Number(seconds[1]||0)*60+Number(seconds[2]||seconds[3]||0):null;
+    if(duration!==null&&(!Number.isFinite(duration)||duration<=0))throw Error('曲の長さは正の秒数または分数で指定してください。');
+    const barSeconds=60/bpm*(input.numerator||4)*4/(input.denominator||4);
+    const byTime=duration===null?null:Math.max(1,Math.round(duration/barSeconds));
+    const total=terms.reduce((s,t)=>s+t[1],0);
+    const written=stated?Number(stated[1]):null;
+    const fixed=input.preserveBars&&!input.duration?Number(input.bars):null;
+    const bars=fixed??written??(terms.length?total:byTime??Number(input.bars??16));
+    if(!Number.isSafeInteger(bars)||bars<1||bars>10000||terms.some(t=>!t[1]))throw Error('小節数は1〜10000の整数で指定してください。');
+    if(written!==null&&written!==bars)throw Error('小節数の入力と文章の指定が一致しません。');
+    if(terms.length&&total!==bars)throw Error(`指定は${bars}小節、構成の合計は${total}小節です。構成を変更せずに停止しました。`);
+    if(byTime&&byTime!==bars)throw Error(`${duration}秒は約${byTime}小節です。指定の${bars}小節と一致しません。`);
+    if(terms.length&&/(?:イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ)\s*(?:→|、|\+|と)\s*(?:イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ)/.test(residue))
+      throw Error('長さが不明な区間があります。構成欄に各区間の小節数を指定してください。');
+    const seen={},sections=[];
+    let start=1;
+    for(const [label,length] of terms){
+      const role=names[label],visit=seen[role]=(seen[role]||0)+1;
+      sections.push({id:visit===1?role:role+'-'+visit,label,startMeasure:start,endMeasure:start+length-1});
+      start+=length;
+    }
+    return {bars,seconds:bars*barSeconds,duration,sections,only};
+  }
   function suggestNewSong(input,brief,lyrics,modelSettings=null,{preserveFormSettings=false,preserveBpm=preserveFormSettings,preserveKey=preserveFormSettings}={}){
     const instruction=text(brief,1000).normalize('NFKC').replaceAll('♭','b').replaceAll('♯','#');
     const lines=text(lyrics,4000).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-    if(!instruction&&!lines.length)throw Error('作曲指示または歌詞を入力してください。');
+    if(!instruction&&!lines.length&&!input.form&&!input.duration)throw Error('作曲指示または歌詞を入力してください。');
     const negated=/^\s*(?:は|を|も|には|に)?\s*(?:避け|外し|使わ|しない|しません|ではなく|でなく|じゃなく|以外|不可|禁止|ではない|でない|じゃない)/;
     const suffix=match=>instruction.slice(match.index+match[0].length);
     const approximate=/^\s*(?:以上|以下|未満|前後|くらい|ぐらい|程度|ほど|台|から|[~〜～]|[-–]\s*\d)/;
@@ -80,31 +121,26 @@
     const key=explicitKey?keyOf(explicitKey):[proposedKey,dark?'Am':'C',dark?'Dm':'G',dark?'Em':'F']
       .find(value=>!excludedKeys.has(value));
     if(bpm===undefined||key===undefined)throw Error('指定された除外条件に合うテンポまたは調を提案できません。');
-    const chorusOnly=/(?:サビ|chorus)\s*(?:だけ|のみ|only)/i.test(instruction)||/\bonly\s+(?:the\s+)?chorus\b/i.test(instruction);
-    const chorusBars=chorusOnly&&instruction.match(/(?:サビ|chorus)\s*(?:だけ|のみ|only)\s*(?:を|で)?\s*(\d{1,4})\s*小節|(\d{1,4})\s*小節(?:の)?\s*サビ(?:だけ|のみ)/i);
-    const preChorus=instruction.normalize('NFKC').match(/Bメロ\s*(?:を\s*)?(\d{1,2})\s*小節\s*(?:\+|、|と)\s*サビ\s*(?:を\s*)?(\d{1,2})\s*小節/i);
-    const preBars=Number(preChorus?.[1]),chorusLength=Number(preChorus?.[2]);
-    const twoSections=!chorusOnly&&preBars>0&&chorusLength>0;
-    const bars=integer(twoSections?preBars+chorusLength:chorusBars?.[1]||chorusBars?.[2]||input.bars,1,10000,16);
-    const form=chorusOnly?[['chorus','サビ',1]]:twoSections?[['pre','Bメロ',preBars],['chorus','サビ',bars]]:bars>=32?[
+    const layout=songForm(input,instruction,bpm),bars=layout.bars;
+    const form=layout.only?[['chorus','サビ',1]]:bars>=32?[
       ['intro','イントロ',.0625],['verse','Aメロ',.1875],['pre','Bメロ',.25],['chorus','サビ',.375],
       ['verse2','2番',.625],['bridge','間奏',.75],['final','ラスサビ',.9375],['outro','アウトロ',1]
     ]:bars<4?[['verse','Aメロ',1]]:bars<12?[['verse','Aメロ',.5],['chorus','サビ',1]]:[
       ['intro','イントロ',.125],['verse','Aメロ',.5],['chorus','サビ',.875],['outro','アウトロ',1]
     ];
     let startMeasure=1;
-    const sections=form.map(([id,label,end])=>{
-      const endMeasure=twoSections?end:Math.floor(bars*end);
+    const sections=layout.sections.length?layout.sections:form.map(([id,label,end])=>{
+      const endMeasure=Math.floor(bars*end);
       const section={id,label,startMeasure,endMeasure};
       startMeasure=endMeasure+1;
       return section;
     });
-    const roles=/ピアノ(だけ|のみ)/.test(instruction)?['melody','piano']:slow?['melody','piano','bass','strings']:['melody','piano','bass','drums'];
+    const roles=input.preserveTracks?input.tracks:/ピアノ(だけ|のみ)/.test(instruction)?['melody','piano']:slow?['melody','piano','bass','strings']:['melody','piano','bass','drums'];
     const names={melody:'メロディー',piano:'ピアノ',bass:'ベース',strings:'ストリングス',drums:'ドラム'};
-    return newSongPlan({...input,bpm,key,bars,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]}))});
+    return newSongPlan({...input,bpm,key,bars,mood:modelSettings?.mood??input.mood,genre:modelSettings?.genre??input.genre,sections,tracks:roles.map(role=>({id:role,role,name:names[role]||role}))});
   }
   function tracksForNewSong(tracks){
-    const programs=new Map([['piano',0],['bass',32],['strings',48]]);
+    const programs=new Map([['piano',0],['bass',32],['strings',48],['guitar',25],['synth',81]]);
     let melodicChannel=1;
     return tracks.map(track=>{
       if(melodicChannel===10)melodicChannel++;
@@ -130,7 +166,9 @@
       rest=rest.slice('同じ範囲の'.length);
     }
     const named=rest.match(/^「([^」]+)」(?:の|を)/);
-    if(named){const matches=session.midiData.tracks.filter(t=>t.name===named[1]||t.id===named[1]);if(matches.length!==1)throw Error('指示のTrackを一意に確認できません。Track名を確認してください。');trackId=matches[0].id;rest=rest.slice(named[0].length);}
+    if(named){const aliases={piano:'ピアノ',melody:'メロディー',bass:'ベース',drums:'ドラム',strings:'ストリングス',guitar:'ギター',synth:'シンセ'};
+      const canonical=v=>{const x=String(v||'').normalize('NFKC').trim().toLowerCase();return aliases[x]||x};
+      const matches=session.midiData.tracks.filter(t=>[t.name,t.id,t.roleAssignment,t.part].some(v=>canonical(v)===canonical(named[1])));if(matches.length!==1)throw Error('指示のTrackを一意に確認できません。Track名を確認してください。');trackId=matches[0].id;rest=rest.slice(named[0].length);}
     const bars=rest.match(/^(\d+)(?:[〜～–-](\d+))?小節目?(?:の|を)/);
     if(bars){range={startMeasure:Number(bars[1]),endMeasure:Number(bars[2]||bars[1])};rest=rest.slice(bars[0].length);}
     if(rest.startsWith('選択した音を')){selected=true;rest=rest.slice('選択した音を'.length);}else rest=rest.replace(/^(?:音符|音)(?:を|の)/,'');
@@ -182,5 +220,5 @@
     }});
   }
   function syntheticPitchAdapter(semitones=1){const delta=integer(semitones,-24,24,1);return localAdapter({id:`synthetic-pitch-${delta}`,kind:'synthetic',generate:({partialRequest})=>({updates:partialRequest.notes.filter(note=>partialRequest.targetNoteIds.includes(note.id)).map(note=>({...note,pitch:Math.max(0,Math.min(127,note.pitch+delta))})),adds:[],deleteNoteIds:[]})})}
-  root.MusicStudioAIWorkflow={VERSION,WORKSPACE_FORMAT,signature,projectSnapshot,createWorkspace,validateWorkspace,serializeWorkspace,parseWorkspace,createSafeContext,createEditRequest,localAdapter,localCostSummary,runLocalAdapter,subsetProposal,applyEdit,rejectEdit,newSongPlan,suggestNewSong,confirmNewSongPlan,createCandidateSet,decideCandidate,japaneseEditPlan,japaneseEditAdapter,syntheticPitchAdapter};
+  root.MusicStudioAIWorkflow={VERSION,WORKSPACE_FORMAT,signature,projectSnapshot,createWorkspace,validateWorkspace,serializeWorkspace,parseWorkspace,createSafeContext,createEditRequest,localAdapter,localCostSummary,runLocalAdapter,subsetProposal,applyEdit,rejectEdit,newSongPlan,songForm,suggestNewSong,confirmNewSongPlan,createCandidateSet,decideCandidate,japaneseEditPlan,japaneseEditAdapter,syntheticPitchAdapter};
 })(typeof window!=='undefined'?window:globalThis);

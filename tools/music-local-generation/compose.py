@@ -249,7 +249,7 @@ def compose(weights, output, seed=72, events=128, bpm=72, max_ticks=7680, key=No
                 for e in score[i]:
                     if e[0] == 'note': e[2] = min(e[2], max_ticks - e[1])
             # Keep the exact pre-projection model notes, never the conditioning prefix.
-            before_projection = [[e[1], e[2], e[4], e[5]] for track in score[1:]
+            before_projection = [[int(e[i]) for i in (1, 2, 4, 5)] for track in score[1:]
                                  for e in track if e[0] == 'note' and e[2] > 0 and e[5] > 0]
             adjusted = constrain_score(score, key=key, pitch_min=pitch_min, pitch_max=pitch_max, numerator=numerator, denominator=denominator, style=style, bpm=bpm, chord_sets=chord_sets)
             data, notes = midi_bytes(score)
