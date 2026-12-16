@@ -276,7 +276,7 @@
       impact:'選択した候補のMIDI・構成・採用履歴をまとめて変更します。Undoで戻せます。',
       signature:JSON.stringify({project:p,midi:session.midiData,workspace:record.state.workspace,plan})};
   }
-  const approvalScopes={edit:editApprovalScope,audio:editApprovalScope,editBatch:editApprovalScope,undo:undoApprovalScope,song:songApprovalScope,section:sectionApprovalScope,
+  const approvalScopes={wavReview:wavReviewScope,edit:editApprovalScope,audio:editApprovalScope,editBatch:editApprovalScope,undo:undoApprovalScope,song:songApprovalScope,section:sectionApprovalScope,
     harmony:(id,record)=>harmonyApprovalScope(id,record,'harmony'),
     harmonyLock:(id,record,index)=>harmonyApprovalScope(id,record,'harmonyLock',index),
     wholeSong:(id,record,options)=>wholeSongApprovalScope(id,record,'wholeSong',options),
@@ -341,6 +341,7 @@
     try{
       const {session}=approvalContext(id),current=approvalScopes[approved.kind](id,record,approved.index);
       if(session!==approved.session||current.kind!==approved.kind||current.signature!==approved.signature)throw Error('操作内容が変わりました。再承認してください。');
+      if(approved.kind==='wavReview')return applyWavReview(record,session,current);
       if(approved.kind==='undo')return app().editorUndo();
       if(approved.kind==='editBatch')return applyEditBatch(id,record,session);
       if(approved.kind==='candidateDecision')return decideCandidate(id,approved.index.candidateId,approved.index.decision,executionKey);
@@ -464,6 +465,7 @@
     if(!file||!p||session?.projectId!==id)return;
     const record=stateFor(p),token={};
     const tokenField=kind+'WavToken',analysisField=kind+'WavAnalysis';
+    if(kind==='tempo'){record.tempoWavSession=session;if(record.approval?.kind==='wavReview')record.approval=null;}
     record[tokenField]=token;
     record[analysisField]=null;
     const current=()=>states.get(id)===record&&record[tokenField]===token&&app().state.midiEditor===session;
@@ -570,9 +572,84 @@
     }catch(error){record.message=error.message;}
     refresh(id);
   }
+  function wavReviewRows(analysis){
+    if(!analysis)return [];
+    const top=analysis.candidates?.[0]?.bpm;
+    const meters=(analysis.meters||[]).filter(m=>m.bpm===top).sort((a,b)=>b.score-a.score);
+    const rows=[];
+    if(meters[0]&&meters[0].score>(meters[1]?.score||0)+.12)
+      rows.push({kind:'meter',seconds:0,meter:meters[0].meter});
+    for(const item of analysis.meterChanges||[])rows.push({kind:'meter',seconds:item.seconds,meter:item.to});
+    for(const item of analysis.sections||[])rows.push({kind:'section',seconds:item.seconds});
+    return rows;
+  }
+  function wavReviewControls(p,record){
+    const data=app().state.midiEditor?.midiData,map=root.MusicStudioMeterMap,clock=root.MusicStudioPlayback;
+    if(!map||!clock?.tickAtSeconds||!data)return '';
+    const rows=wavReviewRows(record.tempoWavAnalysis);
+    if(!rows.length)return '';
+    const id=esc(JSON.stringify(p.projectId));
+    return '<p>曲の先頭を0秒として現在のテンポで近い小節を表示します。開始小節と内容を直してから確認してください。</p>'+
+      rows.map((row,i)=>{
+        const tick=Math.round(clock.tickAtSeconds(0,row.seconds,data.ppq,data.tempoMap,data.tempo));
+        const pos=map.positionAtTick(data,tick),bar=pos.measure+Number(tick-pos.measureStartTick>=pos.measureEndTick-tick);
+        const meter=row.kind==='meter';
+        return `<fieldset data-wav-review="${i}"><legend>${meter?'拍子':'曲の区切り'} · ${row.seconds}秒</legend>
+          <label>開始小節<input id="aiWavBar${i}" type="number" min="${meter?1:2}" max="${data.editor.measureCount}" value="${bar}"></label>
+          <label>${meter?'拍子':'区切り後の名前'}<input id="aiWavText${i}" maxlength="48" value="${meter?esc(row.meter):''}" placeholder="${meter?'3/4':'例　サビ'}"></label>
+          <button type="button" class="music-secondary" onclick="MusicStudioAIAssistantPanel.reviewWav(${id},${i})">変更を確認</button>
+          ${record.approval?.kind==='wavReview'&&record.approval.index===i?approvalHtml(p,record):''}</fieldset>`;
+      }).join('');
+  }
+  function wavReviewScope(id,record,index){
+    const {p,session}=approvalContext(id),data=session.midiData,map=root.MusicStudioMeterMap;
+    const row=wavReviewRows(record.tempoWavAnalysis)[index];
+    if(!row||record.tempoWavSession!==session||app().state.midiInput?.recording||app().state.midiInput?.starting)
+      throw Error('録音を停止して対象のWAVを再解析してください。');
+    const bar=Number(value('#aiWavBar'+index)),text=value('#aiWavText'+index).trim(),last=data.editor.measureCount;
+    if(!Number.isInteger(bar)||bar<1||bar>last)throw Error('曲の範囲内で開始小節を指定してください。');
+    const before=core().projectSectionsSnapshot(session,p);
+    const scope={kind:'wavReview',index,target:p.projectName+' / 第'+bar+'小節',
+      signature:JSON.stringify([p.revision,data,before,record.state.workspace,index,row,bar,text])};
+    if(row.kind==='meter'){
+      const parts=/^([1-9]|1[0-6])\/(1|2|4|8|16|32)$/.exec(text);
+      if(!parts)throw Error('拍子を 3/4 や 6/8 の形式で入力してください。');
+      if(before.items.some(item=>!Number.isInteger(item.endMeasure)||item.endMeasure>=bar))
+        throw Error('確定済みの区切りと重なるため、拍子は変更できません。');
+      const args=[bar,Number(parts[1]),Number(parts[2])];
+      const next=core().reviewedMeterData(session,...args);
+      return {...scope,args,changes:[bar+'小節から '+text+' 拍子に変更'],
+        impact:'小節線を更新します。音符の位置とテンポは保持します。変更後は全'+next.editor.measureCount+'小節です。'};
+    }
+    if(bar<2||!text||text.length>48)throw Error('2小節目以降の開始小節と区切り後の名前を指定してください。');
+    const make=(label,first,end)=>({id:root.crypto.randomUUID(),label,...map.rangeToTicks(data,first,end)});
+    const items=clone(before.items);
+    if(!items.length)items.push(make('冒頭',1,last));
+    const at=items.findIndex(s=>s.startMeasure<bar&&s.endMeasure>=bar);
+    const old=items[at];
+    if(!old||old.startTick!==map.tickAtMeasure(data,old.startMeasure)||old.endTick!==map.tickAtMeasure(data,old.endMeasure+1)||
+       items.some((s,i)=>i!==at&&s.startMeasure<=old.endMeasure&&s.endMeasure>=old.startMeasure))
+      throw Error('既存の境界や区間と重なっています。別の小節を選んでください。');
+    items.splice(at,1,{...old,...map.rangeToTicks(data,old.startMeasure,bar-1)},make(text,bar,old.endMeasure));
+    return {...scope,sections:{before,after:{present:true,items}},changes:[bar+'〜'+old.endMeasure+'小節を「'+text+'」に設定'],
+      impact:'曲の区切りを追加します。音符・拍子・テンポは保持します。'};
+  }
+  function applyWavReview(record,session,scope){
+    if(scope.args)core().applyReviewedMeter(session,...scope.args);
+    else{
+      const workspace=record.state.workspace;
+      const result=core().applyAtomicMidiSnapshot(session,session.midiData,session.midiData,
+        {workspace,before:workspace,after:workspace,projectSections:scope.sections});
+      if(!result.applied)throw Error(result.reason);
+    }
+    record.pending=true;
+    record.message='反映しました。保存前に確認できます。Undoで戻せます。';
+    refresh(session.projectId,{preserveWavDrafts:false});
+  }
+
   function wavTempoControls(project,record){
     const tempo=record.tempoWavAnalysis,key=record.keyWavAnalysis;
-    return `<details ${record.tempoWavToken||tempo?'open':''}><summary>音声のBPM候補</summary><p>PCM WAVの冒頭120秒、55〜200 BPMを端末内で解析します。拍の強弱から拍子を、音量と音色の変化から区切りを推定します。</p><label>BPMを調べるWAV<input type="file" accept=".wav,audio/wav" onchange="MusicStudioAIAssistantPanel.analyzeTempoWav('${esc(project.projectId)}',this)"></label>${tempo?.candidates.length?`<ul>${tempo.candidates.map(item=>`<li>${item.bpm} BPM</li>`).join('')}</ul>`:''}${tempo?.meters?.length?`<p>拍子候補</p><ul>${tempo.meters.map(item=>`<li>${item.meter}（${item.bpm} BPM）</li>`).join('')}</ul>`:''}${tempo?.meterChanges?.length?`<p>拍子の変化候補</p><ul>${tempo.meterChanges.map(item=>`<li>約${item.seconds}秒で ${item.from} → ${item.to}（${item.bpm} BPM）</li>`).join('')}</ul>`:''}${tempo?.sections?.length?`<p>セクション境界候補</p><ul>${tempo.sections.map(item=>`<li>約${item.seconds}秒</li>`).join('')}</ul>`:''}</details><details ${record.keyWavToken||key?'open':''}><summary>音声の調・音階候補</summary><p>PCM WAVの冒頭120秒を端末内で解析します。長音階と自然短音階を比較します。</p><label>調を調べるWAV<input type="file" accept=".wav,audio/wav" onchange="MusicStudioAIAssistantPanel.analyzeTempoWav('${esc(project.projectId)}',this,'key')"></label>${key?.status==='ambiguous'?'<p>調性が曖昧です。候補を比較してください。</p>':''}${key?.candidates.length?`<ul>${key.candidates.map(item=>`<li>${esc(item.key)} ${item.scale==='major'?'長調':'短調'}</li>`).join('')}</ul>`:''}</details>`;
+    return `<details ${record.tempoWavToken||tempo?'open':''}><summary>音声のBPM候補</summary><p>PCM WAVの冒頭120秒、55〜200 BPMを端末内で解析します。拍の強弱から拍子を、音量と音色の変化から区切りを推定します。</p><label>BPMを調べるWAV<input type="file" accept=".wav,audio/wav" onchange="MusicStudioAIAssistantPanel.analyzeTempoWav('${esc(project.projectId)}',this)"></label>${tempo?.candidates.length?`<ul>${tempo.candidates.map(item=>`<li>${item.bpm} BPM</li>`).join('')}</ul>`:''}${tempo?.meters?.length?`<p>拍子候補</p><ul>${tempo.meters.map(item=>`<li>${item.meter}（${item.bpm} BPM）</li>`).join('')}</ul>`:''}${tempo?.meterChanges?.length?`<p>拍子の変化候補</p><ul>${tempo.meterChanges.map(item=>`<li>約${item.seconds}秒で ${item.from} → ${item.to}（${item.bpm} BPM）</li>`).join('')}</ul>`:''}${tempo?.sections?.length?`<p>セクション境界候補</p><ul>${tempo.sections.map(item=>`<li>約${item.seconds}秒</li>`).join('')}</ul>`:''}${wavReviewControls(project,record)}</details><details ${record.keyWavToken||key?'open':''}><summary>音声の調・音階候補</summary><p>PCM WAVの冒頭120秒を端末内で解析します。長音階と自然短音階を比較します。</p><label>調を調べるWAV<input type="file" accept=".wav,audio/wav" onchange="MusicStudioAIAssistantPanel.analyzeTempoWav('${esc(project.projectId)}',this,'key')"></label>${key?.status==='ambiguous'?'<p>調性が曖昧です。候補を比較してください。</p>':''}${key?.candidates.length?`<ul>${key.candidates.map(item=>`<li>${esc(item.key)} ${item.scale==='major'?'長調':'短調'}</li>`).join('')}</ul>`:''}</details>`;
   }
   function harmonyControls(project,record){
     const a=record.harmonyAnalysis;
@@ -813,7 +890,7 @@
   }
   function render(project,session){if(!ui()||!ai())return'';const record=stateFor(project),tab=tabs.get(project.projectId)||'assistant';if(record.error)return`<section class="music-ai-panel is-error"><h2>AI Assistant</h2><p>AI制作データを安全に開けません：${esc(record.error)}</p><p>ProjectとMIDIは変更していません。</p></section>`;const body=tab==='song'?song(project,record):tab==='candidates'?candidates(project,record,session):assistant(project,session,record);
     return`<section class="music-ai-panel" data-project-id="${esc(project.projectId)}"><div class="music-ai-focus"><header><div><p class="music-kicker">LOCAL-ONLY / MIDI CANDIDATES</p><h2>AI Assistant</h2></div><span class="music-ai-safe">External request 0</span></header><nav><button class="${tab==='assistant'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','assistant')">Assistant</button><button class="${tab==='song'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','song')">New Song（新しい曲）</button><button class="${tab==='candidates'?'music-primary':'music-secondary'}" onclick="MusicStudioAIAssistantPanel.setTab('${esc(project.projectId)}','candidates')">A/B/C候補</button></nav><div class="music-ai-body">${projectSectionsHtml(project,session)}${body}${['section','harmony','harmonyLock','wholeSong','wholeSongSave','wholeSongClear','candidate','candidateDecision'].includes(record.approval?.kind)?approvalHtml(project,record):''}</div></div></section>`}
-  function refresh(id,{preserveCandidateDrafts=true,preserveSettingsDrafts=true,preserveArrangementDraft=true,preserveInstructionDraft=true}={}){
+  function refresh(id,{preserveCandidateDrafts=true,preserveSettingsDrafts=true,preserveWavDrafts=preserveSettingsDrafts,preserveArrangementDraft=true,preserveInstructionDraft=true}={}){
     const target=[...(root.document?.querySelectorAll?.('.music-ai-panel[data-project-id]')||[])].find(node=>node.dataset.projectId===id),
       p=project(id),s=app()?.state.midiEditor;
     if(!target||!p||!s)return;
@@ -821,7 +898,7 @@
     // same tab is re-rendered. The persisted project and proposal results
     // remain controlled by their existing explicit preview/adoption paths.
     const drafts=Array.from(target.querySelectorAll?.('textarea[id],input[id],select[id]')||[])
-      .filter(node=>node.id==='musicAIInstruction'||node.id==='aiJapaneseArrangement'||node.id.startsWith('aiSong')||(preserveSettingsDrafts&&/^ai(?:Section|Harmony)/.test(node.id))||(preserveCandidateDrafts&&/^ai(?:Transpose|Velocity|Length)[a-zA-Z0-9_-]+$/.test(node.id)))
+      .filter(node=>node.id==='musicAIInstruction'||node.id==='aiJapaneseArrangement'||node.id.startsWith('aiSong')||(preserveWavDrafts&&/^aiWav/.test(node.id))||(preserveSettingsDrafts&&/^ai(?:Section|Harmony)/.test(node.id))||(preserveCandidateDrafts&&/^ai(?:Transpose|Velocity|Length)[a-zA-Z0-9_-]+$/.test(node.id)))
       .filter(node=>preserveArrangementDraft||node.id!=='aiJapaneseArrangement')
       .filter(node=>preserveInstructionDraft||node.id!=='musicAIInstruction')
       .map(node=>({id:node.id,value:node.value,checked:node.type==='checkbox'?node.checked:undefined,userSpecified:node.dataset?.userSpecified==='true'}));
@@ -1990,5 +2067,5 @@
   function workspaceContent(value){if(!value)return null;const result=clone(value);delete result.baseRevision;delete result.updatedAt;return JSON.stringify(result)}
   function markSaved(project,expectedWorkspace){const record=states.get(project.projectId);if(record){const workspace=record.state.workspace,changed=expectedWorkspace&&workspaceContent(workspace)!==workspaceContent(expectedWorkspace);if(changed){workspace.baseRevision=project.revision;record.pending=true}else{const next=ui().createState(project,{workspace:project.aiWorkspace});for(const key of Object.keys(workspace))delete workspace[key];Object.assign(workspace,next.workspace);next.workspace=workspace;record.state=next;record.pending=false}record.revision=project.revision;record.savedWorkspace=workspaceContent(project.aiWorkspace??null);record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null}}
   function historyChanged(id){const record=states.get(id);if(record?.state){record.approval=null;record.editBatch=null;record.state.activeRequestId=null;record.harmonyAnalysis=clone(record.state.workspace.harmonyReview?.analysis||null);record.modelChords=record.state.workspace.harmonyReview?.chords;record.pending=true;record.familyApplyPlan=null;record.familyApplyPreflight=null;record.familyPreview=null;record.arrangementReferencePreview=null;record.lyricsMelodyChoices=null;record.lyricsMelodyPreview=null;record.candidatePreview=null;record.message='MIDIとFamily採用metadataをEditor履歴から復元しました。'}}
-  root.MusicStudioAIAssistantPanel={openNextProductionStage,clearProductionPlan,openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,stopGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
+  root.MusicStudioAIAssistantPanel={reviewWav(id,index){requestApproval(id,'wavReview',index)},openNextProductionStage,clearProductionPlan,openGuideStep,approveWavHistory(id,direction){return requestApproval(id,'arrangementWavHistory',direction)},chooseArrangementWavBase,listenArrangementWav,stopWavPreview(id){const record=stateFor(project(id));record.arrangementWavListen=null;stopArrangementWav(record);},approveArrangementWav(id,candidateId){requestApproval(id,'arrangementWav',candidateId);},analyzeTempoWav,analyzeHarmonyWav,generateHarmonyFollow,requestEditApproval,requestUndoApproval,requestSongApproval,requestArrangementApproval,requestFamilyApproval(id){requestApproval(id,'family')},confirmApprovedChange,rejectApproval,cancelApproval,invalidateApprovals,captureAudioFile,cancelAudioPlan,saveWholeSongCheckpoint,clearWholeSongCheckpoint,previewJapaneseArrangement,applyJapaneseArrangement,generateWholeSong,stopWholeSong,saveSectionArrangement,toggleHarmonyLock,analyzeHarmony,useHarmony,deleteRemake,generateLocalModel,importMidiCandidates,editCandidate,auditionCandidate,captureGeneration,render,captureNoteReview,selectAllNotes,setTab(id,tab){const record=states.get(id);if(record)record.approval=null;app()?.editorStopCandidateAudition?.();captureNoteReview(id);tabs.set(id,tab);refresh(id)},previewEdit,applyEdit,rejectEdit,previewSong,previewSongWithModel,chooseSongMood,cancelSongPlanning,generateSong,cancelGeneratedSong,chooseGeneratedSong,listenGeneratedSong,stopGeneratedSong,confirmSong,generateCandidates,generateFamilyCandidates,previewFamily,selectFamilyComponents,createFamilyApplyPlan,preflightFamilyApply,confirmFamilyApply,cancelFamilyApply,clearArrangementDestination,inspectArrangementDestination,inspectArrangementTracks,inspectArrangementReference,cancelArrangementReference,listLyricsMelody,clearLyricsMelodyChoice,inspectSelectedLyricsMelody,inspectLyricsMelody,cancelLyricsMelody,previewCandidate,applyCandidatePreview,cancelCandidatePreview,decideCandidate,hasPending(id){return states.get(id)?.pending===true},workspaceForSave,markSaved,historyChanged,_states:states,_candidateValues:candidateValues};
 })(typeof window!=='undefined'?window:globalThis);

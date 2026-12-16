@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.281';
+  const ASSET_VERSION='1.4.282';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -2373,21 +2373,25 @@
     }catch(e){pcmEditor.preview=null;pcmEditor.message=e.message}requestPaint();
   }
   function pcmShowPreview(event,id){event?.preventDefault?.();if(pcmEditor.busy)return;try{pcmEditor.preview=pcmPreview(state.projects.find(p=>p.projectId===id),pcmEditor.assetId,pcmEditor.gainDb);pcmEditor.message='実音声の処理候補です。A/Bで確認してから保存してください。'}catch(e){pcmEditor.preview=null;pcmEditor.message=e.message}requestPaint()}
-  async function pcmCommit(id,operation,token=pcmEditor.generation,extraGuard=()=>{}){
+  async function pcmCommit(id,operation,token=pcmEditor.generation,extraGuard=()=>{},request){
     if(pcmEditor.busy)return{ok:false,error:'pcm-save-busy'};const target=repository,baseline=JSON.stringify(state.projects.find(p=>p.projectId===id));pcmEditor.busy=true;pcmStop();requestPaint();
-    try{const guard=()=>{extraGuard();if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('pcm-unsaved-or-stale-state')};guard.registerAbort=extraGuard.registerAbort;guard.clearAbort=extraGuard.clearAbort;guard();if(typeof target.compareAndPut!=='function')throw Error('pcm-atomic-save-unavailable');const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('pcm-storage-conflict');const updated=operation(current);
+    try{const guard=()=>{extraGuard();if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting)throw Error('pcm-unsaved-or-stale-state')};guard.registerAbort=extraGuard.registerAbort;guard.clearAbort=extraGuard.clearAbort;guard();if(typeof target.compareAndPut!=='function')throw Error('pcm-atomic-save-unavailable');const current=await target.get(id);guard();if(JSON.stringify(current)!==baseline)throw Error('pcm-storage-conflict');
+      const retry=await pendingMutation(target,current,'audio-editor','pcm-edit',request,x=>x.pcmMix,guard);
+      if(retry.recovered){pcmEditor.preview=null;pcmEditor.message='前回の保存を確認しました。';return retry.recovered}
+      const updated=operation(current);
       if(updated===current){
         guard();pcmEditor.preview=null;pcmEditor.message='同じ処理設定は保存済みです。';
         return{ok:true,alreadySaved:true,project:current};
       }
       automaticEditRecord(current,updated,'audio-editor');
       const edit=updated.songVersions?.edits?.at(-1),receipt=edit?.revision===updated.revision?edit:null;
-      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
+      const marker=await retry.receipt?.(updated);
+      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),receipt);
       if(repository!==target||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)
         return{ok:true,committed:true,refreshPending:true,project:saved};
       state.projects=state.projects.map(p=>p.projectId===id?saved:p);pcmEditor.preview=null;
       pcmEditor.message=saved===updated?'音声と処理設定を保存しました。':'保存を確認し、後続の変更を読み込みました。';
-      return{ok:true,project:saved};}catch(e){pcmEditor.message='保存できません：'+e.message;return{ok:false,error:e.message}}finally{pcmEditor.busy=false;requestPaint()}
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:saved});}catch(e){pcmEditor.message='保存できません：'+e.message;return{ok:false,error:e.message}}finally{pcmEditor.busy=false;requestPaint()}
   }
   async function longWavDigest(blob,guard=()=>{}){
     if(!root.crypto?.subtle)throw Error('long-wav-integrity-unavailable');
@@ -2432,14 +2436,30 @@
       const current=await target.get(projectId);guard();if(!current||JSON.stringify(current)!==baseline)throw Error('reference-storage-conflict');
       const updated=clone(current),items=updated[field]||[];
       if(!Array.isArray(items)||index>=items.length)throw Error('reference-target-missing');
+      const requestKey=tracksPendingEdits(target)?await editSignature([field,index,file.name,blob.type,blob.size,hashes],guard):null;
+      if(requestKey){
+        const last=await pendingProductionEdit(target,current,'audio-editor','reference-file',guard);
+        if(last?.requestKey===requestKey){
+          const at=index===-1?items.findIndex(row=>row.binary?.id===last.binaryId):index;
+          if(at<0||items[at]?.binary?.id!==last.binaryId||await editSignature(items[at],guard)!==last.resultKey)
+            throw Error('reference-file-changed');
+          await loadReferenceFile(projectId,field,at);guard();
+          if(JSON.stringify(await target.get(projectId))!==baseline)throw Error('reference-storage-conflict');
+          guard();notice('前回の元ファイルの保存を確認しました。','success');
+          return await acknowledgeProductionEdit(target,last,{ok:true,alreadySaved:true,project:current,binaryId:last.binaryId});
+        }
+      }
       const id=uuid(),binary={format:'nova-reference-binary-v1',id,size:blob.size,hashes,name:file.name,type:blob.type};
       if(index===-1)items.push({id:uuid(),name:file.name,binary,storage:{kind:'external-file',reference:file.name,requiresReselection:false}});
       else{const old=items[index];if(!old||typeof old!=='object')throw Error('reference-target-invalid');items[index]={...old,binary,missing:false,storage:{...(old.storage||{}),requiresReselection:false}}}
       updated[field]=items;updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,projectId,updated.revision);automaticEditRecord(current,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('reference-project-invalid');
-      const committed=await confirmAudioWrite(target,updated,{id,blob,hashes},baseline,guard);
+      const marker=requestKey?productionEditReceipt(updated,'reference-file',{
+        requestKey,binaryId:id,resultKey:await editSignature(items.at(index),guard)
+      }):undefined;
+      const committed=await confirmAudioWrite(target,updated,{id,blob,hashes},baseline,guard,marker);
       if(committed!==updated||target!==repository||token!==archiveTransfer.generation||JSON.stringify(state.projects.find(p=>p.projectId===projectId))!==baseline)return{ok:true,committed:true,refreshPending:true,project:committed,binaryId:id};
-      state.projects=state.projects.map(p=>p.projectId===projectId?updated:p);notice('選択したファイル本体を保存しました。完全Backupに含まれます。','success');return{ok:true,project:updated,binaryId:id};
+      state.projects=state.projects.map(p=>p.projectId===projectId?updated:p);notice('選択したファイル本体を保存しました。完全Backupに含まれます。','success');return await acknowledgeProductionEdit(target,marker,{ok:true,project:updated,binaryId:id});
     }catch(e){notice('ファイル本体を保存できません：'+e.message,'error');return{ok:false,error:e.message}}finally{archiveTransfer.busy=false;requestPaint()}
   }
   async function loadReferenceFile(projectId,field,index){
@@ -3308,12 +3328,16 @@
     }catch(e){vocal.phase='pending';vocal.message='保存未完了（テイク保持）：'+e.message;return{ok:false,error:e.message}}finally{requestPaint()}
   }
   async function vocalEdit(id,assetId,value,direction=0){
+    if(direction)return vocalWorkspaceWrite(id,p=>{
+      const asset=p.longWavAssets?.find(a=>a.id===assetId),h=vocalHistory(asset);
+      if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.edits.length)throw Error('vocal-history-boundary');
+      asset.vocalTake.cursor=h.cursor+direction;
+    },['take-step',assetId,direction]);
     if(vocalBusy()||pcmEditor.busy||archiveTransfer.busy||state.dirty||midiEditorHasPendingChanges()||shutdownPromise)return{ok:false,error:'vocal-edit-busy'};
     const target=repository,storageGeneration=repositoryGeneration,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),token=vocal.generation;
     const guard=()=>{if(repository!==target||repositoryGeneration!==storageGeneration||vocal.generation!==token||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-edit-conflict')};
     vocal.phase='saving';vocalPlaybackStop();requestPaint();try{guard();const updated=clone(p),asset=updated.longWavAssets.find(x=>x.id===assetId),h=vocalHistory(asset);
-      if(direction){if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.edits.length)throw Error('vocal-history-boundary');h.cursor+=direction}
-      else{
+      {
         const setting=vocalSetting(asset,value);
         if(JSON.stringify(setting)===JSON.stringify(h.edits[h.cursor])){
           if(JSON.stringify(await target.get(id))!==baseline)throw Error('vocal-storage-conflict');
@@ -3339,15 +3363,66 @@
     if(!w||Array.isArray(w)||w.format!=='nova-vocal-workspace-v1'||typeof w.selectedAssetId!=='string'||(w.selectedAssetId&&!(p.longWavAssets||[]).some(a=>a.id===w.selectedAssetId&&a.vocalTake)))throw Error('vocal-workspace-invalid');
     return clone(w);
   }
-  async function vocalWorkspaceWrite(id,change){
+  // Match the user's operation, not the cursor or array produced by applying
+  // it again. A different edit or session must not consume this acknowledgement.
+  async function pendingMutation(target,p,source,action,request,select,guard){
+    if(!tracksPendingEdits(target)||request===undefined)return {};
+    const requestKey=await editSignature(request,guard);
+    const marker=await pendingProductionEdit(target,p,source,action,guard);
+    const receipt=async updated=>productionEditReceipt(updated,action,{
+      requestKey,resultKey:await editSignature(select(updated),guard)
+    });
+    if(!marker||marker.requestKey!==requestKey)return {receipt};
+    if(await editSignature(select(p),guard)!==marker.resultKey)throw Error('pending-edit-content-changed');
+    if(JSON.stringify(await target.get(p.projectId))!==JSON.stringify(p))throw Error('pending-edit-storage-conflict');
+    guard();
+    return {recovered:await acknowledgeProductionEdit(target,marker,{ok:true,committed:true,alreadySaved:true,project:p})};
+  }
+  function vocalEditState(p){
+    return [p.vocalWorkspace,p.vocalReplacement,p.vocalComp,p.vocalInputProfiles,
+      p.longWavAssets?.filter(a=>a.vocalTake).map(a=>[a.id,a.name,a.hashes,a.vocalTake])];
+  }
+  async function vocalWorkspaceWrite(id,change,request){
     if(vocalBusy()||pcmEditor.busy||archiveTransfer.busy||finalExport.busy||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting||shutdownPromise)return{ok:false,error:'vocal-workspace-busy'};
-    const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),token=vocal.generation;
-    const guard=()=>{if(repository!==target||token!==vocal.generation||state.dirty||midiEditorHasPendingChanges()||archiveTransfer.busy||shutdownPromise||state.midiInput.recording||state.midiInput.starting||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-workspace-stale')};
+    const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p);
+    const token=vocal.generation,storage=repositoryGeneration;
+    const guard=()=>{
+      if(repository!==target||storage!==repositoryGeneration||token!==vocal.generation||state.dirty||
+         midiEditorHasPendingChanges()||archiveTransfer.busy||shutdownPromise||state.midiInput.recording||
+         state.midiInput.starting||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)
+        throw Error('vocal-workspace-stale');
+    };
     vocal.phase='saving';vocalPlaybackStop();requestPaint();
-    try{guard();if(!p||!target.compareAndPut)throw Error('vocal-workspace-storage-required');const updated=clone(p);if(change(updated)===false){vocal.phase='saved';return{ok:true,unchanged:true,project:p}}vocalWorkspace(updated);updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');if(!validateProject(updated).valid)throw Error('vocal-workspace-project-invalid');const persisted=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard));state.projects=state.projects.map(x=>x.projectId===id?persisted:x);vocalCorrectionCancel();finalInvalidate();vocal.phase='saved';vocal.message='Save（テイク設定を保存しました）。元音声・編集履歴は保持しています。';return{ok:true,project:updated}}
+    try{
+      guard();if(!p||!target.compareAndPut)throw Error('vocal-workspace-storage-required');
+      const retry=await pendingMutation(target,p,'vocal-editor','vocal-workspace',request,vocalEditState,guard);
+      guard();
+      if(retry.recovered){
+        vocal.phase='saved';vocal.message='前回のテイク編集の保存を確認しました。';
+        return retry.recovered;
+      }
+      const updated=clone(p);
+      if(change(updated)===false||JSON.stringify(updated)===baseline){
+        if(JSON.stringify(await target.get(id))!==baseline)throw Error('vocal-workspace-stale');
+        guard();vocal.phase='saved';return{ok:true,unchanged:true,project:p};
+      }
+      vocalWorkspace(updated);versionTouch(updated);automaticEditRecord(p,updated,'vocal-editor');
+      if(!validateProject(updated).valid)throw Error('vocal-workspace-project-invalid');
+      const marker=await retry.receipt?.(updated),edit=updated.songVersions?.edits?.at(-1);
+      guard();
+      const persisted=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),edit);
+      if(token===vocal.generation)vocal.phase='saved';
+      try{guard()}catch{return{ok:true,committed:true,refreshPending:true,project:persisted}}
+      if(persisted!==updated)return{ok:true,committed:true,refreshPending:true,project:persisted};
+      state.projects=state.projects.map(x=>x.projectId===id?updated:x);
+      if(request[0]!=='comp')vocalCorrectionCancel();
+      finalInvalidate();
+      vocal.message=request[0]==='comp'?'Compの構成を保存しました。':'テイク設定を保存しました。元音声・編集履歴は保持しています。';
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:updated});
+    }
     catch(e){vocal.phase='error';vocal.message='保存できません：'+e.message;return{ok:false,error:e.message}}finally{requestPaint()}
   }
-  function vocalSelectTake(id,assetId){return vocalWorkspaceWrite(id,p=>{const workspace=vocalWorkspace(p);if(workspace.selectedAssetId===assetId)return false;p.vocalWorkspace={...workspace,selectedAssetId:assetId}})}
+  function vocalSelectTake(id,assetId){return vocalWorkspaceWrite(id,p=>{const workspace=vocalWorkspace(p);if(workspace.selectedAssetId===assetId)return false;p.vocalWorkspace={...workspace,selectedAssetId:assetId}},['select',assetId])}
   function vocalStepTake(id,direction){
     if(![-1,1].includes(direction))return Promise.resolve({ok:false,error:'vocal-take-direction-invalid'});
     const p=state.projects.find(x=>x.projectId===id);if(!p)return Promise.resolve({ok:false,error:'vocal-take-project-missing'});
@@ -3355,7 +3430,7 @@
     if(next<0||next>=takes.length)return Promise.resolve({ok:false,error:'vocal-take-boundary'});
     return vocalSelectTake(id,takes[next].id);
   }
-  function vocalRenameTake(id,assetId,name){return vocalWorkspaceWrite(id,p=>{if(typeof name!=='string'||!name.trim()||name.trim().length>120||/[\u0000-\u001f\u007f]/.test(name))throw Error('vocal-take-name-invalid');const asset=p.longWavAssets?.find(a=>a.id===assetId&&a.vocalTake);if(!asset)throw Error('vocal-take-missing');asset.name=name.trim()})}
+  function vocalRenameTake(id,assetId,name){return vocalWorkspaceWrite(id,p=>{if(typeof name!=='string'||!name.trim()||name.trim().length>120||/[\u0000-\u001f\u007f]/.test(name))throw Error('vocal-take-name-invalid');const asset=p.longWavAssets?.find(a=>a.id===assetId&&a.vocalTake);if(!asset)throw Error('vocal-take-missing');asset.name=name.trim()},['rename',assetId,name])}
   function vocalWorkspaceView(p){const w=vocalWorkspace(p),id=escapeHtml(p.projectId),takes=(p.longWavAssets||[]).filter(a=>a.vocalTake),disabled=vocalBusy()?'disabled':'';if(!takes.length)return'';const selected=takes.find(a=>a.id===w.selectedAssetId);return `<div class="music-vocal-workspace"><label>Take（編集する録音テイク）<select data-vocal-take-select ${disabled} onchange="MusicStudio.vocalSelectTake('${id}',this.value)"><option value="">All（全テイク表示）</option>${takes.map(a=>`<option value="${escapeHtml(a.id)}" ${w.selectedAssetId===a.id?'selected':''}>${escapeHtml(a.name)}</option>`).join('')}</select></label><div class="music-vocal-take-step"><button type="button" ${disabled} onclick="MusicStudio.vocalStepTake('${id}',-1)">Previous（前のテイク）</button><button type="button" ${disabled} onclick="MusicStudio.vocalStepTake('${id}',1)">Next（次のテイク）</button></div>${selected?`<details class="music-vocal-name-settings"><summary>Rename（テイクの名前）</summary><form onsubmit="event.preventDefault();MusicStudio.vocalRenameTake('${id}','${escapeHtml(selected.id)}',this.elements.takeName.value)"><label>Name（テイク名）<input name="takeName" maxlength="120" required value="${escapeHtml(selected.name)}" ${disabled}></label><button class="music-secondary" ${disabled}>Rename（名前を保存）</button></form></details>`:''}<p>選択は表示・編集対象だけを変更します。Mixへの採用や元音声の置換は行いません。全テイクはCompから利用できます。</p></div>`}
   // Local deterministic granular audio processing; no provider or model calls.
   const vocalCorrection={generation:0,preview:null,range:null,compSelection:null,openAssets:new Set()};
@@ -3558,7 +3633,7 @@
     return clone(h);
   }
   function vocalReplacementUndo(id,direction){return vocalWorkspaceWrite(id,p=>{const h=vocalReplacementHistory(p);if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>h.entries.length)throw Error('vocal-replacement-history-boundary');const e=h.entries[direction<0?h.cursor-1:h.cursor],hashes=direction<0?e.before:e.after,identity=direction<0?e.beforeIdentity:e.afterIdentity;if(e.noteCorrection)applyVocalNoteCorrection(p,e.noteCorrection,direction);
-    h.cursor+=direction;p.vocalReplacement=h;p.vocalWorkspace={...vocalWorkspace(p),selectedAssetId:p.longWavAssets.find(a=>JSON.stringify(a.hashes)===JSON.stringify(hashes)&&(!identity||a.vocalTake?.replacementIdentity===identity)).id}})}
+    h.cursor+=direction;p.vocalReplacement=h;p.vocalWorkspace={...vocalWorkspace(p),selectedAssetId:p.longWavAssets.find(a=>JSON.stringify(a.hashes)===JSON.stringify(hashes)&&(!identity||a.vocalTake?.replacementIdentity===identity)).id}},['replace-step',direction])}
   // Only selected PCM16 frames are materialized; all other bytes remain Blob slices.
   async function vocalReadWindow(file,asset,first,end,guard){
     if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first<0||end>asset.frames||end<=first||(end-first)*asset.channels>VOCAL_EDIT_SAMPLE_LIMIT||end-first>asset.sampleRate*125)throw Error('vocal-replacement-window-capacity');
@@ -3774,13 +3849,44 @@
   }
   function vocalReplacementView(p,a){const candidates=(p.longWavAssets||[]).filter(x=>x.id!==a.id&&x.vocalTake?.scoreSource?.generationRange),h=vocalReplacementHistory(p),id=escapeHtml(p.projectId),key=escapeHtml(a.id),disabled=vocalBusy()?'disabled':'';return `${liveVocalCorrectionView(p,a)}<details data-vocal-replacement="${id}:${key}" style="max-height:50dvh;overflow:auto" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Replace measures（歌声の小節置換）</summary><p>①候補を選択 → ②Before/Afterで比較 → ③選択小節を採用（自動保存） → ④Save for Mix（ミックスへ保存）。元音声は残ります。見出しを押すと閉じます。</p><form onsubmit="MusicStudio.vocalReplacementForm(event,'${id}','${key}')"><label>Candidate（小節指定の候補）<select name="candidate" ${disabled}>${candidates.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)} / ${escapeHtml(x.vocalTake.scoreSource.generationRange.startMeasure)}–${escapeHtml(x.vocalTake.scoreSource.generationRange.endMeasure)}</option>`).join('')}</select></label><label>Crossfade ms（境目）<input name="fade" type="number" min="0" max="100" value="10" ${disabled}></label><label>Gain dB（候補の音量差調整）<input name="gain" type="number" min="-24" max="12" step="any" value="0" ${disabled}></label><button type="button" class="music-secondary" onclick="MusicStudio.vocalReplacementListen(this,'${id}','${key}',false)" ${disabled}>Before（元音声）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalReplacementListen(this,'${id}','${key}',true)" ${disabled||!candidates.length?'disabled':''}>After（置換後の比較試聴）</button><button class="music-primary" ${disabled||!candidates.length?'disabled':''}>Apply measures（選択小節を採用）</button></form><button class="music-secondary" onclick="MusicStudio.vocalReplacementUndo('${id}',-1)" ${disabled||!h.cursor?'disabled':''}>Undo adoption（採用前へ）</button><button class="music-secondary" onclick="MusicStudio.vocalReplacementUndo('${id}',1)" ${disabled||h.cursor===h.entries.length?'disabled':''}>Redo adoption（再採用）</button><p>History（採用履歴）：${h.cursor} / ${h.entries.length}。長時間の元音声にも対応。選択区間だけを展開します（選択125秒・合計1200万サンプル以内）。</p></details>`}
   function vocalCompHistory(project){const h=project.vocalComp||{format:'nova-vocal-comp-v1',cursor:0,edits:[{crossfadeMs:10,segments:[]}]};if(h.format!=='nova-vocal-comp-v1'||!Array.isArray(h.edits)||h.edits.length<1||h.edits.length>100||!Number.isInteger(h.cursor)||h.cursor<0||h.cursor>=h.edits.length)throw Error('vocal-comp-history');for(const e of h.edits){if(!Number.isFinite(e.crossfadeMs)||e.crossfadeMs<0||e.crossfadeMs>100||!Array.isArray(e.segments)||e.segments.length>128)throw Error('vocal-comp-edit');for(const s of e.segments){const a=(project.longWavAssets||[]).find(a=>a.vocalTake&&JSON.stringify(a.hashes)===JSON.stringify(s.hashes));if(!a||!Number.isSafeInteger(s.first)||!Number.isSafeInteger(s.end)||s.first<0||s.end<=s.first||s.end>a.frames)throw Error('vocal-comp-source');if(s.edit){const edit=vocalSetting(a,s.edit);if(edit.first!==s.first||edit.end!==s.end)throw Error('vocal-comp-source-edit')}}}return clone(h)}
-  async function vocalCompEdit(id,edit,direction=0){if(vocalBusy()||pcmEditor.busy||shutdownPromise||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting||archiveTransfer.busy)return{ok:false,error:'vocal-comp-busy'};const target=repository,p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),guard=()=>{if(repository!==target||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline||state.dirty||midiEditorHasPendingChanges())throw Error('vocal-comp-conflict')};vocal.phase='saving';vocalPlaybackStop();try{const updated=clone(p),h=vocalCompHistory(p);if(direction){if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.edits.length)throw Error('vocal-comp-boundary');h.cursor+=direction}else{if(h.cursor>=99)throw Error('vocal-comp-history-full');h.edits=h.edits.slice(0,h.cursor+1);h.edits.push(clone(edit));h.cursor++}updated.vocalComp=h;vocalCompHistory(updated);updated.revision++;updated.updatedAt=now();if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);automaticEditRecord(p,updated,'vocal-editor');await target.compareAndPut(updated,baseline,guard);state.projects=state.projects.map(x=>x.projectId===id?updated:x);vocal.phase='saved';vocal.message='Compの構成を保存しました。';return{ok:true,project:updated}}catch(e){vocal.phase='error';vocal.message=e.message;return{ok:false,error:e.message}}finally{requestPaint()}}
-  function vocalCompAdd(id,assetId){const p=state.projects.find(x=>x.projectId===id),a=p?.longWavAssets?.find(x=>x.id===assetId),h=vocalCompHistory(p),e=h.edits[h.cursor],range=vocalCorrection.range;if(!range||range.id!==id||range.assetId!==assetId)return Promise.resolve({ok:false,error:'vocal-comp-select-waveform-range'});const setting=vocalHistory(a).edits[a.vocalTake.cursor];return vocalCompEdit(id,{...e,segments:[...e.segments,{hashes:clone(a.hashes),first:range.first,end:range.end,edit:{...setting,first:range.first,end:range.end,regions:(setting.regions||[]).filter(r=>r.end>range.first&&r.first<range.end).map(r=>({...r,first:Math.max(r.first,range.first),end:Math.min(r.end,range.end)}))}}]})}
-  function vocalCompRemove(id,index){const p=state.projects.find(x=>x.projectId===id),h=vocalCompHistory(p),e=h.edits[h.cursor];return vocalCompEdit(id,{...e,segments:e.segments.filter((_,i)=>i!==index)})}
+  function vocalCompEdit(id,edit,direction=0,command){
+    const value=direction?null:clone(edit);
+    return vocalWorkspaceWrite(id,p=>{
+      const h=vocalCompHistory(p);
+      if(direction){
+        if(![-1,1].includes(direction)||h.cursor+direction<0||h.cursor+direction>=h.edits.length)
+          throw Error('vocal-comp-boundary');
+        h.cursor+=direction;
+      }else{
+        if(h.cursor>=99)throw Error('vocal-comp-history-full');
+        h.edits=h.edits.slice(0,h.cursor+1);
+        h.edits.push(value);h.cursor++;
+      }
+      p.vocalComp=h;vocalCompHistory(p);
+    },['comp',command||[direction,value]]);
+  }
+  function vocalCompAdd(id,assetId){
+    const p=state.projects.find(x=>x.projectId===id),a=p?.longWavAssets?.find(x=>x.id===assetId);
+    const h=vocalCompHistory(p),e=h.edits[h.cursor],range=vocalCorrection.range;
+    if(!range||range.id!==id||range.assetId!==assetId)return Promise.resolve({ok:false,error:'vocal-comp-select-waveform-range'});
+    const setting=vocalHistory(a).edits[a.vocalTake.cursor],{first,end}=range;
+    const regions=(setting.regions||[]).filter(r=>r.end>first&&r.first<end)
+      .map(r=>({...r,first:Math.max(r.first,first),end:Math.min(r.end,end)}));
+    const segment={hashes:clone(a.hashes),first,end,edit:{...setting,first,end,regions}};
+    return vocalCompEdit(id,{...e,segments:[...e.segments,segment]},0,['add',assetId,segment]);
+  }
+  function vocalCompRemove(id,index){
+    const p=state.projects.find(x=>x.projectId===id),h=vocalCompHistory(p),e=h.edits[h.cursor];
+    return vocalCompEdit(id,{...e,segments:e.segments.filter((_,i)=>i!==index)},0,['remove',index]);
+  }
   function vocalCompMove(id,index,direction){
-    try{const p=state.projects.find(x=>x.projectId===id);if(!p)throw Error('vocal-comp-project-missing');const h=vocalCompHistory(p),e=h.edits[h.cursor],to=index+direction;
-      if(!Number.isInteger(index)||![-1,1].includes(direction)||index<0||index>=e.segments.length||to<0||to>=e.segments.length)throw Error('vocal-comp-move-boundary');
-      const segments=e.segments.slice();[segments[index],segments[to]]=[segments[to],segments[index]];return vocalCompEdit(id,{...e,segments});
+    try{
+      const p=state.projects.find(x=>x.projectId===id);if(!p)throw Error('vocal-comp-project-missing');
+      const h=vocalCompHistory(p),e=h.edits[h.cursor],to=index+direction;
+      if(!Number.isInteger(index)||![-1,1].includes(direction)||index<0||index>=e.segments.length||to<0||to>=e.segments.length)
+        throw Error('vocal-comp-move-boundary');
+      const segments=e.segments.slice();[segments[index],segments[to]]=[segments[to],segments[index]];
+      return vocalCompEdit(id,{...e,segments},0,['move',index,direction]);
     }catch(error){return Promise.resolve({ok:false,error:error.message})}
   }
   function vocalCompPreflight(p,edit){let rate,channels,total=0,previous=0;for(const s of edit.segments){const a=(p.longWavAssets||[]).find(a=>a.vocalTake&&JSON.stringify(a.hashes)===JSON.stringify(s.hashes));if(!a)throw Error('vocal-comp-source');rate??=a.sampleRate;channels??=a.channels;if(rate!==a.sampleRate||channels!==a.channels)throw Error('vocal-comp-format-mismatch');let frames=s.end-s.first;for(const r of s.edit?.regions||[])frames+=Math.round((r.end-r.first)*r.ratio)-(r.end-r.first);const fade=previous?Math.min(Math.round(edit.crossfadeMs*rate/1000),Math.floor(frames/2),Math.floor(previous/2)):0;total+=frames-fade;previous=frames;if(total*channels>VOCAL_EDIT_SAMPLE_LIMIT||total>rate*125)throw Error('vocal-comp-output-capacity')}return{frames:total,sampleRate:rate,channels}}
@@ -3940,8 +4046,8 @@
     if(!Array.isArray(rows)||rows.length>32)throw Error('vocal-input-profiles-invalid');
     const ids=new Set();for(const r of rows){if(!r||r.format!=='nova-vocal-input-profile-v1'||typeof r.deviceId!=='string'||!r.deviceId||['default','communications'].includes(r.deviceId)||r.deviceId.length>512||/[\u0000-\u001f\u007f]/.test(r.deviceId)||ids.has(r.deviceId)||typeof r.name!=='string'||!r.name.trim()||r.name.length>120||/[\u0000-\u001f\u007f]/.test(r.name)||!Number.isFinite(r.latencyMs)||Math.abs(r.latencyMs)>2000||r.method!=='manual'||typeof r.updatedAt!=='string'||!Number.isFinite(Date.parse(r.updatedAt)))throw Error('vocal-input-profile-invalid');ids.add(r.deviceId)}return clone(rows);
   }
-  function vocalInputProfileSave(id,deviceId,name,latencyMs){return vocalWorkspaceWrite(id,p=>{const rows=vocalInputProfiles(p),r={format:'nova-vocal-input-profile-v1',deviceId,name,latencyMs,method:'manual',updatedAt:now()},index=rows.findIndex(x=>x.deviceId===deviceId);if(index<0)rows.push(r);else rows[index]=r;p.vocalInputProfiles=rows;vocalInputProfiles(p)})}
-  function vocalInputProfileRemove(id,deviceId){return vocalWorkspaceWrite(id,p=>{const rows=vocalInputProfiles(p);if(!rows.some(x=>x.deviceId===deviceId))throw Error('vocal-input-profile-missing');p.vocalInputProfiles=rows.filter(x=>x.deviceId!==deviceId)})}
+  function vocalInputProfileSave(id,deviceId,name,latencyMs){return vocalWorkspaceWrite(id,p=>{const rows=vocalInputProfiles(p),r={format:'nova-vocal-input-profile-v1',deviceId,name,latencyMs,method:'manual',updatedAt:now()},index=rows.findIndex(x=>x.deviceId===deviceId);if(index>=0&&rows[index].name===name&&rows[index].latencyMs===latencyMs)return false;if(index<0)rows.push(r);else rows[index]=r;p.vocalInputProfiles=rows;vocalInputProfiles(p)},['input-save',deviceId,name,latencyMs])}
+  function vocalInputProfileRemove(id,deviceId){return vocalWorkspaceWrite(id,p=>{const rows=vocalInputProfiles(p);if(!rows.some(x=>x.deviceId===deviceId))throw Error('vocal-input-profile-missing');p.vocalInputProfiles=rows.filter(x=>x.deviceId!==deviceId)},['input-remove',deviceId])}
   function vocalInputCompensation(p,options,resolvedDeviceId){
     const manual=options.latencyMs===undefined?0:options.latencyMs;if(!Number.isFinite(manual)||Math.abs(manual)>2000)throw Error('vocal-latency-invalid');
     const profile=options.useInputProfile===true&&resolvedDeviceId?vocalInputProfiles(p).find(x=>x.deviceId===resolvedDeviceId):null;
@@ -4491,7 +4597,7 @@
       pcmStop();pcmEditor.preview=pcmSettingsPreview(p,asset.id,{...pcmSettings(asset),spatial:{balance:Number(f.balance.value),width:Number(f.width.value)}});requestPaint();return{ok:true};
     }catch(e){pcmEditor.preview=null;pcmEditor.message=e.message;requestPaint();return{ok:false,error:e.message}}
   }
-  function pcmUndoRedoSpatial(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmSpatialHistory(p,assetId,direction))}
+  function pcmUndoRedoSpatial(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmSpatialHistory(p,assetId,direction),undefined,undefined,['historySpatial',assetId,direction])}
   function pcmSpatialView(id,asset){
     if(!asset||asset.original.channels.length!==2)return '';const v=pcmSavedSpatial(asset),h=asset.spatialHistory,disabled=pcmEditor.busy?' disabled':'';
     return `<form onsubmit="MusicStudio.pcmShowSpatialPreview(event,'${escapeHtml(id)}')"><label>Balance（左右）<input name="balance" type="number" min="-1" max="1" step="0.05" value="${v.balance}" oninput="MusicStudio.pcmInvalidate()"${disabled}></label><label>Width（広がり）<input name="width" type="number" min="0" max="1" step="0.05" value="${v.width}" oninput="MusicStudio.pcmInvalidate()"${disabled}></label><button${disabled}>Spatial Preview（空間をBで確認）</button></form><button onclick="MusicStudio.pcmUndoRedoSpatial('${escapeHtml(id)}',-1)"${h?.cursor>0?disabled:' disabled'}>Spatial Undo（空間処理を元に戻す）</button><button onclick="MusicStudio.pcmUndoRedoSpatial('${escapeHtml(id)}',1)"${h&&h.cursor<h.settings.length-1?disabled:' disabled'}>Spatial Redo（空間処理をやり直す）</button>`;
@@ -4704,11 +4810,13 @@
     }catch(e){return`<p role="alert">${escapeHtml(e.message)}</p>`}
   }
 
-  async function pcmImportFile(file,id){if(!file||pcmEditor.busy)return{ok:false,error:'pcm-file-required-or-busy'};if(file.size>PCM_LIMIT*2+44)return pcmImportLongFile(file,id);const token=pcmEditor.generation,baseline=JSON.stringify(state.projects.find(p=>p.projectId===id)),target=repository;try{if(!Number.isSafeInteger(file.size)||file.size<44||file.size>PCM_LIMIT*4+65536)throw Error('invalid-wav-size');const buffer=await file.arrayBuffer();if(file.size!==buffer.byteLength||target!==repository||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)throw Error('pcm-stale-import');const pcm=pcmDecodeWav(buffer);return await pcmCommit(id,p=>pcmImport(p,pcm,file.name),token)}catch(e){pcmEditor.message='読込できません：'+e.message;requestPaint();return{ok:false,error:e.message}}}
+  async function pcmImportFile(file,id){if(!file||pcmEditor.busy)return{ok:false,error:'pcm-file-required-or-busy'};if(file.size>PCM_LIMIT*2+44)return pcmImportLongFile(file,id);const token=pcmEditor.generation,baseline=JSON.stringify(state.projects.find(p=>p.projectId===id)),target=repository;try{if(!Number.isSafeInteger(file.size)||file.size<44||file.size>PCM_LIMIT*4+65536)throw Error('invalid-wav-size');const buffer=await file.arrayBuffer();
+    const request=tracksPendingEdits(target)?['import',file.name,await longWavDigest(new Blob([buffer]))]:undefined;
+    if(file.size!==buffer.byteLength||target!==repository||pcmEditor.projectId!==id||pcmEditor.generation!==token||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)throw Error('pcm-stale-import');const pcm=pcmDecodeWav(buffer);return await pcmCommit(id,p=>pcmImport(p,pcm,file.name),token,undefined,request)}catch(e){pcmEditor.message='読込できません：'+e.message;requestPaint();return{ok:false,error:e.message}}}
   function pcmApply(id){const preview=pcmEditor.preview;return pcmCommit(id,p=>preview?.kind==='settings-preview'?pcmSettingsAdopt(p,preview):preview?.kind==='compressor-preview'?pcmCompressorAdopt(p,preview):preview?.kind==='eq-preview-only'?pcmEqAdopt(p,preview):pcmAdopt(p,preview));}
-  function pcmUndoRedoCompressor(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmCompressorHistory(p,assetId,direction));}
-  function pcmUndoRedoEq(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmEqHistory(p,assetId,direction));}
-  function pcmUndoRedo(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmHistory(p,assetId,direction));}
+  function pcmUndoRedoCompressor(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmCompressorHistory(p,assetId,direction),undefined,undefined,['historyCompressor',assetId,direction]);}
+  function pcmUndoRedoEq(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmEqHistory(p,assetId,direction),undefined,undefined,['historyEq',assetId,direction]);}
+  function pcmUndoRedo(id,direction){const assetId=pcmEditor.assetId;return pcmCommit(id,p=>pcmHistory(p,assetId,direction),undefined,undefined,['history',assetId,direction]);}
   async function pcmListen(id,side){pcmStop();try{if(!['A','B'].includes(side))throw Error('invalid-pcm-comparison');if(pcmEditor.busy)throw Error('pcm-save-busy');const project=state.projects.find(p=>p.projectId===id),asset=pcmAsset(project,pcmEditor.assetId),preview=pcmEditor.preview;if(side==='B'&&(!preview||JSON.stringify(preview.kind==='settings-preview'?pcmSettingsPreview(project,preview.assetId,preview.settings):preview.kind==='compressor-preview'?pcmCompressorPreview(project,preview.assetId,preview.compressor):preview.kind==='eq-preview-only'?pcmEqPreview(project,preview.assetId,preview.eq):pcmPreview(project,preview.assetId,preview.gainDb))!==JSON.stringify(preview)))throw Error('pcm-preview-required');const pcm=side==='B'&&preview.kind==='settings-preview'?pcmRenderAsset(asset,preview.settings.gainDb,preview.settings.eq,preview.settings.compressor,preview.settings.spatial):side==='B'&&preview.kind==='compressor-preview'?pcmRenderAsset(asset,asset.gains[asset.cursor],pcmSavedEq(asset),preview.compressor):side==='B'&&preview.kind==='eq-preview-only'?pcmRenderAsset(asset,asset.gains[asset.cursor],preview.eq):pcmRenderAsset(asset,side==='B'?preview.gainDb:asset.gains[asset.cursor]),Context=root.AudioContext||root.webkitAudioContext;if(!Context)throw Error('audio-playback-unavailable');const context=new Context(),source=context.createBufferSource();pcmPlayback={context,source};const buffer=context.createBuffer(pcm.channels.length,pcm.channels[0].length,pcm.sampleRate);pcm.channels.forEach((channel,i)=>buffer.copyToChannel(new Float32Array(channel),i));source.buffer=buffer;source.connect(context.destination);source.onended=()=>{if(pcmPlayback?.source===source)pcmStop()};await context.resume();if(pcmPlayback?.source!==source)return{ok:false,error:'pcm-playback-cancelled'};source.start();return{ok:true}}catch(e){pcmStop();pcmEditor.message='再生できません：'+e.message;requestPaint();return{ok:false,error:e.message}}}
   function pcmDownload(id){try{const project=state.projects.find(p=>p.projectId===id),asset=pcmAsset(project,pcmEditor.assetId),buffer=pcmEncodeWav(pcmRenderAsset(asset)),filename=safeFileName(asset.name.replace(/\.wav$/i,''))+'-gain.wav';if(!root.document||!root.URL?.createObjectURL)return{filename,buffer};const url=root.URL.createObjectURL(new Blob([buffer],{type:'audio/wav'})),link=root.document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>root.URL.revokeObjectURL(url),1000);return{filename,buffer}}catch(e){pcmEditor.message='書出しできません：'+e.message;requestPaint();return{ok:false,error:e.message}}}
   function pcmMixView(id){const project=state.projects.find(p=>p.projectId===id);if(!project)return'<main class="music-studio-shell"><p>プロジェクトを開いてください。</p></main>';if(pcmEditor.projectId!==id){finalInvalidate();longMix.abort?.(Error('long-mix-route-cancelled'));longMix.generation++;longMix.candidate=null;longMixStop();pcmStop();pcmEditor.generation++;pcmEditor.projectId=id;pcmEditor.assetId='';pcmEditor.preview=null}let assets=[],invalid='';try{if(project.pcmMix)assets=pcmMixValidate(project.pcmMix).assets}catch(e){invalid=e.message}const asset=assets.find(a=>a.id===pcmEditor.assetId),preview=pcmEditor.preview,valid=preview?.baseline===JSON.stringify(project);const metrics=m=>`Peak（最大振幅）${m.peak.toFixed(5)} / ${m.peakDb===null?'無音':m.peakDb.toFixed(2)+' dBFS'} · Clipping（飽和候補）${m.clippingSamples} samples`;
@@ -4931,12 +5039,22 @@
           (action==='switch'&&!Object.hasOwn(LOCAL_PLANNER_NAMES,target)))throw Error('unknown-planner-profile');
         out.textContent=action==='restore'?'旧版を照合しています…':'候補モデルで日本語指示と歌詞を検証しています…';
         try{
+          if(action==='switch'){
+            out.textContent='保存済みの曲と履歴の読み込みを確認しています…';
+            const store=repository;
+            try{
+              archiveValidateProjects(await store.list());
+              if(repository!==store)throw Error('storage-changed');
+            }catch{throw Error('planner-existing-project-invalid')}
+            out.textContent='候補モデルで既存曲の設定と日本語の歌詞を検証しています…';
+          }
           const result=await localGenerationRequest('planner-switch',action==='restore'?{expected,restore:true}:{target,expected});
           resultMessage=action==='restore'?`${LOCAL_PLANNER_NAMES[result.active]}へ戻しました。`:
             `${LOCAL_PLANNER_NAMES[result.active]}へ切り替えました。`;
         }catch(error){
           resultMessage=error.message==='planner-lyric-fixture-failed'?'歌詞の品質検証を通過しませんでした。':
             error.message==='planner-settings-fixture-failed'?'日本語指示の検証を通過しませんでした。':
+            error.message==='planner-existing-project-invalid'?'保存済みの曲や履歴を読み込めないため、切り替えを中止しました。':
             error.message==='planner-selection-stale'?'別の画面で選択が更新されました。':`変更を確認できません：${error.message}`;
         }
       }
@@ -6523,7 +6641,10 @@
         JSON.stringify(await longWavDigest(stored.blob))===JSON.stringify(record.hashes));
     });
   }
-  async function saveMidiEditorSnapshot(session,target,options={}){const aiPending=root.MusicStudioAIAssistantPanel?.hasPending?.(session?.projectId)===true;if(!session?.dirty&&!aiPending&&!root.MusicStudioEditor?.projectSectionsPending?.(session))return{ok:true,skipped:true};try{const project=await target.get(session.projectId);if(repository!==target)throw Error('midi-repository-changed');if(!project)throw Error('保存対象のプロジェクトが見つかりません。');const sectionSnapshot=root.MusicStudioEditor.projectSectionsSnapshot?.(session),sectionSaved=root.MusicStudioEditor.projectSectionsSavedSnapshot?.(session);if(sectionSaved&&JSON.stringify(sectionSaved)!==JSON.stringify({present:Object.hasOwn(project,'sections'),items:Object.hasOwn(project,'sections')?project.sections:[]}))throw Error('project-sections-changed-before-save');const harmony=clone(session.songHarmony),harmonyChanged=root.MusicStudioEditor.songHarmonyPending?.(session);if(harmonyChanged&&JSON.stringify(session.savedSongHarmony)!==JSON.stringify({key:project.musicalSettings?.key??null,chordProgressions:project.chordProgressions||[]}))throw Error('project-harmony-changed-before-save');const bpm=Number(session.midiData.tempo),revision=(project.revision||1)+1,aiWorkspace=root.MusicStudioAIAssistantPanel?.workspaceForSave?.(project,revision),updated={...project,musicalSettings:{...project.musicalSettings,bpm,...(harmonyChanged?{key:harmony.key}:{})},...(harmonyChanged?{chordProgressions:clone(harmony.chordProgressions)}:{}),midiData:root.MusicStudioEditor.clone(session.midiData),revision,updatedAt:now(),...(aiWorkspace?{aiWorkspace}:{})};if(sectionSnapshot){if(sectionSnapshot.present)updated.sections=clone(sectionSnapshot.items);else delete updated.sections;}automaticEditRecord(project,updated);const checked=validateProject(updated);if(!checked.valid)throw Error(checked.errors.join(' '));const guard=()=>{if(repository!==target)throw Error('midi-repository-changed')};
+  async function saveMidiEditorSnapshot(session,target,options={}){const aiPending=root.MusicStudioAIAssistantPanel?.hasPending?.(session?.projectId)===true;if(!session?.dirty&&!aiPending&&!root.MusicStudioEditor?.projectSectionsPending?.(session))return{ok:true,skipped:true};try{const project=await target.get(session.projectId);if(repository!==target)throw Error('midi-repository-changed');if(!project)throw Error('保存対象のプロジェクトが見つかりません。');const sectionSnapshot=root.MusicStudioEditor.projectSectionsSnapshot?.(session),sectionSaved=root.MusicStudioEditor.projectSectionsSavedSnapshot?.(session);if(sectionSaved&&JSON.stringify(sectionSaved)!==JSON.stringify({present:Object.hasOwn(project,'sections'),items:Object.hasOwn(project,'sections')?project.sections:[]}))throw Error('project-sections-changed-before-save');const harmony=clone(session.songHarmony),harmonyChanged=root.MusicStudioEditor.songHarmonyPending?.(session);if(harmonyChanged&&JSON.stringify(session.savedSongHarmony)!==JSON.stringify({key:project.musicalSettings?.key??null,chordProgressions:project.chordProgressions||[]}))throw Error('project-harmony-changed-before-save');const bpm=Number(session.midiData.tempo),revision=(project.revision||1)+1,aiWorkspace=root.MusicStudioAIAssistantPanel?.workspaceForSave?.(project,revision),updated={...project,musicalSettings:{...project.musicalSettings,bpm,...(harmonyChanged?{key:harmony.key}:{})},...(harmonyChanged?{chordProgressions:clone(harmony.chordProgressions)}:{}),midiData:root.MusicStudioEditor.clone(session.midiData),revision,updatedAt:now(),...(aiWorkspace?{aiWorkspace}:{})};if(JSON.stringify(session.midiData.timeSignature)!==JSON.stringify(session.savedMidiData?.timeSignature)&&session.midiData.timeSignature){
+      updated.musicalSettings.timeSignature=clone(session.midiData.timeSignature);
+    }
+    if(sectionSnapshot){if(sectionSnapshot.present)updated.sections=clone(sectionSnapshot.items);else delete updated.sections;}automaticEditRecord(project,updated);const checked=validateProject(updated);if(!checked.valid)throw Error(checked.errors.join(' '));const guard=()=>{if(repository!==target)throw Error('midi-repository-changed')};
     await confirmProjectWrite(target, updated, async () => {
       if (typeof target.compareAndPut === 'function') return target.compareAndPut(updated, JSON.stringify(project), guard);
       guard();
@@ -8553,12 +8674,18 @@
       for(const t of midi.tracks){if(t.notes.some(n=>n.startTick<start&&n.startTick+n.durationTicks>start||n.startTick<end&&n.startTick+n.durationTicks>end))throw Error('material-boundary-note');t.notes=t.notes.filter(n=>n.startTick>=start&&n.startTick<end).map(n=>({...n,startTick:n.startTick-start}));}
       if(!midi.tracks.some(t=>t.notes.length))throw Error('material-empty');midi.totalTick=end-start;delete midi.editor;
       if(midi.markers)midi.markers=midi.markers.filter(e=>e.tick>=start&&e.tick<end).map(e=>({...e,tick:e.tick-start}));
-      const item={format:'nova-midi-material-v1',id:uuid(),name:String(input.name||'').trim(),description:String(input.description||''),bpm:midi.tempo,key:materialSourceKey(midi.keySignature,p.musicalSettings.key),createdAt:now(),sourceRevision:p.revision,sourceRange:{startTick:start,endTick:end},midiData:midi};const next=versionTouch(clone(p));next.materialLibrary=[...(p.materialLibrary||[]),item];materialValidate(next.materialLibrary);
+      const item={format:'nova-midi-material-v1',id:uuid(),name:String(input.name||'').trim(),description:String(input.description||''),bpm:midi.tempo,key:materialSourceKey(midi.keySignature,p.musicalSettings.key),createdAt:now(),sourceRevision:p.revision,sourceRange:{startTick:start,endTick:end},midiData:midi};
+      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('material-stale')};guard();
+      const retry=await pendingMutation(target,p,'material-library','material-capture',[item.name,item.description,item.bpm,item.key,item.sourceRange,item.midiData],x=>x.materialLibrary,guard);
+      if(retry.recovered)return {...retry.recovered,material:p.materialLibrary.at(-1)};
+      const next=versionTouch(clone(p));next.materialLibrary=[...(p.materialLibrary||[]),item];materialValidate(next.materialLibrary);
       automaticEditRecord(p,next,'material-library');
       next.productionHistory.push({id:uuid(),type:'material-capture',createdAt:now(),materialId:item.id,editId:next.songVersions.edits.at(-1).id});if(!validateProject(next).valid)throw Error('material-project-invalid');
-      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('material-stale')};guard();const {refreshPending}=await publishMaterialProject(target,next,()=>target.compareAndPut(next,baseline,guard),guard);
+      const marker=await retry.receipt?.(next);
+      const {refreshPending}=await publishMaterialProject(target,next,()=>target.compareAndPut(next,baseline,guard,marker),guard);
       if(refreshPending)return{ok:true,committed:true,refreshPending:true,material:item};
-      state.projects=state.projects.map(x=>x.projectId===id?next:x);return{ok:true,material:item};
+      state.projects=state.projects.map(x=>x.projectId===id?next:x);
+      return await acknowledgeProductionEdit(target,marker,{ok:true,material:item});
     }catch(e){return{ok:false,error:e.message}}finally{materialSaving=false;requestPaint()}
   }
   async function materialCaptureAudio(id,input={}){
@@ -8675,12 +8802,17 @@
     if(materialSaving||workspaceBusy())return{ok:false,error:'material-busy'};const target=repository,p=state.projects.find(p=>p.projectId===owner),baseline=JSON.stringify(p);materialSaving=true;
     try{if(!p||!file||!Number.isSafeInteger(file.size)||file.size>2097152)throw Error('material-file-invalid');const text=await file.text();if(text.length>2097152)throw Error('material-library-capacity');const bundle=JSON.parse(text);if(bundle.format!=='nova-midi-library-v1')throw Error('material-file-format');materialValidate(bundle.materials);if(!bundle.materials.length)throw Error('material-empty');
       const imported=bundle.materials.map(m=>({...clone(m),id:uuid()}));
+      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();
+      const retry=await pendingMutation(target,p,'material-library','material-import',bundle.materials,x=>x.materialLibrary,guard);
+      if(retry.recovered)return {...retry.recovered,count:bundle.materials.length};
       const next=versionTouch(clone(p));next.materialLibrary=[...(p.materialLibrary||[]),...imported];materialValidate(next.materialLibrary);
       automaticEditRecord(p,next,'material-library');
       next.productionHistory.push({id:uuid(),type:'material-import',createdAt:now(),count:imported.length,materialIds:imported.map(m=>m.id),editId:next.songVersions.edits.at(-1).id});if(!validateProject(next).valid)throw Error('material-project-invalid');
-      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();const {refreshPending}=await publishMaterialProject(target,next,()=>target.compareAndPut(next,baseline,guard),guard);
+      const marker=await retry.receipt?.(next);
+      const {refreshPending}=await publishMaterialProject(target,next,()=>target.compareAndPut(next,baseline,guard,marker),guard);
       if(refreshPending)return{ok:true,committed:true,refreshPending:true,count:bundle.materials.length};
-      state.projects=state.projects.map(x=>x.projectId===owner?next:x);return{ok:true,count:bundle.materials.length};
+      state.projects=state.projects.map(x=>x.projectId===owner?next:x);
+      return await acknowledgeProductionEdit(target,marker,{ok:true,count:bundle.materials.length});
     }catch(e){return{ok:false,error:e.message}}finally{materialSaving=false;requestPaint()}
   }
   async function materialImportSubmit(event,owner){const r=await materialImport(owner,event.target.elements.materialFile.files[0]);notice(r.ok?'MIDI素材を読み込みました。':r.error,r.ok?'success':'error');return r;}

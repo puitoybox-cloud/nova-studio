@@ -7,7 +7,7 @@ const {basename,resolve,extname}=require('node:path');
 const {chromium}=require('playwright');
 
 const source='scripts/music-wav-tempo-browser.cjs';
-const runtime=['music-studio.html','music-studio.js','music-studio-ai-composition.js','music-studio-ai-assistant-panel.js'];
+const runtime=['music-studio.html','music-studio.js','music-studio-editor.js','music-studio-ai-composition.js','music-studio-ai-assistant-panel.js'];
 const caseName='WAV tempo candidates include known musical pulse without changing project tempo';
 const root=resolve(__dirname,'..');
 
@@ -108,7 +108,57 @@ async function main(){
       const visible=await page.locator('li').filter({hasText:/ BPM$/}).allTextContents();
       for(const candidate of result.candidates)assert.ok(visible.includes(candidate.bpm+' BPM'));
     }
-    const report={date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo'}).format(new Date())+' JST',passed:files.length,failed:0,acceptedCases:[caseName,'A consistent triple or quadruple accent yields a meter candidate without altering MIDI','A supported faster pulse stays above its half-time alias','Approximate meter transitions and sustained section contrast are visible without changing the stored project'],sourceHashes:{[source]:hash(readFileSync(resolve(root,source)))},runtimeHashes:Object.fromEntries(runtime.map(name=>[name,hash(readFileSync(resolve(root,name)))])),observed};
+    // The suggestions are read-only until a second, explicit confirmation.
+    const review=async(name,label,bar,text)=>{
+      const {buffer}=files.find(f=>f.name===name);
+      await page.getByLabel('BPMを調べるWAV').setInputFiles({name,mimeType:'audio/wav',buffer});
+      await page.waitForFunction(()=>MusicStudioAIAssistantPanel._states.get('tempo-check')?.tempoWavAnalysis!=null);
+      const field=page.locator('[data-wav-review]').filter({hasText:label}).first();
+      await field.locator('input[type=number]').fill(String(bar));
+      await field.locator('input[maxlength]').fill(text);
+      await field.getByText('変更を確認').click();
+      const approval=page.locator('.music-ai-approval');
+      assert.equal(await approval.count(),1,await page.evaluate(()=>MusicStudioAIAssistantPanel._states.get('tempo-check').message));
+      return approval;
+    };
+    assert.equal(await page.locator('[data-wav-review]').count(),0);
+    const confirm=async approval=>approval.getByText('承認して実行').click();
+    let approval=await review('waltz-96.wav','拍子',1,'3/4');
+    await approval.getByText('取消').click();
+    assert.deepEqual(await snapshot(),original);
+    approval=await review('waltz-96.wav','拍子',1,'3/4');
+    await page.locator('[data-wav-review] input[maxlength]').first().fill('6/8');
+    await confirm(approval);
+    assert.deepEqual(await snapshot(),original);
+    approval=await review('waltz-96.wav','拍子',1,'3/4');
+    await confirm(approval);
+    const meter=await snapshot();
+    assert.equal(meter.midi.timeSignature.numerator,3);
+    assert.deepEqual(meter.project,original.project);
+    assert.deepEqual(meter.midi.tracks,original.midi.tracks);
+    assert.equal(meter.midi.tempo,109);
+    await confirm(await review('meter-switch.wav','拍子',3,'4/4'));
+    assert.deepEqual((await snapshot()).midi.timeSignatureMap,[{tick:2880,numerator:4,denominator:4}]);
+    await confirm(await review('section-switch.wav','曲の区切り',3,'サビ'));
+    const inspect=()=>page.evaluate(()=>{
+      const app=MusicStudio,s=app.state.midiEditor,core=MusicStudioEditor,p=app.state.projects[0];
+      const items=()=>core.projectSectionsSnapshot(s,p).items;
+      const applied=items();core.undo(s);const undone=items();core.redo(s);return {applied,undone,redone:items()};
+    });
+    const {applied,undone,redone}=await inspect();
+    assert.equal(applied[1].label,'サビ');
+    assert.equal(applied[1].startTick,2880);
+    assert.equal(applied[0].endTick,2880);
+    assert.deepEqual(undone,[]);assert.deepEqual(applied,redone);
+    const save=await page.evaluate(()=>MusicStudio.saveMidiEditor());
+    assert.equal(save.ok,true,save.error);
+    await page.reload();await page.waitForFunction(()=>MusicStudio.state.loaded);
+    const reopened=await page.evaluate(()=>MusicStudio.indexedDbRepository().get('tempo-check'));
+    assert.deepEqual(reopened.sections,applied);
+    assert.equal(reopened.musicalSettings.timeSignature.numerator,3);
+    assert.equal(reopened.midiData.timeSignatureMap[0].tick,2880);
+    assert.deepEqual(reopened.midiData.tracks,original.midi.tracks);
+    const report={date:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo'}).format(new Date())+' JST',passed:files.length+1,failed:0,acceptedCases:[caseName,'Approved meter and section corrections survive Undo Redo and reopen','A consistent triple or quadruple accent yields a meter candidate without altering MIDI','A supported faster pulse stays above its half-time alias','Approximate meter transitions and sustained section contrast are visible without changing the stored project'],sourceHashes:{[source]:hash(readFileSync(resolve(root,source)))},runtimeHashes:Object.fromEntries(runtime.map(name=>[name,hash(readFileSync(resolve(root,name)))])),observed};
     if(process.env.NOVA_TEMPO_EVIDENCE)writeFileSync(process.env.NOVA_TEMPO_EVIDENCE,JSON.stringify(report,null,2)+'\n');
     console.log(JSON.stringify(report,null,2));
   }finally{

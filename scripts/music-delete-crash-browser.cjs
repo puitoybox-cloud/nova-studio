@@ -2536,3 +2536,5 @@ test('selected stems resume the verified prefix across three SIGKILL boundaries'
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
  }
 });
+
+require('./music-special-history.cjs')({standaloneRecoveryServer,recoveryBrowser,snapshot});

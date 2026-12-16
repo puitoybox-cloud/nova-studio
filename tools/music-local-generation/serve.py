@@ -537,15 +537,25 @@ def synthesize(xml, executable, dictionary, voice, directory, cancel=None):
 
 def qualify_planner_port(port):
     # Use the same pinned fixture inputs as the production benchmark.
-    from benchmark_planner import measure
+    from benchmark_planner import SETTINGS, LYRICS, measure
     settings, lyrics = measure(port)
-    if not all(row['match'] for row in settings):
+    if len(settings) != len(SETTINGS) or not SETTINGS or not all(
+            row.get('match') is True and row.get('brief') == brief
+            and row.get('plan', {}).get('bpm') == bpm and row.get('plan', {}).get('key') == key
+            for row, (brief, bpm, key) in zip(settings, SETTINGS)):
         raise ValueError('planner-settings-fixture-failed')
     connected = (r'こーひーときっぷを(?:もつ|にぎる|みつめる)',
                  r'きっとぼーと(?:みおくる|みつめる|はなれる)')
-    if not all(row['match'] and re.fullmatch(pattern, row['draft']['text'])
-               for row, pattern in zip(lyrics, connected, strict=True)):
+    if len(lyrics) != len(connected) or len(lyrics) != len(LYRICS) or not all(
+            row.get('match') is True and row.get('requiredReadings') == required
+            and re.fullmatch(pattern, row.get('draft', {}).get('text', ''))
+            for row, pattern, (_, required) in zip(lyrics, connected, LYRICS)):
         raise ValueError('planner-lyric-fixture-failed')
+    # Replay the saved-song browser fixture through the candidate before activation.
+    # Never send a user's song or lyrics as benchmark input.
+    replay = plan_japanese_song(port, {'brief': 'ニ短調、BPM 92を維持', 'lyrics': '海'})['plan']
+    if replay.get('bpm') != 92 or replay.get('key') != 'Dm':
+        raise ValueError('planner-settings-fixture-failed')
 
 
 def bundled_web_revision():
