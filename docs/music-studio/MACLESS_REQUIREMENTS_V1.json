@@ -283,7 +283,8 @@
     ],
     "scripts/music-conditional-keyboard-browser.js": [
       "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
-    ]
+    ],
+    "tools/music-local-generation/planner_selection.py": "0a8ac719906012c50590149dfb0db934326f0d6c"
   },
   "requirements": [
     {

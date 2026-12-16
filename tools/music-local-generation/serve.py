@@ -535,6 +535,35 @@ def synthesize(xml, executable, dictionary, voice, directory, cancel=None):
     return target.read_bytes()
 
 
+def check_planner_holdout(port):
+    # Separate from benchmark_planner. Explicit settings are normally repaired
+    # by the host, so inspect the model's original answer as well.
+    bpm = 94 + secrets.randbelow(47)
+    key = secrets.choice(('Dm', 'G', 'Am', 'F'))
+    request = {'brief': f'BPM {bpm}、キーは{key}、曲調は明るい、ポップ', 'lyrics': '朝の光が窓を照らす'}
+    expected = {'bpm': bpm, 'key': key, 'genre': 'pop', 'mood': '明るい'}
+    try:
+        song = plan_japanese_song(port, request)
+        if song.get('modelPlan') != expected or song.get('plan') != expected:
+            raise ValueError('wrong-settings')
+    except (ValueError, OSError, KeyError) as error:
+        raise ValueError('planner-settings-fixture-failed') from error
+
+    # Distinguish a requested short edit from echoing the reference or
+    # concatenating required words. Count the held notes separately.
+    subject, verb = secrets.choice((('ほし', 'ひかる'), ('かぜ', 'ふく'), ('ゆき', 'ふる')))
+    line = subject + 'が' + verb
+    try:
+        response = draft_japanese_lyrics(port, {
+            'instruction': f'「つき」を「{subject}」に、動詞を「{verb}」に変更し、助詞「が」を残す。ほかの言葉は加えない。',
+            'source': 'つきがのぼる', 'slots': 7})
+        draft = response['draft']
+        if draft.get('text') != line or draft.get('tokens') != list(line) + ['~'] * (7 - len(line)):
+            raise ValueError('wrong-edit')
+    except (ValueError, OSError, KeyError) as error:
+        raise ValueError('planner-lyric-fixture-failed') from error
+
+
 def qualify_planner_port(port):
     # Use the same pinned fixture inputs as the production benchmark.
     from benchmark_planner import SETTINGS, LYRICS, measure
@@ -556,6 +585,7 @@ def qualify_planner_port(port):
     replay = plan_japanese_song(port, {'brief': 'ニ短調、BPM 92を維持', 'lyrics': '海'})['plan']
     if replay.get('bpm') != 92 or replay.get('key') != 'Dm':
         raise ValueError('planner-settings-fixture-failed')
+    check_planner_holdout(port)
 
 
 def bundled_web_revision():

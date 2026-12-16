@@ -66,7 +66,9 @@ class PlannerQualityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'settings'):
                 qualify_planner_port(18900)
             plan.return_value = {'plan': {'key': 'Dm', 'bpm': 92}}
-            qualify_planner_port(18900)
+            with patch('serve.check_planner_holdout') as holdout:
+                qualify_planner_port(18900)
+                holdout.assert_called_once_with(18900)
             port, song = plan.call_args.args
             self.assertEqual(port, 18900)
             self.assertEqual(song['lyrics'], '海')
@@ -74,4 +76,6 @@ class PlannerQualityTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # Also exercise production HTTP handling when CI runs this file directly.
+    from test_planner_gate import GateTests
     unittest.main()

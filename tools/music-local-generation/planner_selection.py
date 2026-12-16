@@ -38,9 +38,24 @@ class PlannerSelection:
             self.profiles[name] = (port, path)
         self.state_path = state_path
         self.state = read_config(state_path) if state_path.exists() else {'active':data['initial'], 'previous':None}
+        # New state records identify the verified rollback destination by
+        # profile and pinned digest, independently of the manifest default.
+        if not isinstance(self.state, dict):
+            raise ValueError('invalid-saved-planner-selection')
+        pinned = self.state.pop('rollbackSha256', None)
+        active_pin = self.state.pop('activeSha256', None)
         if set(self.state) != {'active','previous'} or self.state['active'] not in self.profiles or (
             self.state['previous'] is not None and self.state['previous'] not in self.profiles):
             raise ValueError('invalid-saved-planner-selection')
+        if active_pin is not None and active_pin != PLANNER_WEIGHTS[self.state['active']]:
+            raise ValueError('planner-active-revision-changed')
+        # Legacy versions stored the rejected upgrade as 'previous' after
+        # rollback. At the initial profile that pointer is never a downgrade.
+        previous = self.state['previous']
+        if previous:
+            legacy_upgrade = pinned is None and self.state['active'] == data['initial']
+            if legacy_upgrade or (pinned is not None and pinned != PLANNER_WEIGHTS[previous]):
+                self.state['previous'] = None
         self.lock = threading.Lock()
         self.verify(self.state['active'])
 
@@ -88,17 +103,23 @@ class PlannerSelection:
             if not restore:
                 qualify(port)
                 self.verify(target)
-            next_state = {'active':target, 'previous':expected}
+            # A rollback consumes its destination. A later upgrade, even to
+            # the same weights, must pass the current quality checks again.
+            next_state = {'active': target, 'previous': None if restore else expected}
             with tempfile.NamedTemporaryFile('w', dir=self.state_path.parent, delete=False) as stream:
                 temporary = Path(stream.name)
                 try:
-                    json.dump(next_state, stream)
+                    saved = dict(next_state, activeSha256=PLANNER_WEIGHTS[target])
+                    if not restore:
+                        saved['rollbackSha256'] = PLANNER_WEIGHTS[expected]
+                    json.dump(saved, stream)
                     stream.flush()
                     os.fsync(stream.fileno())
                     os.replace(temporary, self.state_path)
                 finally:
                     temporary.unlink(missing_ok=True)
             self.state = next_state
-            return {**next_state}
+            # The HTTP response describes the transition, not eligibility.
+            return {'active': target, 'previous': expected}
         finally:
             self.lock.release()
