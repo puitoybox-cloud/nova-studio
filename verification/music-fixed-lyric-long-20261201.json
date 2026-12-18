@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-01 JST",
+  "humanQualityReviewed": false,
+  "sourceHashes": {
+    "scripts/music-fixed-lyric-melody-browser.cjs": "a15eef3b48a975c46b1f82d75d16e233fa559feb884c6a4a3aa7d13f1d6a8d38",
+    "music-studio.js": "40bf493e0468596d1b511df35ed1d548200a3cd9c38f5c05bedddfd3dcdba523",
+    "tools/music-local-generation/serve.py": "4c2f7774392d882665344b36ca4bd45fdb54a427d90ed08e566256c357c592f3"
+  },
+  "model": "SkyTNT TV2O Medium",
+  "singer": "Sinsy 0.92",
+  "rows": [
+    {
+      "id": "long-16",
+      "text": "あさのひかりがまどにさすかぜがふ",
+      "reading": "あ さ の ひ か り が ま ど に さ す か ぜ が ふ",
+      "notes": 16,
+      "clips": [
+        {
+          "bytes": 720044,
+          "riff": "RIFF",
+          "sha256": "4fe060d781bedad9c9423028074f77f9b4bce2c310f269749ab45587ab575ddc"
+        },
+        {
+          "bytes": 720044,
+          "riff": "RIFF",
+          "sha256": "678e4ae502d73fafb4eca5926128ce758f3e7c73a023675e20d7a296bde53c09"
+        }
+      ],
+      "accepted": {
+        "assetId": "4bc4986c-c18d-40b5-afd4-667a0dff2a24",
+        "sha256": "678e4ae502d73fafb4eca5926128ce758f3e7c73a023675e20d7a296bde53c09"
+      }
+    },
+    {
+      "id": "long-32",
+      "text": "あさのひかりがまどにさすかぜがふくあさのひかりがまどにさすかぜが",
+      "reading": "あ さ の ひ か り が ま ど に さ す か ぜ が ふ く あ さ の ひ か り が ま ど に さ す か ぜ が",
+      "notes": 32,
+      "clips": [
+        {
+          "bytes": 1200044,
+          "riff": "RIFF",
+          "sha256": "84ce14e1df94c521bf8dcd4d4cb90dc20cb715c3b74465c688d53457fbebd1da"
+        },
+        {
+          "bytes": 1200044,
+          "riff": "RIFF",
+          "sha256": "2163016aca6062673ad973e95f0b988112fec09b1e19ee7e2d05c02845533cb4"
+        }
+      ],
+      "accepted": {
+        "assetId": "93c9cd3c-beed-43f7-8196-b8ac37757589",
+        "sha256": "2163016aca6062673ad973e95f0b988112fec09b1e19ee7e2d05c02845533cb4"
+      }
+    },
+    {
+      "id": "long-64",
+      "text": "あさのひかりがまどにさすかぜがふくあさのひかりがまどにさすかぜがふくあさのひかりがまどにさすかぜがふくあさのひかりがまどにさすか",
+      "reading": "あ さ の ひ か り が ま ど に さ す か ぜ が ふ く あ さ の ひ か り が ま ど に さ す か ぜ が ふ く あ さ の ひ か り が ま ど に さ す か ぜ が ふ く あ さ の ひ か り が ま ど に さ す か",
+      "notes": 64,
+      "clips": [
+        {
+          "bytes": 2160044,
+          "riff": "RIFF",
+          "sha256": "2a6711b09f60c0fec0eeeaf2c49807b285e0a8555aecaa57224386a97a5363ce"
+        },
+        {
+          "bytes": 2160044,
+          "riff": "RIFF",
+          "sha256": "6f770b8bd250a8cb3a4c4bd8be59108413675324a33ea7cee3fa9d95f0073184"
+        }
+      ],
+      "accepted": {
+        "assetId": "c108b833-7231-4682-9408-b6284d523681",
+        "sha256": "6f770b8bd250a8cb3a4c4bd8be59108413675324a33ea7cee3fa9d95f0073184"
+      }
+    }
+  ],
+  "cancellation": true,
+  "lostNotificationRecovered": true,
+  "undoRedo": true,
+  "restart": true,
+  "archive": true,
+  "restoredWavHashes": true
+}
