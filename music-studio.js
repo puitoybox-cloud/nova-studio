@@ -8024,7 +8024,30 @@
   function standalonePage(route,content){if(isMidiEditorRoute(route)||parseEditId(route)||route.startsWith(HOME_ROUTE+'/lyrics-notes/')||route.startsWith(HOME_ROUTE+'/vocal/')||route.startsWith(HOME_ROUTE+'/mixing-export/')||route.startsWith(HOME_ROUTE+'/mixing-workspace/')||route.startsWith(HOME_ROUTE+'/mixing-master/')||route.startsWith(HOME_ROUTE+'/mixing-long-master/'))return content;return `<div class="nova-studio-route-main" data-nova-studio-route="${escapeHtml(route)}" data-studio-key="music">${standaloneHero()}<section class="nova-studio-route-content">${content}</section></div>`}
   function paintStandalone(){standaloneTarget=standaloneTarget||root.document?.querySelector('#music-studio-app');if(!standaloneTarget)return;const route=currentRoute(),isEditor=isMidiEditorRoute(route)||Boolean(productionNavigation(route)?.mode);root.document?.body?.classList?.toggle('is-studio-route',!isEditor);root.document?.body?.classList?.toggle('is-music-studio-route',true);root.document?.querySelectorAll?.('[data-music-home-style]').forEach(sheet=>{sheet.disabled=isEditor});standaloneTarget.innerHTML=standalonePage(route,renderRoute(route,{standalone:true}));restoreEditorPitchScroll();root.document.title=route===HOME_ROUTE?'Music Studio':'Music Studio — プロジェクト管理'}
   function mountStandalone(){const historyHandler=()=>handleHistoryRouteChange(()=>paintStandalone());root.addEventListener?.('popstate',()=>root.setTimeout?.(historyHandler,0));root.addEventListener?.('hashchange',historyHandler);paintStandalone()}
-  async function initialize(){try{await loadSettings();configureAutosave();await refresh();await vocalDiscoverRecovery();await loadAutoBackups();await loadMidiHistory();await loadMidiImportHistory();requestPaint();const automatic=await runAutoBackupCheck();if(automatic.created){state.notice=automatic.message;state.noticeKind='success';requestPaint()}}catch(error){console.error('Music Studio storage could not be opened',error);repository=memoryRepository();state.persistenceUnavailable=true;state.settings=normalizeSettings({});state.settingsDraft=clone(state.settings);state.loaded=true;notice('専用保存領域を開けないため、このセッションでは一時保存になります。','error')}}
+  async function initialize(){
+    // A late startup task must never create a backup in a replacement store
+    // or downgrade that store to temporary memory on an unrelated failure.
+    const target=repository,generation=repositoryGeneration;
+    const current=()=>repository===target&&generation===repositoryGeneration;
+    try{
+      await loadSettings();
+      if(!current())return;
+      configureAutosave();
+      for(const load of [refresh,vocalDiscoverRecovery,loadAutoBackups,loadMidiHistory,loadMidiImportHistory]){
+        await load();
+        if(!current())return;
+      }
+      requestPaint();
+      const automatic=await runAutoBackupCheck();
+      if(current()&&automatic.created){state.notice=automatic.message;state.noticeKind='success';requestPaint()}
+    }catch(error){
+      if(!current())return;
+      console.error('Music Studio storage could not be opened',error);
+      repository=memoryRepository();state.persistenceUnavailable=true;state.settings=normalizeSettings({});
+      state.settingsDraft=clone(state.settings);state.loaded=true;
+      notice('専用保存領域を開けないため、このセッションでは一時保存になります。','error');
+    }
+  }
 
   // Local mastering: BS.1770 K-weighting and gating, 4x FIR peak estimate; 48 kHz mono/stereo only.
   // Other rates are rejected rather than applying 48 kHz coefficients incorrectly.
@@ -10099,5 +10122,5 @@
   Object.assign(api,{submitManagement,managedVoicePermission,analyzeVoiceMaterial,vocalLayerSubmit,vocalLayerSave});
   Object.assign(api,{voiceFamily,consoleSources,consoleView,consoleInput,consolePlay,consoleMix,autoMixListen});
   root.MusicStudio=api;
-  if(root.document){root.document.addEventListener?.('keydown',event=>{if(event.target?.closest?.('.music-studio-shell'))vocalDisclosureKey(event,event.target.closest('details[open]'))});for(const type of ['pointerdown','wheel','touchstart','keydown'])root.addEventListener?.(type,event=>{if(state.midiEditor?.coordinatedTimeline&&isMidiEditorRoute(currentRoute()))state.midiEditor.viewInteractionStarted=true},{capture:true,passive:true});root.addEventListener?.('resize',()=>{scheduleNoteLabelLayout();scheduleEditorPianoPosition();root.requestAnimationFrame?.(()=>alignEditorPitchBottomToC(root.document?.querySelector?.('.music-piano-viewport')))});root.addEventListener?.('pagehide',()=>{finalInvalidate();vocalRelease();vocalPlaybackStop();discardLiveRecordingOnUnload();if(state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('visibilitychange',()=>{if(root.document.visibilityState==='hidden'&&vocal.phase==='recording')vocalStop();if(root.document.visibilityState==='hidden'&&state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('toggle',event=>{if(event.target?.matches?.('.music-editor-topbar > .music-editor-menu, .music-editor-heading > .music-midi-input-menu'))editorHandlePopupToggle(event.target)},true);root.addEventListener?.('beforeunload',event=>{if(state.midiEditor?.dirty)flushMidiEditorAutosave();if(hasUnsavedChanges()){event.preventDefault?.();event.returnValue=''}});if(root.document.body?.dataset.musicStudioStandalone==='true')mountStandalone();else installHostRoutes();initialize()}
+  if(root.document){root.document.addEventListener?.('keydown',event=>{if(event.target?.closest?.('.music-studio-shell'))vocalDisclosureKey(event,event.target.closest('details[open]'))});for(const type of ['pointerdown','wheel','touchstart','keydown'])root.addEventListener?.(type,event=>{if(state.midiEditor?.coordinatedTimeline&&isMidiEditorRoute(currentRoute()))state.midiEditor.viewInteractionStarted=true},{capture:true,passive:true});root.addEventListener?.('resize',()=>{scheduleNoteLabelLayout();scheduleEditorPianoPosition();root.requestAnimationFrame?.(()=>alignEditorPitchBottomToC(root.document?.querySelector?.('.music-piano-viewport')))});root.addEventListener?.('pagehide',()=>{finalInvalidate();vocalRelease();vocalPlaybackStop();discardLiveRecordingOnUnload();if(state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('visibilitychange',()=>{if(root.document.visibilityState==='hidden'&&vocal.phase==='recording')vocalStop();if(root.document.visibilityState==='hidden'&&state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('toggle',event=>{if(event.target?.matches?.('.music-editor-topbar > .music-editor-menu, .music-editor-heading > .music-midi-input-menu'))editorHandlePopupToggle(event.target)},true);root.addEventListener?.('beforeunload',event=>{if(state.midiEditor?.dirty)flushMidiEditorAutosave();if(hasUnsavedChanges()){event.preventDefault?.();event.returnValue=''}});if(root.document.body?.dataset.musicStudioStandalone==='true')mountStandalone();else installHostRoutes();api.ready=initialize()}
 })(typeof window!=='undefined'?window:globalThis);

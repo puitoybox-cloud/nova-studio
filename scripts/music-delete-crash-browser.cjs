@@ -4,7 +4,15 @@ const {waitForDevToolsPort}=require('./music-chromium-devtools-port.cjs');
 function recoveryBrowser(server,{standalone=false}={}){
  const origin='http://127.0.0.1:'+server.address().port,dir=fs.mkdtempSync('/tmp/nova-delete-crash-');let child,connection;
  async function stop(){if(!child)return;if(child.exitCode!==null||child.signalCode!==null){child=null;return}const exit=once(child,'exit');process.kill(-child.pid,'SIGKILL');const result=await exit;assert.equal(result[1],'SIGKILL');child=null;connection=null}
- async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));if(standalone){await page.goto(origin+'/music-studio.html');await page.waitForFunction(()=>window.MusicStudio?.state.loaded)}else{await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'})}assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));await page.evaluate(()=>{window.app=window.MusicStudio;window.repo=app.indexedDbRepository();app.setRepository(repo)});return page}
+ async function open(){fs.rmSync(dir+'/DevToolsActivePort',{force:true});const executable=process.env.CHROME_EXECUTABLE||chromium.executablePath();assert.ok(fs.existsSync(executable),'Chromium executable missing');child=spawn(executable,['--headless','--no-sandbox','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{detached:true,stdio:'ignore'});const port=await waitForDevToolsPort(dir+'/DevToolsActivePort',child);connection=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await connection.contexts()[0].newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));if(standalone){await page.goto(origin+'/music-studio.html');await page.waitForFunction(()=>window.MusicStudio?.state.loaded)}else{await page.goto(origin);await page.addScriptTag({url:origin+'/app.js'})}assert.equal(await page.evaluate(()=>typeof window.MusicStudio),'object',errors.join(' | '));// Startup owns its default-settings write and first backup check. Complete
+ // both before capturing a baseline or installing the crash transaction.
+ await page.evaluate(async()=>{
+  window.app=window.MusicStudio;
+  await app.ready;
+  if(!app.state.loaded||app.state.persistenceUnavailable)throw Error('IndexedDB startup failed');
+  window.repo=app.indexedDbRepository();app.setRepository(repo);
+ });
+ return page}
  return {dir,open,stop,connection:()=>connection};
 }
   async function snapshot(page){return page.evaluate(async()=>{
