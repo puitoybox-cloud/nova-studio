@@ -26,8 +26,12 @@
     for(const slot of CORE_ORDER){const match=indexed.find(item=>item.slot===slot&&validTrackId(item.track?.id)&&!used.has(item.track.id));if(match){used.add(match.track.id);ordered.push({...match,kind:'core'})}}
     const external=indexed.filter(item=>{if(!validTrackId(item.track?.id)||used.has(item.track.id)||item.slot)return false;return MIDI_TYPES.has(trackType(item.track,core))}).sort((a,b)=>{const ao=Number(a.track?.order),bo=Number(b.track?.order),av=Number.isFinite(ao)?ao:Number.POSITIVE_INFINITY,bv=Number.isFinite(bo)?bo:Number.POSITIVE_INFINITY;return av-bv||a.index-b.index});
     for(const item of external){used.add(item.track.id);ordered.push({...item,kind:'external'})}
+    if(session?.midiData&&core?.visibleMidiTracks&&(session.midiData.editor?.trackOrder||['standard-midi-file','external-song-midi'].includes(session.midiData.importSource?.kind))){
+      const visible=core.visibleMidiTracks(session.midiData),mapped=new Map(ordered.map(item=>[item.track.id,item]));
+      ordered.splice(0,ordered.length,...visible.map(t=>mapped.get(t.id)).filter(Boolean));
+    }
     let externalNumber=0;
-    return ordered.map(item=>{const track=item.track,caps=capabilities(track,core),slot=item.slot||null,name=displayName(track,core),label=item.kind==='core'?`C ${CORE_LABELS[slot]}`:`E${++externalNumber} ${name}`;return Object.freeze({id:track.id,name,label,kind:item.kind,coreSlot:slot,trackType:trackType(track,core),role:core?.resolveTrackRole?.(track)||'unassigned',capabilities:Object.freeze({...caps}),selected:track.id===selectedId,sourceIndex:item.index})})
+    return ordered.map(item=>{const track=item.track,caps=capabilities(track,core),slot=item.slot||null,name=displayName(track,core),label=item.kind==='core'?`C ${track.userInstrument||session.midiData.importSource?name:CORE_LABELS[slot]}`:`E${++externalNumber} ${name}`;return Object.freeze({id:track.id,name,label,kind:item.kind,coreSlot:slot,trackType:trackType(track,core),role:core?.resolveTrackRole?.(track)||'unassigned',capabilities:Object.freeze({...caps}),selected:track.id===selectedId,sourceIndex:item.index})})
   }
 
   function resolveCurrentSelection(session,core=root.MusicStudioEditor){const model=createSelectionModel(session,core),current=core?.currentTrack?.(session)||null;return model.find(item=>item.id===current?.id)||model[0]||null}

@@ -44,7 +44,7 @@ async function main(){
       app.setRepository(repo);await repo.put(source);await app.refresh();app.openMidiEditor(source.projectId);
       window.original=JSON.stringify(await repo.get(source.projectId));
     });
-    await page.locator('.music-editor-transfer').evaluate(node=>node.closest('details').open=true);
+    await page.locator('.music-editor-import-menu > .music-editor-transfer').evaluate(node=>node.closest('details').open=true);
     if(!stemInput){
       const statusButton=page.getByRole('button',{name:'音源分離モデルの導入状況を確認'});
       await page.route(endpoint+'/separation-model',route=>route.abort(),{times:1});
@@ -62,7 +62,7 @@ async function main(){
     const reports=[];
     for(const mode of ['polyphonic','monophonic']){
       const selector=page.getByLabel('採譜の変換方式');
-      await page.locator('.music-editor-transfer').evaluate(node=>node.closest('details').open=true);
+      await page.locator('.music-editor-import-menu > .music-editor-transfer').evaluate(node=>node.closest('details').open=true);
       await selector.selectOption(mode);
       const response=page.waitForResponse(r=>r.url()===endpoint+'/transcribe'&&r.request().method()==='POST',{timeout:180000});
       await page.getByLabel('MIDIに変換する音声').setInputFiles(input);
@@ -237,7 +237,7 @@ async function main(){
       for(const instrument of ['piano','voice','guitar','bass']){
         for(const mode of ['monophonic','polyphonic']){
           await page.evaluate(()=>MusicStudio.openMidiEditor('real-audio-source'));
-          await page.locator('.music-editor-transfer').evaluate(node=>node.closest('details').open=true);
+          await page.locator('.music-editor-import-menu > .music-editor-transfer').evaluate(node=>node.closest('details').open=true);
           await page.getByLabel('採譜する楽器').selectOption(instrument);
           await page.getByLabel('採譜の変換方式').selectOption(mode);
           const file=path.join(transcriptionFixtures,`${instrument}-${mode}.wav`);

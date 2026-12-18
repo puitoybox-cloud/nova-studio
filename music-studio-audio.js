@@ -21,7 +21,7 @@
       if(master)master.gain.setValueAtTime(volume,context.currentTime);
     }
     function supported(){return Boolean(options.context?.createGain)||typeof Context==='function'}
-    function ensure(){if(context)return context;if(!supported())return null;context=options.context||new Context();master=context.createGain();master.gain.setValueAtTime(volume,context.currentTime);master.connect(context.destination);return context}
+    function ensure(){if(context)return context;if(!supported())return null;context=options.context||new Context();master=context.createGain();master.gain.setValueAtTime(volume,context.currentTime);master.connect(options.destination||context.destination);return context}
     async function unlock(){const ctx=ensure();if(!ctx)return false;if(ctx.state==='suspended')await ctx.resume();return true}
     function voice(pitch,velocity,start,stopAt=null,group=null,source='unknown',lead=false){
       const ctx=ensure();if(!ctx)return null;const oscillator=ctx.createOscillator(),gain=ctx.createGain(),peak=clamp(velocity,1,127)/127*.7;

@@ -84,14 +84,21 @@ async function check(viewport, touch = false) {
     const compactViewport = { ...viewport, height: Math.min(viewport.height, 580) };
     await page.setViewportSize(compactViewport);
     if (!await tools.evaluate(panel => panel.open)) await toggle(tools);
-    for (const panel of [aiScroll, tools.locator('.music-editor-bottom')]) {
+    const row = tools.locator('.music-editor-bottom');
+    const frame = row.locator('.music-section-frame').first();
+    const handle = frame.locator('[data-resize=width]');
+    const width = (await frame.boundingBox()).width;
+    await handle.press('ArrowRight');
+    assert.equal((await frame.boundingBox()).width,width+8);
+    const scroll = frame.locator('.music-section-scroll');
+    for (const panel of [aiScroll,scroll]) {
       const box = await panel.boundingBox();
       await panel.evaluate(node => { node.scrollTop = 0; });
       assert.ok(box.y >= 0 && box.y + box.height <= compactViewport.height + 1, JSON.stringify({ compactViewport, box }));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height - 10);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(selector => document.querySelector(selector).scrollTop > 0,
-        panel === aiScroll ? '[data-music-mode-panel]' : '.music-editor-bottom', { timeout: 3500 });
+        panel === aiScroll ? '[data-music-mode-panel]' : '.music-editor-bottom .music-section-scroll', { timeout: 3500 });
       assert.equal(await page.evaluate(() => scrollY), 0);
     }
     await page.setViewportSize(viewport);

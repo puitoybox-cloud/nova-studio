@@ -962,3 +962,27 @@ body:has(.music-production-shell) .nova-menu-toggle {
   align-items: center;
   gap: 8px;
 }
+
+/* Resizable editing area. Keep all scrolling inside the selected section. */
+.music-production-shell .music-layout-divider{display:flex;align-items:center;flex:0 0 22px;gap:10px}
+.music-layout-divider button{font-size:11px;min-height:20px;padding:1px 8px}
+.music-layout-handle{display:block;touch-action:none;user-select:none;background:#385370;border-radius:5px}
+.music-layout-handle:hover,.music-layout-handle:focus-visible{background:#62ddce}
+.music-layout-handle[data-resize=dock]{flex:1;height:9px;cursor:ns-resize}
+.music-production-shell>details[open]:has(>.music-resize-row){height:auto!important;max-height:none!important;overflow:hidden;flex:0 0 auto!important}
+.music-studio-shell.music-production-shell>details[open]>.music-resize-row{display:flex!important;align-items:flex-start;flex-flow:row nowrap;overflow:auto;box-sizing:border-box;height:var(--dock-visible,150px)!important;max-height:none!important;gap:5px;padding:1px}
+.music-section-frame{position:relative;flex:0 0 var(--section-width,320px);height:var(--section-height,100%);box-sizing:border-box;padding:0 9px 9px 0;min-height:65px}
+.music-section-scroll{height:100%;overflow:auto;overscroll-behavior:contain;background:#16243b;border-radius:6px}
+.music-section-scroll>section{min-width:235px;max-height:none!important;height:auto!important;overflow:visible!important;padding:6px}
+.music-section-frame>.music-layout-handle{position:absolute;bottom:0;right:0}
+.music-layout-handle[data-resize=height]{left:0;height:8px;cursor:ns-resize}
+.music-layout-handle[data-resize=width]{top:0;width:8px;cursor:ew-resize}
+.music-console-controls,.music-console-strips{display:flex;gap:8px;align-items:center;overflow:auto}
+.music-console-controls{flex-wrap:wrap}
+.music-console-strips fieldset{min-width:158px;background:#12233b;border:1px solid #446480;border-radius:8px}
+.music-console-strips strong{display:block;max-width:160px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.music-console-fader{display:flex;align-items:center;gap:8px}
+.music-console-fader label{display:grid;justify-items:center}
+.music-console-fader input[type=range],.music-console-fader meter{writing-mode:vertical-lr;direction:rtl;height:114px;width:22px;accent-color:#58dcca}
+.music-console-strips input[type=number]{width:70px}
+#novaTrackEdit:popover-open{display:grid;gap:10px;max-height:65vh;max-width:min(430px,90vw);overflow:auto;background:#142640;color:#eef5ff;border:1px solid #537899;border-radius:10px;padding:16px}

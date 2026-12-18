@@ -29,7 +29,7 @@
   const BACKUP_FORMAT='music-studio-backup';
   const BACKUP_VERSION=1;
   const PIANO_PITCH_COUNT=128;
-  const PIANO_ROW_HEIGHT=18;
+  let PIANO_ROW_HEIGHT=18;
   const PIANO_HEADER_HEIGHT=46;
   const LAST_PROJECT_KEY='musicStudio_lastProjectId_v1';
   const STATUS_LABELS={available:'使用可能',working:'作業中',planned:'未実装'};
@@ -2761,17 +2761,32 @@
           sources.get(event.sourceProjectId)===event.sourceRevision&&
           event.archiveSize===file.size&&JSON.stringify(event.archiveHashes)===hashes));
       };
+      // Bind confirmation to every reviewed byte, including the manifest and settings.
+      // The archive format stays deterministic so a retry can be identified after restart.
+      const archiveHashes=await longWavDigest(file,guard);
+      if(options.expectedHashes&&JSON.stringify(options.expectedHashes)!==JSON.stringify(archiveHashes)){
+        if(archiveTransfer.preview?.file===file)archiveTransfer.preview=null;
+        throw Error('確認後にファイルの内容が変わりました。選択し直してください。');
+      }
       if(options.previewOnly){
         const priorRestores=projects.length
-          ?findPriorRestores(await target.list(),await longWavDigest(file,guard))
+          ?findPriorRestores(await target.list(),archiveHashes)
             .map(({projectId,projectName})=>({projectId,projectName}))
           :[];
         guard(true);
-        archiveTransfer.preview={file,projectCount:manifest.projects.length,assetCount:expected.length,preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores};
+        const songs=manifest.projects.map(p=>({
+          id:p.projectId,title:p.projectName,songTitle:p.songTitle,revision:p.revision,savedAt:p.updatedAt,
+          tracks:p.midiData?.tracks?.length||0,wavs:p.longWavAssets?.length||0,
+          checkpoints:p.songVersions?.checkpoints?.length||0,sessions:p.songVersions?.sessions?.length||0,
+          edits:p.songVersions?.edits?.length||0,operations:p.songVersions?.operations?.length||0
+        }));
+        archiveTransfer.preview={file,archiveHashes,songs,projectCount:manifest.projects.length,assetCount:expected.length,
+          preservedRecordings,size:file.size,settingsIncluded:true,capacity,priorRestores,
+          modifiedAt:Number.isFinite(file.lastModified)&&file.lastModified>0?file.lastModified:null,
+          ...(options.fromFinder?{restoreSettings:false}:{})};
         requestPaint();
         return{ok:true,preview:archiveTransfer.preview};
       }
-      const archiveHashes=projects.length?await longWavDigest(file,guard):[];
       for(const [index,project] of projects.entries()){
         const source=manifest.projects[index];
         (project.productionHistory??=[]).push({id:uuid(),type:'archive-restore',createdAt:project.updatedAt,
@@ -2810,13 +2825,32 @@
       if(changedAfterCommit)throw Error('archive-project-changed-after-commit');
       state.projects=[...state.projects,...projects];if(options.settings!==false){state.settings=settings;state.settingsDraft=clone(state.settings)}archiveTransfer.preview=null;configureAutosave();
       await loadMidiHistory();await loadMidiImportHistory();await vocalDiscoverRecovery();
-      notice('元ファイル・プロジェクト・設定の復元が完了しました。既存曲は保持しています。'+(preservedRecordings?'破損・欠落を保持した未完了録音 '+preservedRecordings+' 件は、音声修復できたものではありません。':''),'success');
+      notice((settings?'元ファイル・プロジェクト・設定を復元しました。':'元ファイル・プロジェクトを追加し、現在の設定を保持しました。')+'既存曲は保持しています。'+(preservedRecordings?'破損・欠落を保持した未完了録音 '+preservedRecordings+' 件は、音声修復できたものではありません。':''),'success');
       return{ok:true,committed:true,projects,preservedRecordings};
     }catch(e){if(committedResult){
       if(repository===target)archiveTransfer.preview=null;
       notice('アーカイブは保存済みです。表示の更新が必要です：'+e.message,'warning');
       return{ok:true,committed:true,...committedResult,viewRefreshPending:true,staleAfterCommit:true,message:e.message};
     }notice('復元できません：'+e.message,'error');return{ok:false,committed:false,error:e.message}}finally{archiveTransfer.busy=false;requestPaint()}
+  }
+  // Finder may deliver a document while an edit is in progress. Do not prompt to
+  // discard anything or activate a restore on receipt. Only an explicit click may write.
+  async function previewFinderArchive(file){
+    if(!state.loaded||!file||!/[.]nova$/i.test(file.name)||archiveTransfer.preview||
+      state.dirty||state.midiInput.starting||state.midiInput.countingIn||!guardLeave(true))
+      return {ok:false,error:'archive-open-blocked'};
+    routeTo(BACKUP_ROUTE);
+    if(lastRoute!==BACKUP_ROUTE)return {ok:false,error:'archive-open-blocked'};
+    return restoreLongWavArchive(file,{previewOnly:true,fromFinder:true});
+  }
+  function archiveReviewDetails(preview){
+    const h=escapeHtml,stamp=value=>value&&Number.isFinite(new Date(value).getTime())?h(formatDate(value)):'記録なし';
+    return `<p>${h(preview.file?.name||'完全バックアップ')} ・ ${h(preview.size)} バイト
+      ${preview.modifiedAt?' ・ ファイル更新日時 '+stamp(preview.modifiedAt):''}</p>
+      <ul style="max-height:32vh;overflow:auto;overflow-wrap:anywhere">${(preview.songs||[]).map(song=>`<li><b>${h(song.title)}</b>${song.songTitle&&song.songTitle!==song.title?' ／ '+h(song.songTitle):''}
+        ・ 版 ${h(song.revision)} ・ 曲の保存日時 ${stamp(song.savedAt)}
+        <br>トラック ${song.tracks} ・ WAV ${song.wavs} ・ チェックポイント ${song.checkpoints} ・ セッション ${song.sessions} ・ 編集 ${song.edits} ・ 採用履歴 ${song.operations}
+        <br><small>復元元 ID　${h(song.id)}</small></li>`).join('')}</ul>`;
   }
   async function previewLongWavArchive(file){
     if(!file)return{ok:false,error:'archive-file-required'};
@@ -2828,7 +2862,7 @@
     if(!preview)return{ok:false,error:'archive-preview-required'};
     if(preview.priorRestores.length&&addAnother!==true)return{ok:false,error:'archive-already-restored',projects:preview.priorRestores};
     const settings=preview.restoreSettings??(root.document?.querySelector('#archiveRestoreSettings')?.checked!==false);
-    const result=await restoreLongWavArchive(preview.file,{settings,preventDuplicate:addAnother!==true});
+    const result=await restoreLongWavArchive(preview.file,{settings,expectedHashes:preview.archiveHashes,preventDuplicate:addAnother!==true});
     if(result.error==='archive-already-restored'&&archiveTransfer.preview===preview){
       const refreshed=await previewLongWavArchive(preview.file);
       if(refreshed.ok)setArchiveRestoreSettings(settings);
@@ -2966,7 +3000,7 @@
   }
   function vocalInputRelease(){root.clearTimeout?.(vocal.meterTimer);vocal.meterTimer=null;vocal.pollInput=null;vocal.monitorEnabled=false;const graph=vocal.inputGraph;vocal.inputGraph=null;for(const node of graph?Object.values(graph):[])try{node.disconnect()}catch(_){}vocal.level=null}
   function vocalRelease(){vocalLyricStop();vocal.transportSynth?.dispose();vocal.transportSynth=null;vocal.transportStart=null;vocalInputRelease();root.clearTimeout?.(vocal.timer);vocal.timer=null;for(const t of vocal.stream?.getTracks?.()||[]){t.onended=null;t.onmute=null;t.stop()}vocal.stream=null;if(vocal.context)vocal.context.onstatechange=null}
-  function vocalPlaybackStop(){vocal.scorePlayback=null;vocal.playGeneration=(vocal.playGeneration||0)+1;vocal.source?.stop();vocal.source=null;vocal.audio?.pause();if(vocal.audio){vocal.audio.removeAttribute('src');vocal.audio.load()}vocal.audio=null;if(vocal.url)root.URL?.revokeObjectURL(vocal.url);vocal.url=null;vocal.synth?.dispose();vocal.synth=null}
+  function vocalPlaybackStop(){consoleDisconnect();vocal.scorePlayback=null;vocal.playGeneration=(vocal.playGeneration||0)+1;const source=vocal.source;vocal.source=null;if(source){source.onended=null;try{source.stop()}catch{}source.disconnect?.()}if(vocal.audio)vocal.audio.onended=null;vocal.audio?.pause();if(vocal.audio){vocal.audio.removeAttribute('src');vocal.audio.load()}vocal.audio=null;if(vocal.url)root.URL?.revokeObjectURL(vocal.url);vocal.url=null;vocal.synth?.dispose();vocal.synth=null}
   function vocalDiscard(){vocalCalibrationCancel();vocalCycle.active=false;root.clearTimeout?.(vocalCycle.timer);if(vocal.finishing)return false;if(vocal.phase==='saving'||vocal.phase==='stopping')return false;vocal.generation++;vocal.pendingQueue=[];vocalRelease();vocal.context?.close?.().catch(()=>{});vocal.context=null;if(['recording','paused'].includes(vocal.recorder?.state)){vocal.recorder.onstop=null;vocal.recorder.stop()}vocal.recorder=null;vocal.pending=null;vocal.journalId=null;vocal.phase='idle';vocal.message='未保存テイクの操作を終了しました。永続保存済みの録音は再起動後に復旧を試せます。';vocalPlaybackStop();requestPaint();return true}
   function vocalPosition(project,tick){
     if(!Number.isSafeInteger(tick)||tick<0||tick>100000000)throw Error('vocal-start-tick-invalid');
@@ -3059,6 +3093,7 @@
   }
   function vocalHistory(asset){
     const t=asset?.vocalTake;if(!Number.isSafeInteger(asset?.frames)||asset.frames<1||!Number.isInteger(asset.sampleRate)||asset.sampleRate<8000||asset.sampleRate>192000||![1,2].includes(asset.channels))throw Error('vocal-asset-format-invalid');if(!t||!['nova-vocal-take-v1','nova-vocal-take-v2','nova-vocal-take-v3'].includes(t.format)||!Number.isInteger(t.cursor)||!Array.isArray(t.edits)||t.edits.length<1||t.edits.length>100||t.cursor<0||t.cursor>=t.edits.length||!Array.isArray(t.waveform)||t.waveform.length>240||t.waveform.some(x=>!Number.isFinite(x)||x<0||x>1))throw Error('vocal-history-invalid');
+    if(t.songReference!==undefined)vocalClock(t.songReference);
     if(t.scoreSource!==undefined){const x=t.scoreSource;if(x?.trimOriginFrame!==undefined&&(!Number.isSafeInteger(x.trimOriginFrame)||x.trimOriginFrame<0||x.trimOriginFrame>=asset.frames))throw Error('vocal-score-trim-origin-invalid');if(!x||x.format!=='nova-score-vocal-source-v1'||!['score-zero','first-note'].includes(x.origin)||typeof x.recordId!=='string'||!x.recordId||typeof x.trackId!=='string'||!x.trackId||typeof x.scoreXML!=='string'||x.scoreXML.length>4000000||!x.scoreXML.startsWith('<?xml'))throw Error('vocal-score-source-invalid')}
     if(t.recordingPlan){const r=t.recordingPlan;if(r.gapless!==undefined&&typeof r.gapless!=='boolean')throw Error('vocal-gapless-choice-invalid');if(r.useInputProfile!==undefined&&typeof r.useInputProfile!=='boolean')throw Error('vocal-input-profile-choice-invalid');if(r.inputCompensation!==undefined){const c=r.inputCompensation;if(!c||!['manual','saved-manual'].includes(c.method)||!Number.isFinite(c.latencyMs)||Math.abs(c.latencyMs)>2000||c.latencyMs!==r.latencyMs||(c.deviceId!==undefined&&(typeof c.deviceId!=='string'||!c.deviceId||c.deviceId.length>512)))throw Error('vocal-input-compensation-invalid')}if(r.format!=='nova-vocal-recording-plan-v1'||(r.latencyMs!==undefined&&(!Number.isFinite(r.latencyMs)||Math.abs(r.latencyMs)>2000))||!Number.isSafeInteger(r.startTick)||r.startTick<0||r.startTick>100000000||!Number.isSafeInteger(r.transportTick)||r.transportTick<0||r.transportTick>r.startTick||!Number.isInteger(r.countInBeats)||r.countInBeats<0||r.countInBeats>16||!Number.isInteger(r.cycles)||r.cycles<1||r.cycles>8||typeof r.accompaniment!=='boolean'||(r.lyricTrackId!==undefined&&typeof r.lyricTrackId!=='string')||(r.endTick!==undefined&&(!Number.isSafeInteger(r.endTick)||r.endTick<=r.startTick||r.endTick>100000000))||(r.cycles>1&&r.endTick===undefined))throw Error('vocal-recording-plan-invalid')}
     if(t.cycle){const c=t.cycle;if(c.format!=='nova-vocal-cycle-v1'||typeof c.groupId!=='string'||!c.groupId||c.groupId.length>100||!Number.isInteger(c.index)||!Number.isInteger(c.total)||c.total<2||c.total>8||c.index<1||c.index>c.total||!Number.isSafeInteger(c.startTick)||!Number.isSafeInteger(c.endTick)||c.startTick<0||c.endTick<=c.startTick||c.endTick>100000000||!Number.isInteger(c.countInBeats)||c.countInBeats<0||c.countInBeats>16)throw Error('vocal-cycle-metadata-invalid')}
@@ -3358,6 +3393,229 @@
       state.projects=state.projects.map(x=>x.projectId===id?saved:x);vocal.phase='saved';vocalCorrection.preview=null;vocal.message='編集を保存しました。元音声は保持しています。';return{ok:true,project:saved};
     }catch(e){vocal.phase='error';vocal.message=e.message;return{ok:false,error:e.message}}finally{requestPaint()}
   }
+  // The editor's current take and an approved mix are different things. Resolve
+  // relatives using authenticated source bytes + the edit used to print them.
+  function voiceFamily(p,forMix=false){
+    const takes=activeLongWavAssets(p).filter(a=>a.vocalTake);
+    const selected=takes.find(a=>a.id===vocalWorkspace(p).selectedAssetId);
+    const related=(layer,main)=>{
+      const source=layer?.vocalTake.layerSource;
+      if(!main||!source||!main.hashes||main.vocalTake.layerSource)return false;
+      const h=vocalHistory(main);
+      return JSON.stringify(source.sourceHashes)===JSON.stringify(main.hashes)&&
+        JSON.stringify(source.edit)===JSON.stringify(h.edits[h.cursor]);
+    };
+    const parent=selected?.vocalTake.layerSource?takes.findLast(a=>related(selected,a)):selected;
+    // Recording a take also selects it for editing. Never silently promote
+    // that microphone recording to the lead of an automatic mix.
+    const lead=parent&&(!forMix||parent.vocalTake.scoreSource)?parent:
+      takes.findLast(a=>a.vocalTake.scoreSource&&!a.vocalTake.scoreSource.generationRange);
+    const roles=[];
+    if(lead)roles.push({asset:lead,part:'lead'});
+    for(const part of Object.keys(vocalLayers)){
+      const matches=a=>a?.vocalTake.layerSource?.kind===part&&related(a,lead);
+      const asset=matches(selected)?selected:takes.findLast(matches);
+      if(asset)roles.push({asset,part});
+    }
+    if(!forMix&&selected&&!roles.some(r=>r.asset===selected))return [{asset:selected,part:selected.vocalTake.layerSource?.kind||'lead'}];
+    return roles;
+  }
+  function consoleSources(p,scope){
+    const roles=voiceFamily(p,scope==='mix'),channels=[];
+    const names={lead:'主歌声',harmony:'ハモリ',double:'ダブル',chorus:'コーラス'};
+    const vocals=activeLongWavAssets(p).filter(a=>a.vocalTake);
+    for(const a of [...roles.map(r=>r.asset),...vocals.filter(a=>!roles.some(r=>r.asset===a))]){
+      const part=a.vocalTake.layerSource?.kind||'lead';
+      channels.push({key:'wav:'+a.id,name:a.name,section:names[part]||'歌声',role:'vocal',part,
+        enabled:roles.some(r=>r.asset===a),gainDb:part==='lead'?-4:-11,balance:({harmony:.15,double:-.18})[part]||0});
+    }
+    const tracks=(p.midiData?.tracks||[]).filter(t=>t.notes?.length);
+    const solo=tracks.some(t=>t.solo);
+    for(const t of tracks){
+      const part=t.roleAssignment||t.part||'instrument';
+      channels.push({key:'midi:'+t.id,name:t.name||t.id,section:part==='melody'?'旋律ガイド':'伴奏',role:'instrument',part,
+        enabled:!t.muted&&(!solo||t.solo)&&(!roles.length||part!=='melody'),gainDb:-5,balance:0,track:t});
+    }
+    if(scope==='mix')for(const s of finalSources(p).filter(s=>s.kind!=='vocal')){
+      channels.push({key:s.key,name:s.name,section:'保存済み音声',role:'instrument',part:'audio',enabled:!channels.length,gainDb:-5,balance:0});
+    }
+    return channels;
+  }
+  function consoleView(p,scope){
+    const h=escapeHtml,id=JSON.stringify(p.projectId),strips=consoleSources(p,scope);
+    if(!strips.length||scope==='vocal'&&!strips.some(r=>r.role==='vocal'))return '';
+    const slider=(name,label,v,min,max,step)=>`<label>${label}
+      <input type="range" aria-label="${label}" name="${name}" min="${min}" max="${max}" step="${step}" value="${v}">
+      <input type="number" aria-label="${label} 数値" name="${name}Number" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+    return `<details class="music-live-console" data-console="${scope}" data-console-id="${h(p.projectId)}" ${scope==='mix'?'open':''}>
+      <summary>声部・伴奏ミキサー（同時再生）</summary>
+      <div class="music-console-controls"><button type="button" class="music-primary" onclick="MusicStudio.consolePlay(this.closest('details'))">▶ 選んだ音を一緒に聴く</button>
+      <button type="button" onclick="MusicStudio.vocalPlaybackStop()">■ 試聴停止</button>
+      ${scope==='mix'?`<button type="button" onclick="MusicStudio.consoleMix(this.closest('details'))">選択と音量を反映してMix</button>
+      <button type="button" onclick="${h(`MusicStudio.autoMixListen(${id})`)}">自動でバランス調整・試聴</button>`:''}
+      <output role="status" data-console-status></output></div>
+      <p>${scope==='vocal'?'選択中のテイクと同じ素材から作った声部を表示順の先頭にまとめます。':'自動調整には保存済みMIDIと歌声生成テイクを使用します。マイク録音を使う場合は「参加」にチェックし、選択と音量を反映してください。'} 試聴中も音量・左右・消音・ソロを変更できます。</p>
+      <div class="music-console-strips" oninput="MusicStudio.consoleInput(event)">
+      ${strips.map(s=>`<fieldset data-strip-key="${h(s.key)}">
+        <legend>${s.section}</legend><strong title="${h(s.name)}">${h(s.name)}</strong>
+        <label><input type="checkbox" name="enabled" ${s.enabled?'checked':''}>参加</label>
+        <div class="music-console-fader">${slider('level','音量 dB',s.gainDb,-24,12,.1)}
+        <meter min="0" max="60" high="57" low="48" optimum="32" value="0" aria-label="再生レベル"></meter></div>
+        ${slider('pan','左 ↔ 右',s.balance*100,-100,100,1)}
+        <div><label><input type="checkbox" name="mute">消音</label><label><input type="checkbox" name="solo">ソロ</label></div>
+      </fieldset>`).join('')}</div></details>`;
+  }
+  function consoleSelection(panel,p){
+    const sources=new Map(consoleSources(p,panel.dataset.console).map(s=>[s.key,s]));
+    const selected=[];
+    for(const node of panel.querySelectorAll('[data-strip-key]')){
+      const f=node.elements;
+      if(!f.enabled.checked)continue;
+      const source=sources.get(node.dataset.stripKey);
+      if(!source)throw Error('音源が変更されました。もう一度選んでください。');
+      selected.push({...source,node,gainDb:Number(f.level.value),balance:Number(f.pan.value)/100,solo:f.solo.checked,muted:f.mute.checked});
+    }
+    if(selected.length>32)throw Error('一度に選べる音源は32件までです。');
+    return selected;
+  }
+  function consoleInput(event){
+    const input=event.target,strip=input.closest('[data-strip-key]'),panel=input.closest('[data-console]');
+    if(!strip||!panel)return;
+    const f=strip.elements;
+    if(input.type==='number'){
+      if(!input.value||!input.validity.valid)return;
+      f[input.name.replace(/Number$/,'')].value=input.value;
+    }else if(input.type==='range')f[input.name+'Number'].value=input.value;
+    if(input.name==='enabled'){
+      if(vocal.bus?.panel===panel)vocalPlaybackStop();
+      panel.querySelector('[data-console-status]').textContent='参加音源を変更しました。再生を押してください。';
+    }else if(vocal.bus?.panel===panel)consoleLevels(vocal.bus);
+  }
+  function consoleLevels(bus){
+    const solo=bus.rows.some(r=>r.node.elements.solo.checked);
+    for(const r of bus.rows){
+      const f=r.node.elements;
+      const level=f.mute.checked||solo&&!f.solo.checked?0:10**(Number(f.level.value)/20);
+      const pan=Number(f.pan.value)/100;
+      for(const [i,factor] of [1-Math.max(0,pan),1+Math.min(0,pan)].entries()){
+        r.levels[i].gain.setTargetAtTime(level*factor,bus.context.currentTime,.008);
+      }
+    }
+  }
+  function consoleDisconnect(){
+    const bus=vocal.bus;
+    if(!bus)return;
+    vocal.bus=null;
+    root.clearTimeout(bus.timer);
+    for(const row of bus.rows){
+      if(row.source){try{row.source.stop()}catch(_){}row.source.disconnect()}
+      row.synth?.dispose();
+      row.node.querySelector('meter').value=0;
+    }
+    bus.context.close().catch(()=>{});
+    bus.status.textContent='停止中';
+  }
+  function consoleLevelsTick(bus){
+    if(bus!==vocal.bus)return;
+    if(bus.context.currentTime>=bus.end||!bus.panel.isConnected){vocalPlaybackStop();return}
+    for(const r of bus.rows){
+      let peak=0;
+      for(const meter of r.meters){
+        meter.getFloatTimeDomainData(bus.samples);
+        for(const sample of bus.samples)peak=Math.max(peak,Math.abs(sample));
+      }
+      r.node.querySelector('meter').value=Math.max(0,Math.min(60,60+20*Math.log10(peak||1e-6)));
+    }
+    bus.timer=root.setTimeout(()=>consoleLevelsTick(bus),40);
+  }
+  async function consolePlay(panel){
+    const id=panel.dataset.consoleId,p=editorProject(id),status=panel.querySelector('[data-console-status]');
+    if(vocalBusy()||state.midiInput.recording||state.midiInput.starting||pcmEditor.busy||shutdownPromise){
+      status.textContent='録音や保存が完了してから試聴してください。';return {ok:false,error:'console-busy'};
+    }
+    vocalPlaybackStop();pcmStop();longMixStop();editorStopMelody(false,false);
+    const token=vocal.playGeneration,guard=()=>{
+      if(token!==vocal.playGeneration||editorProject(id)!==p||!panel.isConnected)throw Error('console-play-cancelled');
+    };
+    try{
+      const rows=consoleSelection(panel,p);
+      if(!rows.length||!rows.some(r=>!r.muted&&(!rows.some(x=>x.solo)||r.solo)))throw Error('参加する音源を選んで、消音を解除してください。');
+      // Create and resume within the user gesture, before IDB/decode awaits.
+      const Context=root.AudioContext||root.webkitAudioContext,context=new Context();
+      const bus=vocal.bus={panel,status,context,rows,samples:new Float32Array(2048)};
+      status.textContent='試聴を準備中…';
+      await context.resume();guard();
+      const limit=48000*60*12*2;
+      let samples=0;
+      for(const r of rows){
+        const input=context.createGain(),split=context.createChannelSplitter(2),merge=context.createChannelMerger(2);
+        input.channelCountMode='explicit';input.channelCount=2;input.connect(split);
+        r.levels=[context.createGain(),context.createGain()];r.meters=[];
+        for(const [i,level] of r.levels.entries()){
+          const meter=context.createAnalyser();
+          level.gain.value=0;split.connect(level,i);level.connect(meter);meter.connect(merge,0,i);r.meters.push(meter);
+        }
+        merge.connect(context.destination);
+        if(r.track){
+          r.synth=prepareInstruments(root.MusicStudioAudio.createSynth({context,destination:input}),p);
+          continue;
+        }
+        const timing=finalSourceTiming(p,{key:r.key,startSeconds:0});
+        samples+=Math.ceil(timing.frames*context.sampleRate/48000)*2;
+        if(samples>limit)throw Error('同時試聴のメモリ上限です。音源を減らすか、Mixで分割処理してください。');
+        const rendered=await finalSource(p,r,guard,timing);guard();
+        const data=await context.decodeAudioData(await rendered.blob.arrayBuffer());guard();
+        r.start=rendered.start/48000;r.source=context.createBufferSource();r.source.buffer=data;r.source.connect(input);
+      }
+      consoleLevels(bus);
+      const start=context.currentTime+.12;
+      let duration=0;
+      for(const r of rows){
+        if(r.track){
+          const timing=r.synth.playTracks([r.track],{ppq:p.midiData.ppq||480,tempo:p.midiData.tempo||p.musicalSettings?.bpm||120,tempoMap:p.midiData.tempoMap,startTick:0,startTime:start});
+          duration=Math.max(duration,timing.timelineDurationSeconds+.16);
+        }else{r.source.start(start+r.start);duration=Math.max(duration,r.start+r.source.buffer.duration)}
+      }
+      bus.end=start+duration;status.textContent=`${rows.length}音源を同時再生中`;
+      consoleLevelsTick(bus);
+      return {ok:true,keys:rows.map(r=>r.key),duration};
+    }catch(e){
+      if(token===vocal.playGeneration){vocalPlaybackStop();status.textContent='試聴できません　'+e.message}
+      return {ok:false,error:e.message};
+    }
+  }
+  async function consoleMix(panel){
+    const id=panel.dataset.consoleId,p=editorProject(id),route=currentRoute(),target=repository;
+    const fail=message=>{finalExport.message=message;requestPaint();return{ok:false,error:message}};
+    if(!p||workspaceBusy()||hasUnsavedChanges())return fail('保存後にミックスしてください。');
+    vocalPlaybackStop();pcmStop();longMixStop();
+    try{
+      const selected=consoleSelection(panel,p);
+      const rows=selected.filter(r=>!r.muted&&(!selected.some(x=>x.solo)||r.solo));
+      if(!rows.length)return fail('ミックスする音源を選んでください。');
+      const ids=rows.filter(r=>r.track).map(r=>r.track.id);
+      const printed=ids.length?await midiRenderStems(id,ids,{reuse:true}):{ok:true,completed:[]};
+      if(!printed.ok)return fail(printed.error);
+      if(repository!==target||route!==currentRoute())return {ok:false,error:'console-mix-stale'};
+      const routes=rows.map(({track,key,role,gainDb,balance})=>({
+        key:track?'wav:'+printed.completed[ids.indexOf(track.id)].assetId:key,role,gainDb,balance,muted:false,startSeconds:0
+      }));
+      if(new Set(routes.map(r=>r.key)).size!==routes.length)return fail('MIDIと同じ書き出し済みWAVが重複しています。片方を外してください。');
+      return await finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false,mixMasterOnly:true});
+    }catch(e){return fail(e.message)}
+  }
+  async function autoMixListen(id){
+    vocalPlaybackStop();pcmStop();longMixStop();
+    const result=await finalAutoMix(id);
+    if(!result.ok||result.candidate!==finalExport.candidate)return result;
+    const played=await finalListen(id,'Mix.wav');
+    if(!played.ok&&result.candidate===finalExport.candidate&&played.error!=='final-listen-cancelled'){
+      finalExport.message='Mixは完成しました。A の再生ボタンから試聴してください。';
+      requestPaint();
+    }
+    return result;
+  }
+
   function vocalWorkspace(p){
     const w=p?.vocalWorkspace;
     if(w===undefined)return{format:'nova-vocal-workspace-v1',selectedAssetId:''};
@@ -3979,19 +4237,171 @@
   function vocalEditedStart(project,asset,setting){
     return Math.max(0,vocalSourceOrigin(project,asset,setting)+setting.first/asset.sampleRate);
   }
-  async function vocalRender(id,assetId,override,checkCurrent){
+  // Keep the clock and signed transposition of the take's original performance.
+  // New takes recorded after a key change use their own reference. No PCM in
+  // storage or region in its edit history is resampled in place.
+  function vocalSongReference(p){
+    const ppq=p.midiData?.ppq||480,bpm=Number(p.midiData?.tempo||p.musicalSettings?.bpm||120);
+    const clock=normalizeProjectTempoMap(p.midiData?.tempoMap,bpm).map(e=>[e.tick/ppq,e.bpm]);
+    return {pitch:p.midiData?.songPitch??0,clock};
+  }
+  function vocalClock(ref){
+    if(!Number.isSafeInteger(ref?.pitch)||Math.abs(ref.pitch)>127||!Array.isArray(ref.clock)||!ref.clock.length)
+      throw Error('vocal-song-reference-invalid');
+    const segments=[];
+    for(const row of ref.clock){
+      const last=segments.at(-1);
+      if(!Array.isArray(row)||row.length!==2||!row.every(Number.isFinite)||row[1]<20||row[1]>400||
+        (last?row[0]<=last.beat:row[0]!==0))throw Error('vocal-tempo-reference-invalid');
+      segments.push({beat:row[0],seconds:last?last.seconds+(row[0]-last.beat)*last.spb:0,spb:60/row[1]});
+    }
+    function at(value,axis){
+      let low=0,high=segments.length;
+      while(low+1<high){const mid=(low+high)>>1;if(segments[mid][axis]<=value)low=mid;else high=mid}
+      return segments[low];
+    }
+    return {
+      seconds(beat){const e=at(beat,'beat');return e.seconds+(beat-e.beat)*e.spb},
+      beats(seconds){const e=at(seconds,'seconds');return e.beat+(seconds-e.seconds)/e.spb}
+    };
+  }
+  function syncSongBindings(previous,updated){
+    const old=previous.midiData,next=updated.midiData;
+    const delta=(next?.songPitch??0)-(old?.songPitch??0);
+    if(previous.longWavAssets?.some(a=>a.vocalTake&&!a.vocalTake.songReference)){
+      const source=vocalSongReference(previous);
+      if(JSON.stringify(source)!==JSON.stringify(vocalSongReference(updated))){
+        vocalClock(source);
+        updated.longWavAssets=updated.longWavAssets.map(a=>a.vocalTake&&!a.vocalTake.songReference?
+          {...a,vocalTake:{...a.vocalTake,songReference:source}}:a);
+      }
+    }
+    const partial=(old?.sectionEditRevision??0)!==(next?.sectionEditRevision??0);
+    if(!(delta||partial)||!previous.syllableAssignments?.length)return;
+    const valid=new Set(lyricsSavedRows(previous).filter(r=>!r.stale).map(r=>r.id));
+    updated.syllableAssignments=previous.syllableAssignments.map(r=>{
+      if(r?.format!==LYRICS_ASSIGNMENT_FORMAT||!valid.has(r.id))return r;
+      const tracks=next.tracks.filter(t=>t.id===r.trackId);
+      if(tracks.length!==1)return r;
+      const notes=new Map(tracks[0].notes.map(note=>[note.id,note]));
+      if(notes.size!==tracks[0].notes.length)return r;
+      const assignments=[];
+      for(const a of r.assignments){
+        const n=notes.get(a.noteId);
+        if(!n||a.startTick!==n.startTick||a.durationTicks!==n.durationTicks||(!partial&&a.pitch+delta!==n.pitch))return r;
+        assignments.push({...a,pitch:n.pitch});
+      }
+      return {...r,assignments};
+    });
+  }
+  function vocalFollowPlan(p,asset,setting,target=p){
+    const inputFrames=vocalEditedFrames(setting),rate=asset.sampleRate;
+    const from=asset.vocalTake.songReference||vocalSongReference(p),to=vocalSongReference(target);
+    const source=vocalClock(from),destination=vocalClock(to),semitones=to.pitch-from.pitch;
+    const changed=JSON.stringify(from.clock)!==JSON.stringify(to.clock);
+    if(!changed&&!semitones)return {active:false,inputFrames,frames:inputFrames,startSeconds:vocalEditedStart(target,asset,setting)};
+    const beat=setting.startTick/(target.midiData?.ppq||480);
+    const origin=source.seconds(beat)+(setting.first-(asset.vocalTake.scoreSource?.trimOriginFrame||0))/rate-setting.latencyMs/1000;
+    const start=destination.seconds(source.beats(origin)),stop=destination.seconds(source.beats(origin+inputFrames/rate));
+    const frames=Math.round((stop-start)*rate);
+    if(!Number.isSafeInteger(frames)||frames<1||44+frames*asset.channels*2>0xffffffff)throw Error('vocal-follow-size');
+    return {active:true,inputFrames,frames,startSeconds:Math.max(0,start),semitones,
+      sourceAt:frame=>(source.seconds(destination.beats(start+frame/rate))-origin)*rate};
+  }
+  // Waveform-similarity overlap-add. Position follows musical beats, whereas
+  // the slope inside a grain determines pitch. Use one alignment per stereo
+  // pair. Read a bounded window of canonical 16-bit preview PCM at a time.
+  async function vocalFollowWav(blob,asset,plan,guard){
+    if(!plan.active)return blob;
+    const {sampleRate:rate,channels}=asset,{frames,inputFrames,sourceAt}=plan;
+    const speed=2**(plan.semitones/12),stride=channels*2;
+    if(blob.size!==44+inputFrames*stride||speed<.125||speed>8)throw Error('vocal-follow-range');
+    const hop=Math.round(rate*.018),radius=Math.round(rate*.009),step=Math.max(1,Math.round(rate/6000));
+    const fade=Float32Array.from({length:hop},(_,i)=>.5-.5*Math.cos(Math.PI*i/hop));
+    const header=await blob.slice(0,44).arrayBuffer(),view=new DataView(header),pieces=[header];
+    view.setUint32(4,36+frames*stride,true);view.setUint32(40,frames*stride,true);
+    const tail=new Float32Array(hop*channels);
+    for(let first=0;first<frames;){
+      guard();
+      const stop=Math.min(frames,first+hop*40),length=stop-first;
+      const left=Math.max(0,Math.floor(sourceAt(first))-radius-2);
+      const right=Math.min(inputFrames,Math.ceil(sourceAt(stop)+radius+2*hop*speed)+2);
+      const data=new DataView(await blob.slice(44+left*stride,44+right*stride).arrayBuffer());
+      guard();
+      function sample(x,c){
+        if(x<0||x>=inputFrames)return 0;
+        const k=Math.floor(x),i=(k-left)*stride+c*2,v=data.getInt16(i,true);
+        return k+1<inputFrames?v+(data.getInt16(i+stride,true)-v)*(x-k):v;
+      }
+      const output=new DataView(new ArrayBuffer(length*stride));
+      for(let at=first;at<stop;at+=hop){
+        const centre=sourceAt(at),available=Math.min(hop,stop-at);
+        let best=0,bestScore=-Infinity;
+        // Correlate on the louder channel of the preceding overlap; avoid
+        // bias from silence and keep transients close to their original beat.
+        if(at&&centre>=radius&&centre+radius+2*hop*speed<inputFrames){
+          let power=0,channel=0;
+          for(let c=0;c<channels;c++){
+            let energy=0;
+            for(let j=0;j<hop;j+=step)energy+=tail[j*channels+c]**2;
+            if(energy>power){power=energy;channel=c}
+          }
+          const score=shift=>{
+            let dot=0,energy=0;
+            for(let j=0;j<hop;j+=step){
+              const v=sample(centre+shift+j*speed,channel);
+              dot+=v*tail[j*channels+channel];energy+=v*v;
+            }
+            const value=dot/Math.sqrt(power*energy||1)-.025*(shift/radius)**2;
+            if(value>bestScore){best=shift;bestScore=value}
+          };
+          if(power>hop*16){
+            for(let d=-radius;d<=radius;d+=step)score(d);
+            const coarse=best;
+            for(let d=Math.max(-radius,coarse-step+1);d<=Math.min(radius,coarse+step-1);d++)score(d);
+          }
+        }
+        const pos=centre+best;
+        for(let j=0;j<available;j++)for(let c=0;c<channels;c++){
+          const v=sample(pos+j*speed,c),idx=j*channels+c;
+          const mixed=at?tail[idx]+fade[j]*(v-tail[idx]):v;
+          output.setInt16((at-first+j)*stride+c*2,Math.round(mixed),true);
+          tail[idx]=sample(pos+(hop+j)*speed,c);
+        }
+      }
+      pieces.push(output.buffer);first=stop;
+      if(root.setTimeout)await new Promise(resolve=>root.setTimeout(resolve,0));
+    }
+    guard();return new Blob(pieces,{type:'audio/wav'});
+  }
+  async function vocalFollowLayer(p,asset,edit,guard){
+    const plan=vocalFollowPlan(p,asset,edit);
+    if(!plan.active)return {...await vocalProcessTrimmedTake(p.projectId,asset.id,edit,guard),startSeconds:plan.startSeconds};
+    const {frames,startSeconds}=plan,{sampleRate}=asset;
+    if(frames>sampleRate*125||frames*asset.channels>VOCAL_EDIT_SAMPLE_LIMIT)throw Error('vocal-layer-capacity');
+    const r=await vocalRender(p.projectId,asset.id,edit,guard);
+    const channels=Array.from({length:asset.channels},()=>new Float32Array(frames));
+    let offset=0;
+    for await(const chunk of pcmDecodeWavStream(r.blob)){
+      guard();chunk.channels.forEach((samples,c)=>channels[c].set(samples,offset));offset+=chunk.channels[0].length;
+    }
+    if(offset!==frames)throw Error('vocal-follow-frame-mismatch');
+    return {frames,startSeconds,channels,sampleRate};
+  }
+  async function vocalRender(id,assetId,override,checkCurrent,targetSong){
     const p=state.projects.find(x=>x.projectId===id),baseline=JSON.stringify(p),asset=p?.longWavAssets?.find(x=>x.id===assetId),h=vocalHistory(asset),setting=override||h.edits[h.cursor];
     const guard=checkCurrent||(()=>{
       if(JSON.stringify(state.projects.find(x=>x.projectId===id))!==baseline)throw Error('vocal-render-stale');
     });
-    const startSeconds=vocalEditedStart(p,asset,setting);
+    const plan=vocalFollowPlan(p,asset,setting,targetSong||p),{frames,startSeconds}=plan;
+    const finish=async blob=>({blob:await vocalFollowWav(blob,asset,plan,guard),frames,setting,startSeconds,project:p});
     if(setting.regions?.length){
       const processed=await vocalProcessTrimmedTake(id,assetId,setting,guard),wav=vocalWav(processed.channels,processed.sampleRate);
-      return{blob:wav.blob,frames:wav.frames,setting,startSeconds,project:p};
+      return finish(wav.blob);
     }
     const file=await pcmLoadLongWav(id,assetId,guard);
     const blob=await vocalStreamPreview(file,asset,setting,guard);
-    return{blob,frames:setting.end-setting.first,setting,startSeconds,project:p};
+    return finish(blob);
   }
   async function vocalStreamPreview(file,asset,setting,guard){
     const pieces=[];let offset=0;for await(const chunk of pcmDecodeWavStream(file)){guard();if(chunk.sampleRate!==asset.sampleRate||chunk.channels.length!==asset.channels||offset+chunk.channels[0].length>asset.frames)throw Error('vocal-pcm-metadata-mismatch');const first=Math.max(0,setting.first-offset),end=Math.min(chunk.channels[0].length,setting.end-offset);if(end>first){const pcm={sampleRate:chunk.sampleRate,channels:chunk.channels.map(c=>c.slice(first,end).map(x=>x*Math.pow(10,setting.gainDb/20)))};pieces.push(pcmEncodeWav(pcm).slice(44))}offset+=chunk.channels[0].length}
@@ -4001,10 +4411,15 @@
   }
 
   async function vocalPlay(id,assetId,withMidi=false){
-    vocalPlaybackStop();const token=vocal.playGeneration;
-    try{const r=await vocalRender(id,assetId);if(token!==vocal.playGeneration)throw Error('vocal-play-cancelled');
+    if(vocalBusy())return {ok:false,error:'vocal-play-busy'};
+    pcmStop();longMixStop();vocalPlaybackStop();const token=vocal.playGeneration;
+    try{
       if(withMidi){
-        vocal.synth=root.MusicStudioAudio.createSynth();await vocal.synth.unlock();if(token!==vocal.playGeneration)throw Error('vocal-play-cancelled');
+        vocal.synth=root.MusicStudioAudio.createSynth();
+        if(!await vocal.synth.unlock()||token!==vocal.playGeneration)throw Error('vocal-play-cancelled');
+      }
+      const r=await vocalRender(id,assetId);if(token!==vocal.playGeneration)throw Error('vocal-play-cancelled');
+      if(withMidi){
         const ctx=vocal.synth.context,buffer=await ctx.decodeAudioData(await r.blob.arrayBuffer());if(token!==vocal.playGeneration)throw Error('vocal-play-cancelled');
         const source=ctx.createBufferSource(),start=ctx.currentTime+.08;source.buffer=buffer;source.connect(ctx.destination);vocal.source=source;
         const p=r.project;prepareInstruments(vocal.synth,p);vocal.synth.playTracks(p.midiData?.tracks||[],{ppq:p.midiData?.ppq||480,tempo:Number(p.musicalSettings?.bpm)||120,tempoMap:p.midiData?.tempoMap,startTick:0,startTime:start});source.onended=()=>{if(vocal.source===source)vocalPlaybackStop()};source.start(start+r.startSeconds);
@@ -4280,7 +4695,7 @@
     return `<details class="music-vocal-layers"><summary>Harmony / Double / Chorus（録音から別テイクを作成）</summary>
       <p>録音の保存済み編集を反映し、加工した声部を別テイクに保存します。長いテイクは125秒以内にトリムしてください。Harmonyは主旋律とコードに合わせて音程を選びます。半音数を指定して作ることもできます。</p>
       <form onsubmit="${handler}">
-        <label>加工元のテイク<select name="source" required ${disabled}>${takes.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></label>
+        <label>加工元のテイク<select name="source" required ${disabled}>${takes.map(a=>`<option value="${escapeHtml(a.id)}" ${a.id===vocalWorkspace(p).selectedAssetId?"selected":""}>${escapeHtml(a.name)}</option>`).join('')}</select></label>
         <label>加工する声部<select name="kind" ${disabled}>${Object.entries(vocalLayers).map(([key,layer])=>`<option value="${key}">${layer.label}</option>`).join('')}</select></label>
         <label>Harmonyの音程<select name="harmonyMode" ${disabled}><option value="chords">コードと主旋律に合わせる</option><option value="fixed">半音数を指定する</option></select></label>
         <label>Harmonyの移調（固定時の半音数）<input type="number" name="interval" min="-12" max="12" step="1" value="4" required ${disabled}></label>
@@ -4312,8 +4727,7 @@
         throw Error('Harmonyの移調は−12〜12の範囲で0以外の整数を指定してください。');
       const layer=vocalLayers[kind],source=project?.longWavAssets?.find(asset=>asset.id===sourceId);
       const settings=vocalHistory(source),edit=settings.edits[settings.cursor];
-      const {channels,sampleRate,frames}=await vocalProcessTrimmedTake(id,sourceId,edit,guard);
-      const start=vocalEditedStart(project,source,edit);
+      const {channels,sampleRate,frames,startSeconds:start}=await vocalFollowLayer(project,source,edit,guard);
       const chordHarmony=kind==='harmony'&&interval===null;
       const regions=chordHarmony?vocalHarmonyRegions(project,source,start,sampleRate,frames):null;
       const voices=chordHarmony?[]:kind==='harmony'?[{semitones:interval,delay:0}]:layer.voices;
@@ -4394,7 +4808,7 @@
       return{ok:false,error:error.message};
     }finally{requestPaint();}
   }
-  function vocalView(p,focused=false){const workspace=vocalWorkspace(p),takes=(p.longWavAssets||[]).filter(a=>a.vocalTake),visible=workspace.selectedAssetId?takes.filter(a=>a.id===workspace.selectedAssetId):takes;const preset=[...(p.longWavAssets||[])].reverse().find(a=>a.vocalTake?.recordingPlan)?.vocalTake.recordingPlan||{},id=escapeHtml(p.projectId),disabled=vocalBusy()?'disabled':'';const help=`<details class="music-vocal-help"><summary>Help（録音の使い方）</summary><p>ボーカル専用・PCM最大8分／互換録音最大120秒。PCM・互換録音は小分けに永続保存します。再起動後は未完了録音の「取得済み音声を復旧」を選んでください。保存完了前の末尾、OS・記憶装置で失われたデータ、互換録音の未完了コンテナは復旧できない場合があります。元データは保持します。長いテイクのカット・配置・音量・Mix保存に対応し、音程・長さ補正とCompは既存の容量上限があります。PCM録音対応時は非圧縮WAV、未対応時は圧縮録音をWAVに変換します。Stop後の「保存完了」を確認してください。モニターは既定でOFF。ヘッドホン使用時に録音中の入力音をONにできます。Full WAV Archiveで音声本体をバックアップします。</p></details>`;return `<section class="music-setting-section music-vocal-panel" aria-label="Vocal recording"><h2>Vocal Recording（ボーカル録音）</h2>${focused?'':help}${vocalRecoveryView(p)}<p role="status" aria-live="polite" data-vocal-status>${escapeHtml(vocal.message||vocal.phase)}</p><details class="music-vocal-capture" ${!takes.length||vocalBusy()?'open':''}><summary>Record（録音操作を開く）</summary>${focused?help:''}<div class="music-microphone-meter"><label for="musicMicInputMeter">マイク入力レベル</label><meter id="musicMicInputMeter" data-vocal-meter data-level="${vocalMicrophoneMeter(vocal.level).tone}" min="0" max="60" value="${vocalMicrophoneMeter(vocal.level).value}"></meter><output data-vocal-level>${vocalMicrophoneMeter(vocal.level).text}</output></div><label class="music-microphone-monitor"><input type="checkbox" onchange="MusicStudio.vocalMonitor(this.checked);if(MusicStudio.vocal.phase!=='recording')this.checked=false" ${vocal.phase!=='recording'?'disabled':''} ${vocal.monitorEnabled?'checked':''}>Monitor（ヘッドホンで入力試聴・-12dB）</label><form data-vocal-project="${id}" onsubmit="MusicStudio.vocalStartForm(event,'${id}')"><details class="music-vocal-record-settings" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Recording settings（録音設定）</summary><div class="music-vocal-record-grid"><label>Microphone（マイク）<select name="device" ${disabled}><option value="">Default（既定）</option>${vocalInputChoices(p,preset).map(d=>`<option value="${escapeHtml(d.id)}" ${preset.inputCompensation?.deviceId===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join('')}</select></label><button type="button" class="music-secondary" onclick="MusicStudio.vocalRefreshInputs()" ${disabled}>Refresh inputs（マイク一覧更新）</button><label>Lyrics track（歌詞トラック）<select name="lyricTrackId" ${disabled}><option value="">Off（表示しない）</option>${(p.midiData?.tracks||[]).filter(t=>lyricsSavedRows(p).some(r=>r.trackId===t.id&&!r.stale)).map(t=>`<option value="${escapeHtml(t.id)}" ${preset.lyricTrackId===t.id?'selected':''}>${escapeHtml(t.name||t.id)}</option>`).join('')}</select></label><label>Start tick（MIDI開始位置）<input name="tick" type="number" min="0" step="1" value="${preset.startTick||0}" ${disabled}></label><label>Latency ms（録音の遅延補正）<input name="latency" type="number" step="any" min="-2000" max="2000" value="${preset.latencyMs??0}" ${disabled}></label><label><input type="checkbox" name="useInputProfile" ${preset.useInputProfile!==false?'checked':''} ${disabled}>Use saved input（同じ入力の保存補正を使う）</label><button type="button" class="music-secondary" onclick="MusicStudio.vocalInputProfileForm(this,'${id}')" ${disabled}>Save input（選択マイクの補正を保存）</button><label>Punch end tick（区間録音の終了・空欄は通常）<input name="endTick" type="number" min="1" step="1" value="${preset.endTick??''}" ${disabled}></label><label>Count-in beats（録音前の拍数）<input name="countIn" type="number" min="0" max="16" step="1" value="${preset.countInBeats||0}" ${disabled}></label><label>Transport tick（伴奏再生の開始位置）<input name="transportTick" type="number" min="0" step="1" value="${preset.transportTick||0}" ${disabled}></label><label><input name="accompaniment" type="checkbox" ${preset.accompaniment?'checked':''} ${disabled}>MIDI accompaniment（録音中の伴奏・ヘッドホン使用）</label><label>Cycles（繰り返し回数・毎回保存）<input name="cycles" type="number" min="1" max="8" step="1" value="${preset.cycles||1}" ${disabled}></label><label><input name="gapless" type="checkbox" ${preset.gapless?'checked':''} ${disabled}>Continuous takes（2回以上・切れ目なく連続収録・PCM合計8分／互換録音120秒以内）</label><p>連続収録は同じマイク接続で全回を録り、停止後に区間ごとのテイクを保存します。途中Stopは収録済み区間も保持します。未選択時は各回保存後に再開します。終了tickが必要です。</p></div>${vocalLoopbackView(disabled)}${vocalInputProfilesView(p)}</details><div class="music-vocal-record-actions"><button class="music-primary" ${disabled}>Record Vocal（録音開始）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalStop()" ${!['permission','armed','recording','paused'].includes(vocal.phase)?'disabled':''}>Stop / Save（停止・保存）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalPause()" ${vocal.phase!=='recording'||vocal.transportEnabled?'disabled':''}>Pause Vocal（録音一時停止）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalResume()" ${vocal.phase!=='paused'?'disabled':''}>Resume Vocal（録音再開）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalSave()" ${vocal.phase!=='pending'?'disabled':''}>Retry Save（保存再試行）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalDiscard()" ${['saving','stopping'].includes(vocal.phase)?'disabled':''}>Discard pending（未保存取消）</button></div></form></details>${vocalLyricView(p,focused)}${vocalWorkspaceView(p)}${vocalLayerView(p,takes,disabled)}${visible.map(a=>{try{const h=vocalHistory(a),s=h.edits[h.cursor],key=escapeHtml(a.id);return `<article data-vocal-take="${key}"><h3>${escapeHtml(a.name)}</h3>${a.vocalTake.cycle?`<p data-vocal-cycle>Cycle ${a.vocalTake.cycle.index}/${a.vocalTake.cycle.total} / Group ${escapeHtml(a.vocalTake.cycle.groupId)}</p>`:''}<svg style="touch-action:none" onpointerdown="MusicStudio.vocalWaveDown(event,'${id}','${key}')" role="img" aria-label="Recorded waveform" viewBox="0 0 240 60" width="100%" height="60">${vocalWaveOverlay(p,a)}<path stroke="#ffd966" fill="none" d="${a.vocalTake.waveform.map((x,i)=>`M${i} ${30-x*29}V${30+x*29}`).join(' ')}"/></svg><p>${(a.frames/a.sampleRate).toFixed(2)}s / ${a.sampleRate}Hz / ${a.channels}ch / ${escapeHtml(a.vocalTake.captureMime)} / clipping ${a.vocalTake.clippedSamples} samples</p><form onsubmit="MusicStudio.vocalEditForm(event,'${id}','${key}')"><label>Trim start seconds（カット開始）<input type="number" name="first" step="any" min="0" value="${s.first/a.sampleRate}" ${disabled}></label><label>Trim end seconds（カット終了）<input type="number" name="end" step="any" value="${s.end/a.sampleRate}" ${disabled}></label><label>Gain dB（音量）<input type="number" name="gain" min="-24" max="12" step="any" value="${s.gainDb}" ${disabled}></label><label>Start tick（配置）<input type="number" name="tick" min="0" value="${s.startTick}" ${disabled}></label><label>Latency ms（手動補正）<input type="number" name="latency" min="-2000" max="2000" step="any" value="${s.latencyMs}" ${disabled}></label><button class="music-primary" ${disabled}>Save Vocal Edit（編集保存）</button></form><button type="button" class="music-secondary" onclick="MusicStudio.vocalNormalizePreview('${id}','${key}')" ${disabled}>Peak Normalize（ピークを−1 dBFSに揃える）</button>${vocalReplacementView(p,a)}${vocalAdvancedView(p,a)}<div class="music-form-actions"><button class="music-secondary" onclick="MusicStudio.vocalPlay('${id}','${key}')" ${disabled}>Play Vocal（再生）</button><button class="music-secondary" onclick="MusicStudio.vocalPlay('${id}','${key}',true)" ${disabled}>Play with MIDI（伴奏同期）</button><button class="music-secondary" onclick="MusicStudio.vocalPlaybackStop()">Stop Vocal（再生停止）</button><button class="music-secondary" onclick="MusicStudio.vocalEdit('${id}','${key}',null,-1)" ${disabled||h.cursor===0?'disabled':''}>Undo Vocal（元に戻す）</button><button class="music-secondary" onclick="MusicStudio.vocalEdit('${id}','${key}',null,1)" ${disabled||h.cursor===h.edits.length-1?'disabled':''}>Redo Vocal（やり直す）</button><button class="music-secondary" onclick="MusicStudio.vocalExport('${id}','${key}')" ${disabled}>Export Vocal WAV（音声を書出し）</button><button class="music-secondary" onclick="MusicStudio.vocalTimelineExport('${id}','${key}')" ${disabled}>Timeline WAV（曲先頭から同期書出し）</button><button class="music-secondary" onclick="MusicStudio.vocalPublishForMix('${id}','${key}')" ${disabled}>Prepare Vocal Mix（編集済み音声を保存）</button></div></article>`}catch(e){return `<p>${escapeHtml(e.message)}</p>`}}).join('')}<details class="music-vocal-comp-fold" onkeydown="MusicStudio.vocalDisclosureKey(event,this)" ${vocalCompExpanded.has(p.projectId)?'open':''} ontoggle="${escapeHtml(`if(this.isConnected)MusicStudio.vocalCompToggle(${JSON.stringify(p.projectId)},this.open)`)}"><summary>Take Comp（テイクの組合せ）</summary>${vocalCompView(p)}</details></section>`}
+  function vocalView(p,focused=false){const workspace=vocalWorkspace(p),takes=(p.longWavAssets||[]).filter(a=>a.vocalTake),visible=workspace.selectedAssetId?takes.filter(a=>a.id===workspace.selectedAssetId):takes;const preset=[...(p.longWavAssets||[])].reverse().find(a=>a.vocalTake?.recordingPlan)?.vocalTake.recordingPlan||{},id=escapeHtml(p.projectId),disabled=vocalBusy()?'disabled':'';const help=`<details class="music-vocal-help"><summary>Help（録音の使い方）</summary><p>ボーカル専用・PCM最大8分／互換録音最大120秒。PCM・互換録音は小分けに永続保存します。再起動後は未完了録音の「取得済み音声を復旧」を選んでください。保存完了前の末尾、OS・記憶装置で失われたデータ、互換録音の未完了コンテナは復旧できない場合があります。元データは保持します。長いテイクのカット・配置・音量・Mix保存に対応し、音程・長さ補正とCompは既存の容量上限があります。PCM録音対応時は非圧縮WAV、未対応時は圧縮録音をWAVに変換します。Stop後の「保存完了」を確認してください。モニターは既定でOFF。ヘッドホン使用時に録音中の入力音をONにできます。Full WAV Archiveで音声本体をバックアップします。</p></details>`;return `<section class="music-setting-section music-vocal-panel" aria-label="Vocal recording"><h2>Vocal Recording（ボーカル録音）</h2>${focused?'':help}${vocalRecoveryView(p)}<p role="status" aria-live="polite" data-vocal-status>${escapeHtml(vocal.message||vocal.phase)}</p><details class="music-vocal-capture" ${!takes.length||vocalBusy()?'open':''}><summary>Record（録音操作を開く）</summary>${focused?help:''}<div class="music-microphone-meter"><label for="musicMicInputMeter">マイク入力レベル</label><meter id="musicMicInputMeter" data-vocal-meter data-level="${vocalMicrophoneMeter(vocal.level).tone}" min="0" max="60" value="${vocalMicrophoneMeter(vocal.level).value}"></meter><output data-vocal-level>${vocalMicrophoneMeter(vocal.level).text}</output></div><label class="music-microphone-monitor"><input type="checkbox" onchange="MusicStudio.vocalMonitor(this.checked);if(MusicStudio.vocal.phase!=='recording')this.checked=false" ${vocal.phase!=='recording'?'disabled':''} ${vocal.monitorEnabled?'checked':''}>Monitor（ヘッドホンで入力試聴・-12dB）</label><form data-vocal-project="${id}" onsubmit="MusicStudio.vocalStartForm(event,'${id}')"><details class="music-vocal-record-settings" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Recording settings（録音設定）</summary><div class="music-vocal-record-grid"><label>Microphone（マイク）<select name="device" ${disabled}><option value="">Default（既定）</option>${vocalInputChoices(p,preset).map(d=>`<option value="${escapeHtml(d.id)}" ${preset.inputCompensation?.deviceId===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join('')}</select></label><button type="button" class="music-secondary" onclick="MusicStudio.vocalRefreshInputs()" ${disabled}>Refresh inputs（マイク一覧更新）</button><label>Lyrics track（歌詞トラック）<select name="lyricTrackId" ${disabled}><option value="">Off（表示しない）</option>${(p.midiData?.tracks||[]).filter(t=>lyricsSavedRows(p).some(r=>r.trackId===t.id&&!r.stale)).map(t=>`<option value="${escapeHtml(t.id)}" ${preset.lyricTrackId===t.id?'selected':''}>${escapeHtml(t.name||t.id)}</option>`).join('')}</select></label><label>Start tick（MIDI開始位置）<input name="tick" type="number" min="0" step="1" value="${preset.startTick||0}" ${disabled}></label><label>Latency ms（録音の遅延補正）<input name="latency" type="number" step="any" min="-2000" max="2000" value="${preset.latencyMs??0}" ${disabled}></label><label><input type="checkbox" name="useInputProfile" ${preset.useInputProfile!==false?'checked':''} ${disabled}>Use saved input（同じ入力の保存補正を使う）</label><button type="button" class="music-secondary" onclick="MusicStudio.vocalInputProfileForm(this,'${id}')" ${disabled}>Save input（選択マイクの補正を保存）</button><label>Punch end tick（区間録音の終了・空欄は通常）<input name="endTick" type="number" min="1" step="1" value="${preset.endTick??''}" ${disabled}></label><label>Count-in beats（録音前の拍数）<input name="countIn" type="number" min="0" max="16" step="1" value="${preset.countInBeats||0}" ${disabled}></label><label>Transport tick（伴奏再生の開始位置）<input name="transportTick" type="number" min="0" step="1" value="${preset.transportTick||0}" ${disabled}></label><label><input name="accompaniment" type="checkbox" ${preset.accompaniment?'checked':''} ${disabled}>MIDI accompaniment（録音中の伴奏・ヘッドホン使用）</label><label>Cycles（繰り返し回数・毎回保存）<input name="cycles" type="number" min="1" max="8" step="1" value="${preset.cycles||1}" ${disabled}></label><label><input name="gapless" type="checkbox" ${preset.gapless?'checked':''} ${disabled}>Continuous takes（2回以上・切れ目なく連続収録・PCM合計8分／互換録音120秒以内）</label><p>連続収録は同じマイク接続で全回を録り、停止後に区間ごとのテイクを保存します。途中Stopは収録済み区間も保持します。未選択時は各回保存後に再開します。終了tickが必要です。</p></div>${vocalLoopbackView(disabled)}${vocalInputProfilesView(p)}</details><div class="music-vocal-record-actions"><button class="music-primary" ${disabled}>Record Vocal（録音開始）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalStop()" ${!['permission','armed','recording','paused'].includes(vocal.phase)?'disabled':''}>Stop / Save（停止・保存）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalPause()" ${vocal.phase!=='recording'||vocal.transportEnabled?'disabled':''}>Pause Vocal（録音一時停止）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalResume()" ${vocal.phase!=='paused'?'disabled':''}>Resume Vocal（録音再開）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalSave()" ${vocal.phase!=='pending'?'disabled':''}>Retry Save（保存再試行）</button><button type="button" class="music-secondary" onclick="MusicStudio.vocalDiscard()" ${['saving','stopping'].includes(vocal.phase)?'disabled':''}>Discard pending（未保存取消）</button></div></form></details>${vocalLyricView(p,focused)}${vocalWorkspaceView(p)}${focused?consoleView(p,'vocal'):''}${vocalLayerView(p,takes,disabled)}${visible.map(a=>{try{const h=vocalHistory(a),s=h.edits[h.cursor],key=escapeHtml(a.id);return `<article data-vocal-take="${key}"><h3>${escapeHtml(a.name)}</h3>${a.vocalTake.cycle?`<p data-vocal-cycle>Cycle ${a.vocalTake.cycle.index}/${a.vocalTake.cycle.total} / Group ${escapeHtml(a.vocalTake.cycle.groupId)}</p>`:''}<svg style="touch-action:none" onpointerdown="MusicStudio.vocalWaveDown(event,'${id}','${key}')" role="img" aria-label="Recorded waveform" viewBox="0 0 240 60" width="100%" height="60">${vocalWaveOverlay(p,a)}<path stroke="#ffd966" fill="none" d="${a.vocalTake.waveform.map((x,i)=>`M${i} ${30-x*29}V${30+x*29}`).join(' ')}"/></svg><p>${(a.frames/a.sampleRate).toFixed(2)}s / ${a.sampleRate}Hz / ${a.channels}ch / ${escapeHtml(a.vocalTake.captureMime)} / clipping ${a.vocalTake.clippedSamples} samples</p><form onsubmit="MusicStudio.vocalEditForm(event,'${id}','${key}')"><label>Trim start seconds（カット開始）<input type="number" name="first" step="any" min="0" value="${s.first/a.sampleRate}" ${disabled}></label><label>Trim end seconds（カット終了）<input type="number" name="end" step="any" value="${s.end/a.sampleRate}" ${disabled}></label><label>Gain dB（音量）<input type="number" name="gain" min="-24" max="12" step="any" value="${s.gainDb}" ${disabled}></label><label>Start tick（配置）<input type="number" name="tick" min="0" value="${s.startTick}" ${disabled}></label><label>Latency ms（手動補正）<input type="number" name="latency" min="-2000" max="2000" step="any" value="${s.latencyMs}" ${disabled}></label><button class="music-primary" ${disabled}>Save Vocal Edit（編集保存）</button></form><button type="button" class="music-secondary" onclick="MusicStudio.vocalNormalizePreview('${id}','${key}')" ${disabled}>Peak Normalize（ピークを−1 dBFSに揃える）</button>${vocalReplacementView(p,a)}${vocalAdvancedView(p,a)}<div class="music-form-actions"><button class="music-secondary" onclick="MusicStudio.vocalPlay('${id}','${key}')" ${disabled}>Play Vocal（再生）</button><button class="music-secondary" onclick="MusicStudio.vocalPlay('${id}','${key}',true)" ${disabled}>Play with MIDI（伴奏同期）</button><button class="music-secondary" onclick="MusicStudio.vocalPlaybackStop()">Stop Vocal（再生停止）</button><button class="music-secondary" onclick="MusicStudio.vocalEdit('${id}','${key}',null,-1)" ${disabled||h.cursor===0?'disabled':''}>Undo Vocal（元に戻す）</button><button class="music-secondary" onclick="MusicStudio.vocalEdit('${id}','${key}',null,1)" ${disabled||h.cursor===h.edits.length-1?'disabled':''}>Redo Vocal（やり直す）</button><button class="music-secondary" onclick="MusicStudio.vocalExport('${id}','${key}')" ${disabled}>Export Vocal WAV（音声を書出し）</button><button class="music-secondary" onclick="MusicStudio.vocalTimelineExport('${id}','${key}')" ${disabled}>Timeline WAV（曲先頭から同期書出し）</button><button class="music-secondary" onclick="MusicStudio.vocalPublishForMix('${id}','${key}')" ${disabled}>Prepare Vocal Mix（編集済み音声を保存）</button></div></article>`}catch(e){return `<p>${escapeHtml(e.message)}</p>`}}).join('')}<details class="music-vocal-comp-fold" onkeydown="MusicStudio.vocalDisclosureKey(event,this)" ${vocalCompExpanded.has(p.projectId)?'open':''} ontoggle="${escapeHtml(`if(this.isConnected)MusicStudio.vocalCompToggle(${JSON.stringify(p.projectId)},this.open)`)}"><summary>Take Comp（テイクの組合せ）</summary>${vocalCompView(p)}</details></section>`}
 
   // Long WAV settings are additive project metadata; original authenticated bytes never change.
   const longMix={candidate:null,generation:0,audio:null,url:null};
@@ -4984,14 +5398,14 @@
   const PRODUCTION_MODES=[
     ['midi','MIDI','音符編集'],['assistant','AI','AI作曲'],['lyrics','Lyrics','歌詞・歌声'],
     ['vocal','Vocal','録音・編集'],['mix','Mix','ミックス'],['master','Mastering','仕上げ'],
-    ['long-master','Long WAV','長時間仕上げ'],['export','Export','書き出し']
+    ['long-master','Long WAV','長時間仕上げ']
   ];
   function productionNavigation(route){
     const prefixes=['mixing-export','mixing-long-master','mixing-master','mixing-workspace','vocal','mixing','lyrics-notes'];
     const prefix=prefixes.find(name=>route.startsWith(HOME_ROUTE+'/'+name+'/'));
     const id=prefix?decodeURIComponent(route.slice((HOME_ROUTE+'/'+prefix+'/').length)):midiEditorId(route)||parseEditId(route);
     if(!id||!state.projects.some(p=>p.projectId===id))return '';
-    const mode=PRODUCTION_MODES.find(([action])=>workActionTarget(action,id)?.route===route);
+    const mode=prefix==='mixing-export'?['export','Export','書き出し']:PRODUCTION_MODES.find(([action])=>workActionTarget(action,id)?.route===route);
     const buttons=PRODUCTION_MODES.map(([action,label,description])=>{
       const active=mode?.[0]===action;
       return `<button type="button" class="${active?'music-primary':'music-secondary'}" aria-label="${label}（${description}）"${active?' aria-current="page"':''} onclick="${escapeHtml(`MusicStudio.productionOpenAction(${JSON.stringify(action)},${JSON.stringify(id)})`)}">${label}</button>`;
@@ -5095,11 +5509,16 @@
   ${settingSection('experimental','詳細設定',`<p>将来機能用です。販売版で不安定機能を誤って有効化しないため、すべて無効です。</p>${toggle('experimental.enabled','実験機能',false,'現在は変更できません',true)}`)}
   ${plannerSettingsView()}
   <div class="music-sticky-actions"><button class="music-primary" type="submit">変更を保存</button><button class="music-secondary" type="button" onclick="MusicStudio.discardSettings()">変更を破棄</button><button class="music-secondary" type="button" onclick="MusicStudio.resetSettings()">初期値に戻す</button><button class="music-secondary" type="button" onclick="MusicStudio.exportSettings()">設定を書き出す</button><input id="musicSettingsImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.importSettingsFile(this.files[0]);this.value=''"><button class="music-secondary" type="button" onclick="document.querySelector('#musicSettingsImport').click()">設定を読み込む</button></div></form>${productionManagementView()}</div></div></main>`}
-  function backupView(){const archive=archiveTransfer.preview;const preview=state.backupPreview;const automatic=state.autoBackups.map(item=>`<article class="music-auto-backup-row"><div><b>${formatDate(item.createdAt)}</b><small>プロジェクト ${item.snapshot?.projects?.length||0}件${item.archive?' · 元ファイル本体を含む':''} · ${escapeHtml(item.sizeLabel||'容量不明')}</small></div><button class="music-secondary" onclick="MusicStudio.restoreAutoBackup('${escapeHtml(item.backupId)}')">この自動バックアップを復元</button></article>`).join('')||'<p class="music-empty">自動バックアップはまだありません。</p>';return `<main class="music-studio-shell music-settings-page" aria-labelledby="musicBackupTitle">${flowNavigation('Music Studio設定','MusicStudio.goSettings()','プロジェクト一覧','MusicStudio.goProjects()')}${noticeView()}<header class="music-page-header"><p class="music-kicker">Local JSON backup（端末内JSONバックアップ）</p><h1 id="musicBackupTitle">Music Studioバックアップ</h1><p>制作中は端末内に保存します。日常はiCloudへ、定期的に外付けSSDへFull WAV Archiveを書き出します。</p><p>対象：設定1件、プロジェクト${state.projects.length}件、参照ファイルのメタ情報。JSONには外部ファイル本体を含みません。長時間WAVがある場合はWAVアーカイブで保存します。</p></header><section class="music-setting-section"><h2>手動バックアップを書き出す</h2><p>Full WAV Archive（元ファイル・プロジェクト・設定）：外部参照ファイルがある場合は完全性を保証できないため中止します。復元は既存曲を残して追加し、設定を復元します。</p><button class="music-primary" onclick="MusicStudio.exportLongWavArchive()">Full WAV Archive（完全保存）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportLongWavArchive(true)">iCloud・外付けSSDなどに保存</button>':''}<label>Restore Archive（アーカイブを復元）<input type="file" accept=".nova" onchange="MusicStudio.previewLongWavArchive(this.files[0]);this.value=''"></label>${archiveTransfer.busy?'<p role="status">アーカイブの検証・保存中です。</p><button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button>':''}${archive?`<div class="music-backup-preview" role="status"><h3>Archive Preview（復元前の確認）</h3><p>プロジェクト ${archive.projectCount}件 / 元ファイル ${archive.assetCount}件 / ${(archive.size/1048576).toFixed(2)} MiB</p><label><input id="archiveRestoreSettings" type="checkbox" onchange="MusicStudio.setArchiveRestoreSettings(this.checked)"${archive.restoreSettings===false?'':' checked'}> 設定も復元する</label><p>保存済みWAVを検証済みです。既存曲を残し、新しいIDで追加します。${archive.preservedRecordings?`破損・欠落を保持した未完了録音 ${archive.preservedRecordings}件を含みます。音声修復の保証ではありません。`:""}</p>${archive.priorRestores.length?`<p>同じアーカイブの復元履歴が見つかりました。</p><ul>${archive.priorRestores.map(project=>`<li>${escapeHtml(project.projectName)}</li>`).join('')}</ul><button class="music-primary" onclick="MusicStudio.restorePreviewedArchive(true)">別のコピーを追加して復元</button>`:'<button class="music-primary" onclick="MusicStudio.restorePreviewedArchive()">内容を確認して復元</button>'}<button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button></div>`:''}<p>既存データを変更せず、Music Studio全体をVersion 1 JSONへまとめます。手動ファイルは自動整理の対象外です。</p><button class="music-primary" onclick="MusicStudio.exportBackup()">Backup（曲に合わせて書き出す）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportBackup(false,true)">保存先を選んでバックアップ</button>':''}</section><section class="music-setting-section"><h2>バックアップを検証・復元</h2><input id="musicBackupImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.previewBackupFile(this.files[0]);this.value=''"><button class="music-secondary" onclick="document.querySelector('#musicBackupImport').click()">バックアップJSONを選択</button>${preview?`<div class="music-backup-preview" role="status"><h3>復元前の概要</h3><p>作成：${formatDate(preview.metadata.createdAt)} / プロジェクト ${preview.projects.length}件 / 参照 ${preview.references?.length||0}件</p><label><input id="restoreSettings" type="checkbox" checked> 設定を復元</label><label><input id="restoreProjects" type="checkbox" checked> プロジェクトを追加・統合</label><p>同じIDは新しいIDで追加します。全項目を検査し、不正な項目があれば復元全体を中止します。外部ファイル本体は別途再選択が必要です。既存データは削除・上書きせず、復元前に現在状態を安全コピーとしてダウンロードします。</p><button class="music-primary" onclick="MusicStudio.restorePreviewedBackup()">内容を確認して復元</button><button class="music-secondary" onclick="MusicStudio.clearBackupPreview()">キャンセル</button></div>`:''}</section><section class="music-setting-section"><div class="music-section-heading"><div><h2>端末内の自動バックアップ</h2><p>Music Studioを開いた時だけ期限を確認します。バックグラウンド常駐は行いません。</p></div><button class="music-secondary" onclick="MusicStudio.checkAutoBackupNow()">期限を確認</button></div><div class="music-auto-backup-list">${automatic}</div></section></main>`}
+  function backupView(){const archive=archiveTransfer.preview;const preview=state.backupPreview;const automatic=state.autoBackups.map(item=>`<article class="music-auto-backup-row"><div><b>${formatDate(item.createdAt)}</b><small>プロジェクト ${item.snapshot?.projects?.length||0}件${item.archive?' · 元ファイル本体を含む':''} · ${escapeHtml(item.sizeLabel||'容量不明')}</small></div><button class="music-secondary" onclick="MusicStudio.restoreAutoBackup('${escapeHtml(item.backupId)}')">この自動バックアップを復元</button></article>`).join('')||'<p class="music-empty">自動バックアップはまだありません。</p>';return `<main class="music-studio-shell music-settings-page" aria-labelledby="musicBackupTitle">${flowNavigation('Music Studio設定','MusicStudio.goSettings()','プロジェクト一覧','MusicStudio.goProjects()')}${noticeView()}<header class="music-page-header"><p class="music-kicker">Local JSON backup（端末内JSONバックアップ）</p><h1 id="musicBackupTitle">Music Studioバックアップ</h1><p>制作中は端末内に保存します。日常はiCloudへ、定期的に外付けSSDへFull WAV Archiveを書き出します。</p><p>対象：設定1件、プロジェクト${state.projects.length}件、参照ファイルのメタ情報。JSONには外部ファイル本体を含みません。長時間WAVがある場合はWAVアーカイブで保存します。</p></header><section class="music-setting-section"><h2>手動バックアップを書き出す</h2><p>Full WAV Archive（元ファイル・プロジェクト・設定）：外部参照ファイルがある場合は完全性を保証できないため中止します。復元は既存曲を残して別の曲として追加します。設定の復元は選択できます。</p><button class="music-primary" onclick="MusicStudio.exportLongWavArchive()">Full WAV Archive（完全保存）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportLongWavArchive(true)">iCloud・外付けSSDなどに保存</button>':''}<label>Restore Archive（アーカイブを復元）<input type="file" accept=".nova" onchange="MusicStudio.previewLongWavArchive(this.files[0]);this.value=''"></label>${archiveTransfer.busy?'<p role="status">アーカイブの検証・保存中です。</p><button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button>':''}${archive?`<div class="music-backup-preview" role="status"><h3>Archive Preview（復元前の確認）</h3><p>プロジェクト ${archive.projectCount}件 / 元ファイル ${archive.assetCount}件 / ${(archive.size/1048576).toFixed(2)} MiB</p>${archiveReviewDetails(archive)}<label><input id="archiveRestoreSettings" type="checkbox" onchange="MusicStudio.setArchiveRestoreSettings(this.checked)"${archive.restoreSettings===false?'':' checked'}> 設定も復元する</label><p>保存済みWAVを検証済みです。既存曲を残し、新しいIDで追加します。${archive.preservedRecordings?`破損・欠落を保持した未完了録音 ${archive.preservedRecordings}件を含みます。音声修復の保証ではありません。`:""}</p>${archive.priorRestores.length?`<p>同じアーカイブの復元履歴が見つかりました。</p><ul>${archive.priorRestores.map(project=>`<li>${escapeHtml(project.projectName)}</li>`).join('')}</ul><button class="music-primary" onclick="MusicStudio.restorePreviewedArchive(true)">別のコピーを追加して復元</button>`:'<button class="music-primary" onclick="MusicStudio.restorePreviewedArchive()">内容を確認して復元</button>'}<button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">キャンセル</button></div>`:''}<p>既存データを変更せず、Music Studio全体をVersion 1 JSONへまとめます。手動ファイルは自動整理の対象外です。</p><button class="music-primary" onclick="MusicStudio.exportBackup()">Backup（曲に合わせて書き出す）</button>${typeof root.showSaveFilePicker==='function'?'<button type="button" class="music-secondary" onclick="MusicStudio.exportBackup(false,true)">保存先を選んでバックアップ</button>':''}</section><section class="music-setting-section"><h2>バックアップを検証・復元</h2><input id="musicBackupImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.previewBackupFile(this.files[0]);this.value=''"><button class="music-secondary" onclick="document.querySelector('#musicBackupImport').click()">バックアップJSONを選択</button>${preview?`<div class="music-backup-preview" role="status"><h3>復元前の概要</h3><p>作成：${formatDate(preview.metadata.createdAt)} / プロジェクト ${preview.projects.length}件 / 参照 ${preview.references?.length||0}件</p><label><input id="restoreSettings" type="checkbox" checked> 設定を復元</label><label><input id="restoreProjects" type="checkbox" checked> プロジェクトを追加・統合</label><p>同じIDは新しいIDで追加します。全項目を検査し、不正な項目があれば復元全体を中止します。外部ファイル本体は別途再選択が必要です。既存データは削除・上書きせず、復元前に現在状態を安全コピーとしてダウンロードします。</p><button class="music-primary" onclick="MusicStudio.restorePreviewedBackup()">内容を確認して復元</button><button class="music-secondary" onclick="MusicStudio.clearBackupPreview()">キャンセル</button></div>`:''}</section><section class="music-setting-section"><div class="music-section-heading"><div><h2>端末内の自動バックアップ</h2><p>Music Studioを開いた時だけ期限を確認します。バックグラウンド常駐は行いません。</p></div><button class="music-secondary" onclick="MusicStudio.checkAutoBackupNow()">期限を確認</button></div><div class="music-auto-backup-list">${automatic}</div></section></main>`}
   function selectedMidiProject(){const last=getLastProject();return state.projects.find(project=>project.projectId===last)||state.projects.find(project=>project.midiData)||state.projects[0]||null}
   const MIDI_EXPORT_SCOPES={melody:'Melody',drums:'Drums',bass:'Bass',all:'All'};
   function currentMidiExportProject(projectId=''){const targetId=projectId||state.midiEditor?.projectId||getLastProject(),project=state.projects.find(item=>item.projectId===targetId)||selectedMidiProject();return project&&state.midiEditor?.projectId===project.projectId?{...project,midiData:clone(state.midiEditor.midiData)}:project}
-  function midiExportInput(project,scope='all'){if(!project?.midiData)return null;const normalized=root.MusicStudioEditor?.normalizeMidiData?root.MusicStudioEditor.normalizeMidiData(project.midiData,project):clone(project.midiData),tracks=(normalized.tracks||[]).map((track,index)=>{if(track.part)return track;const name=String(track.name||'').toLowerCase(),part=track.roleAssignment?null:track.channel===10||/drum|ドラム/.test(name)?'drums':/bass|ベース/.test(name)?'bass':index===0?'melody':null;return part?{...track,part}:track}).filter(track=>scope==='all'||track.part===scope);return{...clone(normalized),tracks:tracks.map(clone)}}
+  function midiExportInput(project,scope='all'){if(!project?.midiData)return null;const normalized=root.MusicStudioEditor?.normalizeMidiData?root.MusicStudioEditor.normalizeMidiData(project.midiData,project):clone(project.midiData),tracks=(normalized.tracks||[]).map((track,index)=>{if(track.part)return track;const name=String(track.name||'').toLowerCase(),part=track.roleAssignment?null:track.channel===10||/drum|ドラム/.test(name)?'drums':/bass|ベース/.test(name)?'bass':index===0?'melody':null;return part?{...track,part}:track}).filter(track=>scope==='all'||track.part===scope);
+    if(Array.isArray(normalized.editor?.trackOrder)){
+      const ranks=new Map(normalized.editor.trackOrder.map((id,i)=>[id,i]));
+      tracks.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity));
+    }
+    return{...clone(normalized),tracks:tracks.map(clone)}}
   function midiExportTrackInput(project,trackId){const input=midiExportInput(project,'all');if(!input||typeof trackId!=='string'||!trackId.trim())return input?{...input,tracks:[]}:null;const track=input.tracks.find(item=>item?.id===trackId);return{...input,tracks:track?[clone(track)]:[]}}
   function midiExportSummary(project,scope='all',trackId=''){const midi=root.MusicStudioMidi,track=scope==='track'?project?.midiData?.tracks?.find(item=>item?.id===trackId):null,label=scope==='track'?String(track?.name||'Current-Track'):MIDI_EXPORT_SCOPES[scope]||MIDI_EXPORT_SCOPES.all;if(!project||!midi)return{project,scope,trackId,label,validation:{ok:false,errors:[!project?'プロジェクトが選択されていません。':'MIDI生成モジュールを読み込めません。'],warnings:[],trackCount:0,noteCount:0}};const input=scope==='track'?midiExportTrackInput(project,trackId):midiExportInput(project,scope),validation=midi.validateMidiProjectData(input),filename=scope==='track'?`${safeFileName(project.projectName,80,'Music-Studio')}_${safeFileName(label,80,'Current-Track')}.mid`:`${safeFileName(project.projectName,100,'Music-Studio')}_${label}.mid`;return{project,scope,trackId,label,input,validation,filename}}
   function exportPreviewHtml(summary){const p=summary.project,v=summary.validation;if(!p)return`<p class="music-empty">プロジェクトが選択されていません。先にプロジェクトを作成または開いてください。</p>`;const d=summary.input||{},ts=d.timeSignature||p.musicalSettings?.timeSignature||{};return`<dl class="music-info-list"><div><dt>対象</dt><dd>${escapeHtml(p.projectName)} / ${escapeHtml(summary.label)}</dd></div><div><dt>曲名</dt><dd>${escapeHtml(p.songTitle||'未設定')}</dd></div><div><dt>MIDI Type（MIDI形式）</dt><dd>Type 1（正式対応）</dd></div><div><dt>BPM / 拍子 / PPQ</dt><dd>${escapeHtml(d.tempo??'—')} / ${escapeHtml(`${ts.numerator||'—'}/${ts.denominator||'—'}`)} / ${escapeHtml(d.ppq??'—')}</dd></div><div><dt>トラック / ノート</dt><dd>${v.trackCount} / ${v.noteCount}</dd></div><div><dt>トラック名 / channel</dt><dd>${(v.data?.tracks||[]).filter(track=>track.notes.length).map(track=>`${escapeHtml(track.name)}（${track.channel}）`).join('<br>')||'—'}</dd></div><div><dt>予定ファイル名</dt><dd class="music-break">${escapeHtml(summary.filename)}</dd></div></dl>${v.warnings.length?`<div class="music-validation is-warning"><b>警告</b><ul>${v.warnings.map(item=>`<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`:''}${v.errors.length?`<div class="music-validation is-error" role="alert"><b>エラー</b><ul>${v.errors.map(item=>`<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`:''}<div class="music-export-actions">${Object.entries(MIDI_EXPORT_SCOPES).map(([scope,label])=>{const scoped=midiExportSummary(p,scope);return`<button class="${scope==='all'?'music-primary':'music-secondary'}" type="button" ${scoped.validation.ok&&!state.midiExporting?'':`disabled`} onclick="MusicStudio.performMidiExport('${scope}','${escapeHtml(p.projectId)}')">${state.midiExporting?'書き出し中…':`${label} MIDI`}</button>`}).join('')}<button class="music-secondary" type="button" onclick="MusicStudio.goSettings()">設定を開く</button><button class="music-secondary" type="button" onclick="MusicStudio.openProject('${escapeHtml(p.projectId)}')">プロジェクトを開く</button></div><p class="music-help">各ボタンは対象パートだけを含むMIDI、AllはMelody / Drums / Bassを別トラックで含むMIDIを書き出します。</p>`}
@@ -5639,7 +6058,7 @@
   function alignEditorPitchBottomToC(viewport){
     if(!viewport)return null;const headerHeight=Number(root.document?.querySelector?.('.music-piano-corner')?.getBoundingClientRect?.().height)||PIANO_HEADER_HEIGHT,bottomPitch=Math.max(0,Math.min(127,Math.ceil(128-(viewport.scrollTop+viewport.clientHeight-headerHeight)/PIANO_ROW_HEIGHT))),targetC=Math.max(0,Math.min(120,Math.round(bottomPitch/12)*12));viewport.scrollTop=Math.max(0,viewport.scrollTop+(bottomPitch-targetC)*PIANO_ROW_HEIGHT);return targetC
   }
-  function restoreEditorPitchScroll(){if(state.midiEditor?.coordinatedTimeline&&root.requestAnimationFrame){state.editorViewRestoring=true;root.requestAnimationFrame(()=>root.requestAnimationFrame(()=>{state.editorViewRestoring=false}))}
+  function restoreEditorPitchScroll(){mountProductionDocks();if(state.midiEditor?.coordinatedTimeline&&root.requestAnimationFrame){state.editorViewRestoring=true;root.requestAnimationFrame(()=>root.requestAnimationFrame(()=>{state.editorViewRestoring=false}))}
     const view=state.midiEditor?.view,viewport=root.document?.querySelector?.('.music-piano-viewport'),pianoScroll=root.document?.querySelector?.('.music-piano-scroll'),headerScroll=root.document?.querySelector?.('.music-piano-header-scroll'),scrollbar=root.document?.querySelector?.('.music-piano-scrollbar');
     if(viewport&&viewport.dataset.scrollReady!=='true'){
       const initial=Number(viewport.dataset.initialScrollTop)||0;
@@ -5818,6 +6237,107 @@
     const candidate=session.candidates.bass,melodyCount=session.midiData.tracks.find(track=>track.part==='melody')?.notes.length||0,chordCount=session.projectContext?.chordProgressions?.length||0;
     return`<details class="music-editor-menu music-part-workflow music-bass-workflow"><summary><b>Bass候補・参照情報</b><span>Channel ${track.channel??2} · GM Program ${track.program??32}</span></summary><div class="music-editor-popover music-part-workflow-popover music-bass-workflow-body"><div class="music-section-heading"><div><p class="music-kicker">Bass workflow（ベース制作）</p><h2 id="partWorkflowTitle">ベース制作</h2></div><p>Melodyとコード情報を参照できる候補生成土台を、同じBassトラックへ接続します。</p></div><dl class="music-context-summary"><div><dt>Melody参照</dt><dd>${melodyCount}ノート</dd></div><div><dt>コード参照</dt><dd>${chordCount}件</dd></div></dl><div class="music-generation-actions"><button class="music-primary" onclick="MusicStudio.editorGenerateCandidate('root')">ルート基礎案</button><button class="music-secondary" onclick="MusicStudio.editorGenerateCandidate('alternate')">オクターブ別案</button>${candidate?`<button class="music-secondary" onclick="MusicStudio.editorApplyCandidate()">「${escapeHtml(candidate.label)}」を採用（${candidate.notes.length}ノート）</button>`:''}</div>${candidate?'<p class="music-help">候補を確認中です。「採用」を押すまで現在のBassノートは変更されません。</p>':'<p class="music-help">現段階は参照情報を渡す簡易候補です。高度なAI生成は未接続です。</p>'}${rangeTools(session)}</div></details>`;
   }
+  const trackSounds=[[0,'ピアノ'],[4,'エレピ'],[24,'ナイロンギター'],[25,'アコースティックギター'],[29,'エレキギター'],[32,'ベース'],[40,'バイオリン'],[48,'ストリングス'],[73,'フルート'],[81,'シンセサイザー'],[null,'ドラム']];
+  function trackTools(session,track){
+    const core=root.MusicStudioEditor,drum=core.resolveTrackType(track)==='midi-drums';
+    const tones=trackSounds.map(([program,name])=>`<option value="${program??'kit'}">${name}</option>`).join('');
+    const change=drum?'':`<label>音色<select name="tone"><option value="">現在の音色を維持</option>${trackSounds.filter(([n])=>n!==null).map(([n,t])=>`<option value="${n}">${t}</option>`).join('')}</select></label>`;
+    return `<form id="novaTrackEdit" popover data-track="${escapeHtml(track.id)}" onsubmit="event.preventDefault();MusicStudio.manageEditorTrack(event.submitter?.value||'update',this)" style="margin:auto auto 58px 10px;box-sizing:border-box;width:min(350px,94vw);max-height:70dvh;overflow:auto;border:1px solid #486481;border-radius:10px;color:#f0f6ff;background:#102337;padding:14px">
+       <label>追加する楽器<select name="addTone">${tones}</select></label>
+       <button value="add" class="music-primary">トラック追加</button><hr>
+       <label>選択中のトラック名<input name="trackName" maxlength="80" value="${escapeHtml(track.name||track.id)}"></label>
+       ${change}<button value="update" class="music-primary">名前・音色を変更</button>
+       <div>${[['left','左へ'],['right','右へ'],['duplicate','複製'],['remove','削除']].map(([op,title])=>`<button value="${op}" class="music-secondary">${title}</button>`).join('')}</div>
+       <button type="button" class="music-secondary" popovertarget="novaTrackEdit" popovertargetaction="hide">閉じる</button>
+      </form>`;
+  }
+  function manageEditorTrack(action,form){
+    try{
+      const session=instrumentGuard(),core=root.MusicStudioEditor,source=core.currentTrack(session);
+      if(source.id!==form.dataset.track)throw Error('楽器を選び直してください。');
+      const selected=action==='add'?form.elements.addTone.value:form.elements.tone?.value;
+      const program=selected==='kit'?null:selected?Number(selected):undefined;
+      const name=action==='add'?trackSounds.find(([n])=>n===program)?.[1]:form.elements.trackName.value;
+      if(action==='remove'){
+        const p=editorProject(session.projectId);
+        if((p.syllableAssignments||[]).some(a=>a.trackId===source.id)||
+           (p.longWavAssets||[]).some(a=>a.vocalTake?.score?.trackId===source.id))throw Error('歌詞または歌声に使用中のトラックです。');
+        if(!root.confirm?.(`「${source.name}」の${source.notes.length}音とトラックを削除しますか？`))return false;
+      }
+      editorStopMelody(false,false);
+      core.manageMidiTrack(session,action,{trackId:source.id,name,program});
+      if(action==='remove')delete state.melodyAudio.playbackState.soloByTrackId?.[source.id];
+      state.partialEditSession=null;state.externalTrackAssignmentDraft=null;state.midiMultiSelect=false;
+      scheduleMidiEditorSave();repaintEditor();return true;
+    }catch(error){notice(error.message,'error');return false}
+  }
+  function productionImportActions(project){
+    const id=escapeHtml(JSON.stringify(project.projectId));
+    return `<label class="music-file-action">WAV素材を追加<input type="file" accept=".wav,audio/wav" onchange="if(this.files[0])MusicStudio.pcmImportFile(this.files[0],${id})"></label>
+      <small>MP3・WAVの音源分離とMIDI変換は上の「外部楽曲」から選べます。</small>
+      <button class="music-secondary" type="button" onclick="MusicStudio.productionOpenAction('backup',${id})">バックアップを確認・復元</button>`;
+  }
+  let quickWavBusy=false;
+  function productionExportActions(project,session){
+    const id=escapeHtml(JSON.stringify(project.projectId)),disabled=quickWavBusy?' disabled':'';
+    const current=root.MusicStudioEditor.currentTrack(session);
+    const action=(label,kind,key='')=>`<button class="music-secondary" type="button" data-quick-wave="${kind}" onclick="MusicStudio.quickWav(${id},'${kind}',${escapeHtml(JSON.stringify(key))})"${disabled}>${escapeHtml(label)}</button>`;
+    return `<button type="button" class="music-secondary" onclick="MusicStudio.performMidiExport('melody',${id})">メロディーのみ（MIDI）</button>
+      ${action('完成曲を保存（単一WAV）','master')}${action('伴奏のみ（WAV）','backing')}
+      ${action((current.name||'選択楽器')+'（WAV）','track',current.id)}
+      ${finalSources(project).map(s=>action(s.name+'（個別WAV）','source',s.key)).join('')}
+      <button class="music-secondary" type="button" onclick="MusicStudio.openLogicPro(${id})">Logic Pro連携素材</button>
+      <button class="music-secondary" type="button" onclick="MusicStudio.exportLongWavArchive(typeof window.showSaveFilePicker==='function')">完全バックアップ</button>
+      <small>${quickWavBusy?'WAVを作成しています…':typeof root.showSaveFilePicker==='function'?'保存先はファイル選択画面で指定します。':'保存先はダウンロード設定に従います。'}</small>`;
+  }
+  // Ask for the destination during the initiating click. The same delivery
+  // journal and read-back verification apply as for the full package.
+  async function quickWav(id,kind='master',key=''){
+    if(quickWavBusy)return{ok:false,error:'wav-busy'};
+    const project=editorProject(id),target=repository,origin=currentRoute();
+    if(!project)return{ok:false,error:'project-missing'};
+    const label=kind==='master'?'Master':kind==='backing'?'伴奏':kind==='track'?
+      currentMidiExportProject(id).midiData.tracks.find(t=>t.id===key)?.name:finalSources(project).find(s=>s.key===key)?.name;
+    const outputName=safeFileName(project.songTitle||project.projectName,55,'Song')+'_'+safeFileName(String(label||'Audio').replace(/\.wav$/i,''),55,'Audio')+'.wav';
+    quickWavBusy=true;
+    try{
+      const handle=typeof root.showSaveFilePicker==='function'?await root.showSaveFilePicker({suggestedName:outputName,types:[{description:'WAV',accept:{'audio/wav':['.wav']}}]}):null;
+      const active=()=>{if(repository!==target||currentRoute()!==origin||!editorProject(id))throw Error('書き出し中に対象曲が変わりました。')};
+      active();
+      if(!(await flushProjectForTransfer(id)).ok)throw Error('変更の保存が完了していません。');
+      active();
+      let mix;
+      if(kind==='master')mix=await finalAutoMix(id,true);
+      else{
+        const p=editorProject(id);
+        let keys;
+        if(kind==='source'){
+          if(!finalSources(p).some(s=>s.key===key))throw Error('選択した音声がありません。');
+          keys=[key];
+        }else{
+          const tracks=p.midiData?.tracks?.filter(t=>t.notes?.length&&!t.muted&&
+            (kind==='track'?t.id===key:kind==='backing'&&![t.part,t.roleAssignment,t.id].includes('melody')))||[];
+          if(!tracks.length)throw Error('演奏可能な楽器がありません。音符とミュートを確認してください。');
+          const rendered=await midiRenderStems(id,tracks.map(t=>t.id),{reuse:true});
+          if(!rendered.ok)throw Error(rendered.error);
+          keys=rendered.completed.map(t=>'wav:'+t.assetId);
+        }
+        active();
+        const routes=keys.map(key=>({key,role:finalSources(editorProject(id)).find(s=>s.key===key)?.kind==='vocal'?'vocal':'instrument',
+          startSeconds:0,gainDb:-10*Math.log10(keys.length),muted:false}));
+        mix=await finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false,mixMasterOnly:true},null,true);
+      }
+      active();
+      if(!mix.ok)throw Error(mix.error);
+      const result=await finalDownload(id,kind==='master'?'Master.wav':'Mix.wav',false,{handle,outputName});
+      if(!result.ok)throw Error(result.error);
+      notice(finalExport.message);return result;
+    }catch(error){
+      const cancelled=error.name==='AbortError';
+      notice(cancelled?'保存を取り消しました。':'WAVの保存を中止しました。'+error.message,cancelled?'info':'error');
+      return{ok:false,cancelled,error:error.message};
+    }finally{quickWavBusy=false;requestPaint()}
+  }
   function editorMidiExportTarget(project,session){const editor=root.MusicStudioEditor,track=editor.currentTrack(session),trackId=editor.currentTrackId(session),externalMidi=!editor.resolveCoreTrackRole(track)&&['midi-melodic','midi-drums'].includes(editor.resolveTrackType(track)),source={...project,midiData:session.midiData},summary=midiExportSummary(source,externalMidi?'track':session.part,externalMidi?trackId:'');return{summary,externalMidi,trackId,action:externalMidi?`MusicStudio.performCurrentTrackMidiExport('${escapeHtml(project.projectId)}')`:`MusicStudio.performMidiExport('${session.part}','${escapeHtml(project.projectId)}')`,label:externalMidi?'Current Track MIDI':`${summary.label} MIDI`}}
   function midiTransferTools(project,session){const target=editorMidiExportTarget(project,session),current=target.summary,all=midiExportSummary(project,'all');return`<section class="music-midi-transfer" aria-labelledby="midiTransferTitle"><div class="music-section-heading"><div><p class="music-kicker">MIDI round-trip（MIDI往復）</p><h2 id="midiTransferTitle">読み込み・書き出し・Logic Pro</h2></div><p>MIDIを安全な新規／複製プロジェクトへ取り込み、編集後はパート別または全Track統合で書き出します。</p></div><div class="music-transfer-actions"><label class="music-file-action" for="editorMidiImport">MIDIを読み込む<input id="editorMidiImport" type="file" accept="audio/midi,audio/x-midi,.mid,.midi" onchange="MusicStudio.inspectMidiFile(this.files[0]);this.value=''" ${state.midiImporting?'disabled':''}></label><button class="music-secondary" onclick="${target.action}" ${current.validation.ok&&!state.midiExporting?'':'disabled'}>${escapeHtml(target.label)}</button><button class="music-primary" onclick="MusicStudio.performMidiExport('all','${escapeHtml(project.projectId)}')" ${all.validation.ok&&!state.midiExporting?'':'disabled'}>All MIDIを書き出す</button><button class="music-secondary" onclick="MusicStudio.openLogicPro('${escapeHtml(project.projectId)}')">Logic Pro連携を開く</button></div><p class="music-help">予定ファイル名：${escapeHtml(current.filename)} / ${escapeHtml(all.filename)}</p><div id="logicMidiResult" class="music-file-result" aria-live="polite">${state.midiImporting?'解析中です…':'読み込むMIDIを選択してください。'}</div>${importPreviewHtml()}</section>`}
   function melodyCorrectionBasePopover(session){
@@ -5832,7 +6352,7 @@
     const preview=session.noteLengthPreview,settings=session.noteLengthSettings||(session.noteLengthSettings={target:'all',measureFrom:1,measureTo:1,length:'current'}),checked=value=>value===settings.target?'checked':'',selected=value=>value===settings.length?'selected':'',lengths=[['current','現在のまま'],['1/1','1/1'],['1/2','1/2'],['1/4','1/4'],['1/8','1/8'],['1/16','1/16'],['1/32','1/32'],['dotted-1/4','付点1/4'],['dotted-1/8','付点1/8'],['dotted-1/16','付点1/16'],['triplet-1/4','三連1/4'],['triplet-1/8','三連1/8'],['triplet-1/16','三連1/16']];
     return`<section class="music-note-length-panel" id="melodyNoteLengthPanel" aria-labelledby="melodyNoteLengthTitle" onchange="MusicStudio.editorUpdateNoteLengthSettings(this)"><div class="music-correction-heading"><div><b id="melodyNoteLengthTitle">ノート長一括変更</b><small>Pitch・開始位置・Velocityを保って長さだけ変更</small></div></div><label class="music-note-length-value">長さ<select name="noteLengthValue">${lengths.map(([value,label])=>`<option value="${value}" ${selected(value)}>${label}</option>`).join('')}</select></label><fieldset class="music-correction-target"><legend>対象</legend><label><input type="radio" name="noteLengthTarget" value="all" ${checked('all')}> 全ノート</label><label><input type="radio" name="noteLengthTarget" value="selected" ${checked('selected')}> 選択ノートのみ</label><label><input type="radio" name="noteLengthTarget" value="measures" ${checked('measures')}> 小節範囲</label><div><label>開始小節<input name="noteLengthMeasureFrom" type="number" min="1" value="${settings.measureFrom}" ${settings.target==='measures'?'':'disabled'}></label><label>終了小節<input name="noteLengthMeasureTo" type="number" min="1" value="${settings.measureTo}" ${settings.target==='measures'?'':'disabled'}></label></div></fieldset>${preview?`<div class="music-note-length-preview" role="status"><b>Note Length Preview（音符の長さを確認）</b><span>${preview.targetNoteIds.length}ノート · ${lengths.find(([value])=>value===preview.options.length)?.[1]||preview.options.length}</span><p>Preview表示のみです。重なりは自動調整せず、ApplyまでMIDIデータは変更しません。</p></div>`:''}<div class="music-correction-actions"><button type="button" class="music-secondary" onclick="MusicStudio.editorPreviewNoteLength()">Preview（確認）</button><button type="button" class="music-primary" onclick="MusicStudio.editorApplyNoteLength()" ${preview?'':'disabled'}>Apply（採用）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorCancelNoteLength()" ${preview?'':'disabled'}>Cancel（取消）</button></div></section>`;
   }
-  function melodyTempoControls(session){const map=root.MusicStudioEditor.normalizeTempoMap(session.midiData.tempoMap,session.midiData.tempo),draft=session.tempoChangeDraft||(session.tempoChangeDraft={measure:2,bpm:session.midiData.tempo}),preview=session.tempoChangePreview,changes=map.filter(item=>item.tick>0),measureTicks=root.MusicStudioEditor.measureRangeToTicks({startMeasure:1,endMeasure:1},session.midiData).measureTicks;return`<section class="music-tempo-panel" id="melodyTempoPanel" aria-labelledby="melodyTempoTitle"><div class="music-correction-heading"><div><b id="melodyTempoTitle">Tempo（テンポ）</b><small>曲全体BPMと小節途中のTempo Change</small></div></div><div class="music-tempo-current"><label>Current Tempo（現在のテンポ）<input type="number" min="20" max="400" step="0.001" inputmode="decimal" required value="${escapeHtml(formatBpmDisplay(session.midiData.tempo))}" aria-label="Current Tempo BPM" onchange="MusicStudio.editorSetBpm(this.value)"></label></div><div class="music-tempo-change"><b>Tempo Change（テンポ変更）</b><div class="music-tempo-change-grid"><label>開始小節<input name="tempoChangeMeasure" type="number" min="2" max="${session.midiData.editor.measureCount}" step="1" value="${draft.measure}" onchange="MusicStudio.editorUpdateTempoChange(this.form||this.closest('section'))"></label><label>BPM<input name="tempoChangeBpm" type="number" min="20" max="400" step="0.001" inputmode="decimal" value="${escapeHtml(formatBpmDisplay(draft.bpm))}" onchange="MusicStudio.editorUpdateTempoChange(this.form||this.closest('section'))"></label></div>${preview?`<p class="music-tempo-preview" role="status">Preview: ${preview.measure}小節（tick ${preview.tick}）から ${preview.bpm} BPM</p>`:''}<div class="music-correction-actions"><button type="button" class="music-secondary" onclick="MusicStudio.editorPreviewTempoChange()">Preview（確認）</button><button type="button" class="music-primary" onclick="MusicStudio.editorApplyTempoChange()">Apply（採用）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorRemoveTempoChange()">Remove（除外）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorClearTempoChanges()">Clear（解除）</button></div>${changes.length?`<ol class="music-tempo-list">${changes.map(item=>`<li>${session.coordinatedTimeline?root.MusicStudioEditor.position({startTick:item.tick},session.midiData).measure:Math.floor(item.tick/measureTicks)+1}小節 · ${item.bpm} BPM</li>`).join('')}</ol>`:'<p class="music-help">Tempo Changeはありません。</p>'}</div></section>`}
+  function melodyTempoControls(session){const map=root.MusicStudioEditor.normalizeTempoMap(session.midiData.tempoMap,session.midiData.tempo),draft=session.tempoChangeDraft||(session.tempoChangeDraft={measure:2,bpm:session.midiData.tempo}),preview=session.tempoChangePreview,changes=map.filter(item=>item.tick>0),measureTicks=root.MusicStudioEditor.measureRangeToTicks({startMeasure:1,endMeasure:1},session.midiData).measureTicks;return`<section class="music-tempo-panel" id="melodyTempoPanel" aria-labelledby="melodyTempoTitle"><div class="music-correction-heading"><div><b id="melodyTempoTitle">Tempo（テンポ）</b><small>曲全体BPMと小節途中のTempo Change</small></div></div><div class="music-tempo-current"><label>Current Tempo（現在のテンポ）<input type="number" min="20" max="400" step="0.001" inputmode="decimal" required value="${escapeHtml(formatBpmDisplay(session.midiData.tempo))}" aria-label="Current Tempo BPM" onchange="MusicStudio.editorSetBpm(this.value,true)"></label></div><div class="music-tempo-change"><b>Tempo Change（テンポ変更）</b><div class="music-tempo-change-grid"><label>開始小節<input name="tempoChangeMeasure" type="number" min="2" max="${session.midiData.editor.measureCount}" step="1" value="${draft.measure}" onchange="MusicStudio.editorUpdateTempoChange(this.form||this.closest('section'))"></label><label>BPM<input name="tempoChangeBpm" type="number" min="20" max="400" step="0.001" inputmode="decimal" value="${escapeHtml(formatBpmDisplay(draft.bpm))}" onchange="MusicStudio.editorUpdateTempoChange(this.form||this.closest('section'))"></label></div>${preview?`<p class="music-tempo-preview" role="status">Preview: ${preview.measure}小節（tick ${preview.tick}）から ${preview.bpm} BPM</p>`:''}<div class="music-correction-actions"><button type="button" class="music-secondary" onclick="MusicStudio.editorPreviewTempoChange()">Preview（確認）</button><button type="button" class="music-primary" onclick="MusicStudio.editorApplyTempoChange()">Apply（採用）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorRemoveTempoChange()">Remove（除外）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorClearTempoChanges()">Clear（解除）</button></div>${changes.length?`<ol class="music-tempo-list">${changes.map(item=>`<li>${session.coordinatedTimeline?root.MusicStudioEditor.position({startTick:item.tick},session.midiData).measure:Math.floor(item.tick/measureTicks)+1}小節 · ${formatBpmDisplay(item.bpm)} BPM</li>`).join('')}</ol>`:'<p class="music-help">Tempo Changeはありません。</p>'}</div></section>`}
   function formatCorrectionPanel(html){return localizedEditorButtons(html.replace(/<fieldset class="music-correction-target"><legend>(補正対象|対象)<\/legend>([\s\S]*?)<\/fieldset>/g,(_,title,content)=>`<div class="music-correction-group"><div class="music-correction-group-title">${title}</div><fieldset class="music-correction-target" aria-label="${title}">${content}</fieldset></div>`).replace(/<fieldset class="music-transpose-direction"><legend>(移調方向)<\/legend>([\s\S]*?)<\/fieldset>/g,(_,title,content)=>`<div class="music-correction-group"><div class="music-correction-group-title">${title}</div><fieldset class="music-transpose-direction" aria-label="${title}">${content}</fieldset></div>`))}
   function externalTrackBatchPopover(session){const open=session.transposePreview||session.noteLengthPreview?'open':'';return formatCorrectionPanel(`<details class="music-editor-menu music-correction-menu" ${open}><summary>Transpose / Note Length（一括編集）</summary><div class="music-editor-popover music-correction-popover" aria-label="Transpose / Note Length（一括編集）パネル"><div class="music-correction-sticky-header"><button type="button" class="music-secondary music-correction-panel-close" onclick="MusicStudio.editorClosePopup(this)" aria-label="× Close（閉じる）">× 閉じる</button></div><div class="music-correction-batch-grid">${melodyTransposeControls(session)}${melodyNoteLengthControls(session)}</div></div></details>`)}
   function externalMelodyCorrectionPopover(session){
@@ -5891,9 +6411,41 @@
     const summary=preview?'<p role="status">修正候補 '+preview.changes.length+'件 / 手動確認 '+preview.suggestions.length+'件。Applyまでは変更しません。</p><ul>'+previewItems.slice(0,50).join('')+'</ul>'+(previewItems.length>50?'<p class="music-help">ほか '+(previewItems.length-50)+'件。表示は先頭50件までです。</p>':''):'<p class="music-help">元の音符を残したまま、指定小節だけ修正案を確認します。</p>';
     return`<details class="music-editor-menu music-scoped-repair-menu" ${session.view?.scopedMidiRepairMenuOpen?'open':''}><summary>Scoped MIDI Repair（小節指定整理）</summary><div class="music-editor-popover music-editor-transfer" aria-label="Scoped MIDI Repair"><b>Scoped MIDI Repair（小節指定整理）</b><p>対象：${escapeHtml(track.name||track.id)} / ${escapeHtml(track.id)}</p><label>開始小節 <input id="scopedRepairFrom" type="number" min="1" max="10000" value="${from}"></label><label>終了小節 <input id="scopedRepairTo" type="number" min="1" max="10000" value="${to}"></label><label>補正基準 <select id="scopedRepairResolution"><option value="1/8" ${selected('1/8')}>1/8</option><option value="1/16" ${selected('1/16')}>1/16</option><option value="1/32" ${selected('1/32')}>1/32</option></select></label>${summary}<div class="music-correction-actions"><button type="button" class="music-secondary" onclick="MusicStudio.editorPreviewScopedMidiRepair()">Preview（確認）</button><button type="button" class="music-primary" onclick="MusicStudio.editorApplyScopedMidiRepair()" ${preview?.changes?.length?'':'disabled'}>Apply（適用）</button><button type="button" class="music-secondary" onclick="MusicStudio.editorCancelScopedMidiRepair()" ${preview?'':'disabled'}>Cancel Preview（候補を取消）</button></div><p class="music-help">明らかな重複・小さなタイミングのズレ・同音の短い重なりを整理。短い音は削除せず確認候補にします。AI・音声解析は使用しません。</p></div></details>`;
   }
-  function editorTopBar(project,session,title){
+  function songKeyMenu(session){
+    const keys=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+    const key=session.songHarmony?.key?.replace?.(/m$/,'')||'C';
+    const from=({Db:'C#',Eb:'D#',Gb:'F#',Ab:'G#',Bb:'A#'})[key]||key;
+    const options=selected=>keys.map(k=>`<option ${selected===k?'selected':''}>${k}</option>`).join('');
+    const preview=session.songTransposePreview,part=session.transposePreview?.options?.scope==='instrument';
+    const pitched=root.MusicStudioEditor.isPitchedInstrument(root.MusicStudioEditor.currentTrack(session));
+    return `<details class="music-editor-menu music-song-key" ${preview||part?'open':''}><summary>キー一括移調</summary>
+      <div class="music-editor-popover"><p>曲全体はドラムを除きます。固定音を含む場合は停止します。</p>
+      <label>元の調<select name="from">${options(preview?.options.fromKey||from)}</select></label>
+      <label>移調先<select name="to">${options(preview?.options.toKey||from)}</select></label>
+      <button type="button" onclick="MusicStudio.keyPreview(this.parentElement,false)">曲全体を確認</button>
+      <button type="button" onclick="MusicStudio.keyPreview(this.parentElement,true)" ${pitched?'':'disabled'}>選択楽器のみ確認</button>
+      ${preview?`<p>${preview.options.fromKey} → ${preview.options.toKey}（${preview.semitones}半音）・${preview.targetNoteCount}音</p>
+      <button onclick="MusicStudio.keyAudition(false)">元のMIDI</button><button onclick="MusicStudio.keyAudition(true)">移調後のMIDI</button>
+      <button onclick="MusicStudio.editorStopCandidateAudition()">停止</button>
+      <button onclick="MusicStudio.editorApplySongTranspose()">曲全体に適用</button><button onclick="MusicStudio.editorCancelSongTranspose()">取消</button>`:''}
+      ${part?'<button onclick="MusicStudio.editorApplyTranspose()">選択楽器に適用</button><button onclick="MusicStudio.editorCancelTranspose()">取消</button>':''}</div></details>`;
+  }
+  function keyPreview(box,instrument){
+    const s=state.midiEditor,core=root.MusicStudioEditor;
+    const input={fromKey:box.querySelector('[name=from]').value,toKey:box.querySelector('[name=to]').value,direction:'shortest'};
+    core.cancelSongTranspose(s);core.cancelTranspose(s);
+    const result=instrument?core.previewInstrumentTranspose(s,input):core.previewSongTranspose(s,input);
+    if(!result.ok)return notice(result.reason,'info');
+    repaintEditor();
+  }
+  function keyAudition(after){
+    const s=state.midiEditor,m=after?s.songTransposePreview?.nextMidi:s.midiData;
+    if(!m)return;
+    return editorAuditionCandidate({tracks:m.tracks,fullSong:true,transport:{startTick:0,endTick:m.totalTick||editorTimelineTicks(s),ppq:m.ppq,bpm:m.tempo,tempoMap:m.tempoMap}});
+  }
+  function editorTopBar(project,session,title,mode){
     const current=midiExportSummary(project,session.part),all=midiExportSummary(project,'all'),melody=session.part==='melody',selectedTrack=root.MusicStudioEditor.currentTrack(session),externalMidi=!root.MusicStudioEditor.resolveCoreTrackRole(selectedTrack)&&['midi-melodic','midi-drums'].includes(root.MusicStudioEditor.resolveTrackType(selectedTrack)),correction=melody||externalMidi?melodyCorrectionPopover(session):'',externalCount=root.MusicStudioEditor.externalReviewTracks(session.midiData).length,externalReview=externalCount?`<button type="button" class="music-secondary music-external-track-review-entry" aria-haspopup="dialog" onclick="MusicStudio.openHelp('externalTrackReviewDialog')">External Tracks ${externalCount} / Review</button>`:'',shortcuts=`<div class="music-editor-popover music-shortcuts-popover" aria-label="Shortcuts（ショートカット／操作ガイド）"><header><b role="heading" aria-level="2">？ Shortcuts</b><span>ショートカット／操作ガイド</span></header><section><h3>基本操作</h3><dl><div><dt>Space</dt><dd>再生／停止</dd></div><div><dt>Enter／Return</dt><dd>Go to Start（先頭へ戻る）</dd></div><div><dt>⌘Z</dt><dd>Undo（元に戻す）</dd></div><div><dt>⇧⌘Z</dt><dd>Redo（やり直す）</dd></div></dl></section><section><h3>編集</h3><dl><div><dt>⌘C</dt><dd>Copy（コピー）</dd></div><div><dt>⌘V</dt><dd>Paste（貼り付け）</dd></div><div><dt>⌘A</dt><dd>Select All（全選択）</dd></div><div><dt>N</dt><dd>Add Note（ノート追加）</dd></div></dl></section><section><h3>ノート操作</h3><dl><div><dt>ドラッグ</dt><dd>移動／右端で長さ変更</dd></div><div><dt>空白ダブルクリック</dt><dd>その位置にノートを入力</dd></div><div><dt>空白ドラッグ</dt><dd>範囲選択</dd></div><div><dt>Shift＋クリック</dt><dd>選択追加</dd></div><div><dt>Command＋クリック</dt><dd>選択切替</dd></div><div><dt>音名をタップ</dt><dd>その音を試聴</dd></div><div><dt>赤い再生ライン</dt><dd>再生・ノート追加位置</dd></div></dl><p>赤い再生ライン：再生・ノート追加位置。ルーラーや空き位置で移動。</p></section><div class="music-shortcuts-devices"><section><h3>Mac</h3><p>上記のキーボード操作を使用できます。入力欄では動作しません。</p></section><section><h3>iPad</h3><p>キーボード操作は使わず、画面ボタンだけでもすべて操作できます。</p></section></div></div>`;
-    return`<div class="music-editor-topbar" aria-label="エディター上部メニュー"><h1 id="midiEditorTitle">${escapeHtml(title)}</h1><details class="music-editor-menu music-project-menu"><summary title="Project（プロジェクト情報）" aria-label="プロジェクト（Project）">プロジェクト</summary><div class="music-editor-popover music-project-popover"><b>${escapeHtml(project.projectName)}</b><p>PPQ ${session.midiData.ppq} / ${signatureLabel(session.midiData.timeSignature)}</p><div class="music-project-actions"><button class="music-primary" onclick="MusicStudio.goNew()">＋ New Project（新しいプロジェクト）</button><button class="music-secondary" onclick="MusicStudio.openProject('${escapeHtml(project.projectId)}')">Open Project（プロジェクトを開く）</button><button class="music-secondary" onclick="MusicStudio.goProjects()">プロジェクト一覧</button><button class="music-secondary" onclick="MusicStudio.productionOpenAction('midi','${escapeHtml(project.projectId)}')">MIDIへ戻る</button></div></div></details><details class="music-editor-menu"><summary title="Shortcuts（ショートカット）" aria-label="Shortcuts（ショートカット）">Shortcuts（ショートカット）</summary>${shortcuts}</details><details class="music-editor-menu"><summary title="Import / Export（読み込み／書き出し）" aria-label="Import / Export（読み込み／書き出し）">Import / Export（読み込み／書き出し）</summary><div class="music-editor-popover music-editor-transfer"><section class="music-external-import" aria-labelledby="externalSongImportTitle"><b id="externalSongImportTitle">External Song Import（外部楽曲取り込み）</b><label class="music-file-action" for="externalSongMidiImport">外部MIDIを選択<input id="externalSongMidiImport" type="file" accept="audio/midi,audio/x-midi,.mid,.midi" onchange="MusicStudio.importExternalSongFile(this.files[0]);this.value=''" ${state.externalSongImporting?'disabled':''}></label>${externalSongImportHtml()}</section><label class="music-file-action" for="editorMidiImport">Import MIDI（MIDIを読み込む）<input id="editorMidiImport" type="file" accept="audio/midi,audio/x-midi,.mid,.midi" onchange="MusicStudio.inspectMidiFile(this.files[0]);this.value=''" ${state.midiImporting?'disabled':''}></label><button class="music-secondary" onclick="MusicStudio.performMidiExport('${session.part}','${escapeHtml(project.projectId)}')" ${current.validation.ok&&!state.midiExporting?'':'disabled'}>Export ${escapeHtml(current.label)} MIDI（書き出す）</button><button class="music-primary" onclick="MusicStudio.performMidiExport('all','${escapeHtml(project.projectId)}')" ${all.validation.ok&&!state.midiExporting?'':'disabled'}>Export All MIDI（全て書き出す）</button><button class="music-secondary" onclick="MusicStudio.openLogicPro('${escapeHtml(project.projectId)}')">Logic Pro Integration（連携）</button><div id="logicMidiResult" class="music-file-result" aria-live="polite">${state.midiImporting?'解析中です…':'読み込むMIDIを選択してください。'}</div>${importPreviewHtml()}</div></details>${partWorkflow(session)}${correction}${scopedMidiRepairPopover(session)}${externalReview}<button class="music-primary music-editor-save" title="この端末・このブラウザのMusic Studio保存領域" onclick="MusicStudio.saveMidiEditor()" ${midiEditorHasPendingChanges()?'':'disabled'}>${midiEditorHasPendingChanges()?'Save（保存）':'Saved（保存済み）'}</button></div>`;
+    return`<div class="music-editor-topbar" aria-label="エディター上部メニュー"><h1 id="midiEditorTitle">${escapeHtml(title)}</h1><details class="music-editor-menu music-project-menu"><summary title="Project（プロジェクト情報）" aria-label="プロジェクト（Project）">プロジェクト</summary><div class="music-editor-popover music-project-popover"><b>${escapeHtml(project.projectName)}</b><p>PPQ ${session.midiData.ppq} / ${signatureLabel(session.midiData.timeSignature)}</p><div class="music-project-actions"><button class="music-primary" onclick="MusicStudio.goNew()">＋ New Project（新しいプロジェクト）</button><button class="music-secondary" onclick="MusicStudio.openProject('${escapeHtml(project.projectId)}')">Open Project（プロジェクトを開く）</button><button class="music-secondary" onclick="MusicStudio.goProjects()">プロジェクト一覧</button><button class="music-secondary" onclick="MusicStudio.productionOpenAction('midi','${escapeHtml(project.projectId)}')">MIDIへ戻る</button></div></div></details><details class="music-editor-menu"><summary title="Shortcuts（ショートカット）" aria-label="Shortcuts（ショートカット）">Shortcuts（ショートカット）</summary>${shortcuts}</details><details class="music-editor-menu music-editor-import-menu"><summary title="Import（読み込み）" aria-label="Import（読み込み）">Import<span>（読み込み）</span></summary><div class="music-editor-popover music-editor-transfer music-editor-import"><section class="music-external-import" aria-labelledby="externalSongImportTitle"><b id="externalSongImportTitle">External Song Import（外部楽曲取り込み）</b><label class="music-file-action" for="externalSongMidiImport">外部MIDIを選択<input id="externalSongMidiImport" type="file" accept="audio/midi,audio/x-midi,.mid,.midi" onchange="MusicStudio.importExternalSongFile(this.files[0]);this.value=''" ${state.externalSongImporting?'disabled':''}></label>${externalSongImportHtml()}</section><label class="music-file-action" for="editorMidiImport">Import MIDI（MIDIを読み込む）<input id="editorMidiImport" type="file" accept="audio/midi,audio/x-midi,.mid,.midi" onchange="MusicStudio.inspectMidiFile(this.files[0]);this.value=''" ${state.midiImporting?'disabled':''}></label><button class="music-secondary" onclick="MusicStudio.openLogicPro('${escapeHtml(project.projectId)}')">Logic Pro Integration（連携）</button><div id="logicMidiResult" class="music-file-result" aria-live="polite">${state.midiImporting?'解析中です…':'読み込むMIDIを選択してください。'}</div>${importPreviewHtml()}${typeof productionImportActions==='function'?productionImportActions(project,session):''}</div></details><details class="music-editor-menu music-editor-export-menu"><summary title="Export（書き出し）" aria-label="Export（書き出し）"${mode==='export'?' aria-current="page"':''}>Export<span>（書き出し）</span></summary><div class="music-editor-popover music-editor-transfer music-editor-export"><button class="music-secondary" onclick="MusicStudio.performMidiExport('${session.part}','${escapeHtml(project.projectId)}')" ${current.validation.ok&&!state.midiExporting?'':'disabled'}>Export ${escapeHtml(current.label)} MIDI（書き出す）</button><button class="music-primary" onclick="MusicStudio.performMidiExport('all','${escapeHtml(project.projectId)}')" ${all.validation.ok&&!state.midiExporting?'':'disabled'}>Export All MIDI（全て書き出す）</button>${typeof productionExportActions==='function'?productionExportActions(project,session):''}<button type="button" data-export-workspace class="music-primary" onclick="${escapeHtml(`MusicStudio.productionOpenAction('export',${JSON.stringify(project.projectId)})`)}">書き出しの詳細設定・一括保存</button></div></details>${typeof songTransposeMenu==='function'?songTransposeMenu(session):''}${partWorkflow(session)}${songKeyMenu(session)}${correction}${scopedMidiRepairPopover(session)}${externalReview}<button class="music-primary music-editor-save" title="この端末・このブラウザのMusic Studio保存領域" onclick="MusicStudio.saveMidiEditor()" ${midiEditorHasPendingChanges()?'':'disabled'}>${midiEditorHasPendingChanges()?'Save（保存）':'Saved（保存済み）'}</button></div>`;
   }
   function editorTransportSettings(session=state.midiEditor){const transport=session?.midiData?.editor?.transport||{};return{countInEnabled:transport.countInEnabled!==false,metronomeEnabled:transport.metronomeEnabled!==false}}
   function countInBeatDisplay(session){const beats=Math.max(1,Number(session?.midiData?.timeSignature?.numerator)||4),active=state.midiInput.countingIn,current=state.midiInput.countInBeat;return`<div class="music-count-in-display ${active?'is-counting':''}" role="status" aria-live="polite" aria-label="${active?`カウントイン ${current}拍目`:'カウントイン待機'}"><b>Count-in（録音前の拍数）</b>${Array.from({length:beats},(_,index)=>`<span class="${active&&current===index+1?'is-current':''}">${index+1}</span>`).join('')}</div>`}
@@ -5975,9 +6527,10 @@
     return`<section class="music-partial-edit" aria-labelledby="partialEditTitle"><div class="music-partial-edit-heading"><h2 id="partialEditTitle">Partial Edit（部分編集）</h2><span class="music-partial-edit-status" role="status">${escapeHtml(status)}</span></div><div class="music-partial-edit-content"><p>${escapeHtml(context)}</p><label><input type="checkbox" onchange="MusicStudio.editorSetExternalAIAllowed(this.checked)" ${externalAllowed?'checked':''}>この曲から外部AIへの送信を許可（この作業中のみ）</label><form id="partialEditProviderForm" class="music-partial-edit-provider" onsubmit="event.preventDefault();MusicStudio.editorRunPartialEditProvider()" autocomplete="off"><label><span>AI instruction（AIへの指示）</span><select name="intent" ${canPreview?'':'disabled'}>${intentOptions}</select></label><label class="music-partial-edit-instruction"><span>Supplemental instruction（任意）</span><textarea name="instruction" maxlength="200" ${canPreview?'':'disabled'}>${escapeHtml(runtime.text)}</textarea></label><label><span>Provider（AI提供元）</span><select name="provider" ${canPreview?'':'disabled'}><option value="openai" ${runtime.provider==='openai'?'selected':''}>OpenAI</option><option value="gemini" ${runtime.provider==='gemini'?'selected':''}>Gemini</option></select></label><label><span>Model（モデル）</span><input name="model" value="${escapeHtml(runtime.model)}" required ${canPreview?'':'disabled'}></label><label><span>Runtime API Key（実行環境のAPIキー）</span><input name="apiKey" type="password" value="" required autocomplete="new-password" ${canPreview?'':'disabled'}></label><button class="music-primary" type="submit" ${canPreview&&externalAllowed?'':'disabled'}>${runtime.status==='loading'?'Running…':'Run Provider'}</button></form><p class="music-partial-edit-provider-status is-${escapeHtml(runtime.status)}" role="status" aria-live="polite">${escapeHtml(providerStatus)}</p><div class="music-partial-edit-actions"><button class="music-primary" onclick="MusicStudio.editorStartPartialEdit()" ${active?'disabled':''}>Start Edit（編集開始）</button><button class="music-secondary" onclick="MusicStudio.editorPreviewPartialEditPitchUp()" ${canPreview?'':'disabled'}>Pitch +1 Preview（Local）</button><button class="music-primary" onclick="MusicStudio.editorApplyPartialEdit()" ${canApply?'':'disabled'}>Apply（採用）</button><button class="music-secondary" onclick="MusicStudio.editorCancelPartialEdit()" ${active?'':'disabled'}>Cancel / Preview破棄</button></div><dl class="music-partial-edit-summary" aria-label="Partial Edit summary"><div><dt>Updated（更新）</dt><dd>${summary.updated}</dd></div><div><dt>Added（追加）</dt><dd>${summary.added}</dd></div><div><dt>Deleted（削除）</dt><dd>${summary.deleted}</dd></div><div><dt>Unchanged（変更なし）</dt><dd>${summary.unchanged}</dd></div></dl><p class="music-assist-description">ProviderとLocal Previewは既存の安全境界を共有します。Apply前はProjectを変更しません。</p></div></section>`
   }
   function productionTransport(session){
-    const loop=editorLoop(session),transport=editorTransportSettings(session),transportActive=state.midiInput.countingIn||state.midiInput.recording||state.melodyAudio.playing||state.melodyAudio.starting,midiReady=state.midiInput.supported!==false&&state.midiInput.inputs.length>0,hasPlaybackNotes=editorActivePlaybackTracks(session).some(item=>item.notes.length),playback=`<div class="music-transport-main"><button class="music-secondary" onclick="MusicStudio.editorRewind()" ${state.midiInput.recording||state.midiInput.countingIn?'disabled':''}>⏮ 曲頭</button><button class="music-primary" onclick="MusicStudio.editorToggleMelodyPlayback()" ${hasPlaybackNotes&&!state.midiInput.recording&&!state.midiInput.countingIn?'':'disabled'} aria-pressed="${state.melodyAudio.playing||state.melodyAudio.starting}">▶ Play（再生）</button><button class="music-secondary" onclick="MusicStudio.editorStopTransport()" ${transportActive?'':'disabled'}>■ Stop（停止）</button><button class="music-secondary" onclick="MusicStudio.editorToggleMidiRecording()" ${midiReady?'aria-disabled="false"':'disabled aria-disabled="true"'} aria-pressed="${state.midiInput.countingIn||state.midiInput.recording}"><span class="music-record-dot" aria-hidden="true">●</span> Record（録音）</button><button class="${loop.enabled?'music-primary':'music-secondary'} music-loop-toggle" onclick="MusicStudio.editorToggleLoop()" aria-pressed="${loop.enabled}">Loop ${loop.enabled?'ON（ループON）':'OFF（ループOFF）'}</button><button class="music-secondary" onclick="MusicStudio.editorClearLoop()" ${loop.specified?'':'disabled'}>Clear Loop（ループ解除）</button></div>`;
+    const audioMode=/\/(vocal|mixing-master|mixing-workspace)\//.test(currentRoute());
+    const loop=editorLoop(session),transport=editorTransportSettings(session),transportActive=state.midiInput.countingIn||state.midiInput.recording||state.melodyAudio.playing||state.melodyAudio.starting,midiReady=state.midiInput.supported!==false&&state.midiInput.inputs.length>0,hasPlaybackNotes=audioMode||editorActivePlaybackTracks(session).some(item=>item.notes.length),playback=`<div class="music-transport-main"><button class="music-secondary" onclick="MusicStudio.editorRewind()" ${state.midiInput.recording||state.midiInput.countingIn?'disabled':''}>⏮ 曲頭</button><button class="music-primary" onclick="MusicStudio.editorToggleMelodyPlayback()" ${hasPlaybackNotes&&!state.midiInput.recording&&!state.midiInput.countingIn?'':'disabled'} aria-pressed="${state.melodyAudio.playing||state.melodyAudio.starting}">▶ Play（再生）</button><button class="music-secondary" onclick="MusicStudio.editorStopTransport()" ${transportActive||audioMode?'':'disabled'}>■ Stop（停止）</button><button class="music-secondary" onclick="MusicStudio.editorToggleMidiRecording()" ${midiReady?'aria-disabled="false"':'disabled aria-disabled="true"'} aria-pressed="${state.midiInput.countingIn||state.midiInput.recording}"><span class="music-record-dot" aria-hidden="true">●</span> Record（録音）</button><button class="${loop.enabled?'music-primary':'music-secondary'} music-loop-toggle" onclick="MusicStudio.editorToggleLoop()" aria-pressed="${loop.enabled}">Loop ${loop.enabled?'ON（ループON）':'OFF（ループOFF）'}</button><button class="music-secondary" onclick="MusicStudio.editorClearLoop()" ${loop.specified?'':'disabled'}>Clear Loop（ループ解除）</button></div>`;
     return `<div class="music-production-transport" aria-label="共通再生操作">${playback}
-      <span>${session.midiData.tempo} BPM · ${signatureLabel(session.midiData.timeSignature)}</span>
+      <span>${formatBpmDisplay(session.midiData.tempo)} BPM · ${signatureLabel(session.midiData.timeSignature)}</span>
       <output data-music-transport-position aria-label="再生位置">${transportPosition(session)}</output>
       <label>音量 <input type="range" min="0" max="100" value="${state.melodyAudio.volumePercent??60}" oninput="MusicStudio.editorSetVolume(this.value)"></label>
       <div class="music-count-in-group"><div class="music-count-in-options"><button class="${transport.countInEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleCountIn()" aria-pressed="${transport.countInEnabled}" ${transportActive?'disabled':''}>Count-in ${transport.countInEnabled?'ON':'OFF'}</button><span>1 Bar（1小節）</span></div>${countInBeatDisplay(session)}</div><div class="music-metronome-group"><button class="${transport.metronomeEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleMetronome()" aria-pressed="${transport.metronomeEnabled}" ${transportActive?'disabled':''}>Metronome ${transport.metronomeEnabled?'ON':'OFF'}</button></div>
@@ -6003,7 +6556,7 @@
   function editorBottomBarMarkup(session,track,selectionCount){
     const editableSelectionCount=root.MusicStudioEditor.editableNotes(editorSelectedNotes(session)).length;noteLengthPresets=['1/1','1/2','1/4','1/8','1/16','1/32'].map(value=>`<button class="music-secondary" onclick="MusicStudio.editorSetSelectedNoteLength('${value}')" ${editableSelectionCount?'':'disabled'}>${value}</button>`).join('');
     const zoom=Math.max(1,Math.min(30,Number(session.view?.zoom)||1)),snap=editorSnapValue(session),snapEnabled=editorSnapEnabled(session),snapOptions=[['measure','1小節'],['1/2','1/2'],['1/4','1/4'],['1/8','1/8'],['1/16','1/16'],['1/32','1/32']].map(([value,label])=>`<option value="${value}" ${snap===value?'selected':''}>${label}</option>`).join(''),quantizeEnabled=session.view?.quantizeEnabled===true,quantize=QUANTIZE_VALUES.includes(session.view?.quantize)?session.view.quantize:'1/16',quantizeOptions=QUANTIZE_VALUES.map(value=>`<option value="${value}" ${quantize===value?'selected':''}>${value}</option>`).join('');
-    return`<div class="music-editor-bottom" aria-label="エディター下部ツール"><section><h2>編集ツール</h2><div class="music-edit-tool-groups"><div class="music-edit-tool-group music-edit-mode-group"><button class="music-secondary" onclick="MusicStudio.editorToggleMultiSelect(this)" aria-pressed="${Boolean(state.midiMultiSelect)}">Select（選択）：${state.midiMultiSelect?'複数':'単一'}</button><button class="music-primary" onclick="MusicStudio.editorAddNote()">Add Note（ノート追加）</button><button class="music-secondary" onclick="MusicStudio.editorDeleteNote()" ${selectionCount?'':'disabled'}>Eraser（消しゴム）</button></div><div class="music-edit-tool-group music-lock-group"><!--music-lock-controls--></div><div class="music-edit-tool-group music-clipboard-group"><button class="music-secondary" onclick="MusicStudio.editorCopy()" ${selectionCount?'':'disabled'}>Copy（コピー）</button><button class="music-secondary" onclick="MusicStudio.editorPaste()" ${session.clipboard.length?'':'disabled'}>Paste（貼り付け）</button><button class="music-secondary" onclick="MusicStudio.editorDuplicate()" ${selectionCount?'':'disabled'}>Duplicate（複製）</button></div><div class="music-edit-tool-group music-selection-group"><button class="music-secondary" onclick="MusicStudio.editorSelectAllNotes()" ${track.notes.length?'':'disabled'}>Select All（全選択）</button></div><div class="music-edit-tool-group music-note-length-group"><button class="music-secondary" onclick="MusicStudio.editorMatchDuration()" ${selectionCount>1?'':'disabled'}>Match Length（長さを揃える）</button><!--music-note-length-controls--></div><div class="music-edit-tool-group music-velocity-group"><button class="music-secondary" onclick="MusicStudio.editorMatchVelocity()" ${selectionCount>1?'':'disabled'}>Match Velocity（Velocityを揃える）</button></div></div></section><section class="music-display-assist"><h2>表示・編集補助</h2><div class="music-assist-layout"><div class="music-assist-block music-assist-snap"><div class="music-assist-snap-controls"><button class="${snapEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleSnap()" aria-pressed="${snapEnabled}">Snap ${snapEnabled?'ON（スナップON）':'OFF（スナップOFF）'}</button><label><span>グリッド</span><select onchange="MusicStudio.editorSetSnap(this.value)" ${snapEnabled?'':'disabled'}>${snapOptions}</select></label></div><p class="music-assist-description">ノート位置・長さをGridへ合わせます<span>｜4/4目安：1/4＝1拍、1/8＝1/2拍、1/16＝1/4拍、1/32＝1/8拍</span></p></div><div class="music-assist-block music-assist-quantize"><div class="music-assist-quantize-controls"><button class="${quantizeEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleQuantize()" aria-pressed="${quantizeEnabled}">Quantize ${quantizeEnabled?'ON':'OFF'}</button><label><span>補正グリッド</span><select onchange="MusicStudio.editorSetQuantize(this.value)">${quantizeOptions}</select></label><button class="music-secondary" onclick="MusicStudio.editorApplyQuantize()" ${quantizeEnabled?'':'disabled'}>適用</button></div><p class="music-assist-description">選択ノートの開始位置を最寄りGridへ補正。<span>Snap＝手動編集、Quantize＝録音済み／既存ノートの後補正。</span></p></div><div class="music-assist-block music-assist-zoom"><button class="music-secondary" onclick="MusicStudio.editorZoom(1)" ${zoom>=30?'disabled':''}>＋ Zoom（ズーム）</button><b class="music-assist-zoom-value">時間軸 Zoom：${zoom}x</b><button class="music-secondary" onclick="MusicStudio.editorZoom(-1)" ${zoom<=1?'disabled':''}>− Zoom（ズーム）</button></div><div class="music-assist-range-grid"><div class="music-assist-card"><button class="music-secondary" onclick="MusicStudio.editorFitPitchRange()">↕ Fit Range（音域を表示）</button><p class="music-assist-description">使用音域を画面内に収めます。</p></div><div class="music-assist-card"><div class="music-measure-length-controls"><button class="music-secondary" onclick="MusicStudio.editorAddMeasures()">＋ Add Measure（小節を追加）</button><button class="music-secondary" onclick="MusicStudio.editorRemoveMeasures()" title="曲末尾の空の1小節を削除" aria-label="Remove Measure（1小節削除）">− Remove Measure（小節削除）</button></div><p class="music-assist-description">末尾へ4小節追加／空の末尾1小節を削除します。</p></div></div></div></section><!--music-edit-range-controls--></div>`;
+    return`<div class="music-editor-bottom" aria-label="エディター下部ツール"><section><h2>編集ツール</h2><div class="music-edit-tool-groups"><div class="music-edit-tool-group music-edit-mode-group"><button class="music-secondary" onclick="MusicStudio.editorToggleMultiSelect(this)" aria-pressed="${Boolean(state.midiMultiSelect)}">Select（選択）：${state.midiMultiSelect?'複数':'単一'}</button><button class="music-primary" onclick="MusicStudio.editorAddNote()">Add Note（ノート追加）</button><button class="music-secondary" onclick="MusicStudio.editorDeleteNote()" ${selectionCount?'':'disabled'}>Eraser（消しゴム）</button></div><div class="music-edit-tool-group music-lock-group"><!--music-lock-controls--></div><div class="music-edit-tool-group music-clipboard-group"><button class="music-secondary" onclick="MusicStudio.editorCopy()" ${selectionCount?'':'disabled'}>Copy（コピー）</button><button class="music-secondary" onclick="MusicStudio.editorPaste()" ${session.clipboard.length?'':'disabled'}>Paste（貼り付け）</button><button class="music-secondary" onclick="MusicStudio.editorDuplicate()" ${selectionCount?'':'disabled'}>Duplicate（複製）</button></div><div class="music-edit-tool-group music-selection-group"><button class="music-secondary" onclick="MusicStudio.editorSelectAllNotes()" ${track.notes.length?'':'disabled'}>Select All（全選択）</button></div><div class="music-edit-tool-group music-note-length-group"><button class="music-secondary" onclick="MusicStudio.editorMatchDuration()" ${selectionCount>1?'':'disabled'}>Match Length（長さを揃える）</button><!--music-note-length-controls--></div><div class="music-edit-tool-group music-velocity-group"><button class="music-secondary" onclick="MusicStudio.editorMatchVelocity()" ${selectionCount>1?'':'disabled'}>Match Velocity（Velocityを揃える）</button></div></div></section><section class="music-display-assist"><h2>表示・編集補助</h2><div class="music-assist-layout"><div class="music-assist-block music-assist-snap"><div class="music-assist-snap-controls"><button class="${snapEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleSnap()" aria-pressed="${snapEnabled}">Snap ${snapEnabled?'ON（スナップON）':'OFF（スナップOFF）'}</button><label><span>グリッド</span><select onchange="MusicStudio.editorSetSnap(this.value)" ${snapEnabled?'':'disabled'}>${snapOptions}</select></label></div><p class="music-assist-description">ノート位置・長さをGridへ合わせます<span>｜4/4目安：1/4＝1拍、1/8＝1/2拍、1/16＝1/4拍、1/32＝1/8拍</span></p></div><div class="music-assist-block music-assist-quantize"><div class="music-assist-quantize-controls"><button class="${quantizeEnabled?'music-primary':'music-secondary'}" onclick="MusicStudio.editorToggleQuantize()" aria-pressed="${quantizeEnabled}">Quantize ${quantizeEnabled?'ON':'OFF'}</button><label><span>補正グリッド</span><select onchange="MusicStudio.editorSetQuantize(this.value)">${quantizeOptions}</select></label><button class="music-secondary" onclick="MusicStudio.editorApplyQuantize()" ${quantizeEnabled?'':'disabled'}>適用</button></div><p class="music-assist-description">選択ノートの開始位置を最寄りGridへ補正。<span>Snap＝手動編集、Quantize＝録音済み／既存ノートの後補正。</span></p></div><div class="music-assist-block music-assist-zoom"><button class="music-secondary" onclick="MusicStudio.editorZoom(1)" ${zoom>=30?'disabled':''}>＋ Zoom（ズーム）</button><b class="music-assist-zoom-value">時間軸 Zoom：${zoom}x</b><button class="music-secondary" onclick="MusicStudio.editorZoom(-1)" ${zoom<=1?'disabled':''}>− Zoom（ズーム）</button></div><div class="music-pitch-zoom"><button class="music-secondary" onclick="MusicStudio.editorPitchZoom(-2)" ${PIANO_ROW_HEIGHT<=12?'disabled':''}>− 音高縮小</button><span>${PIANO_ROW_HEIGHT}px</span><button class="music-secondary" onclick="MusicStudio.editorPitchZoom(2)" ${PIANO_ROW_HEIGHT>=36?'disabled':''}>＋ 音高拡大</button></div><div class="music-assist-range-grid"><div class="music-assist-card"><button class="music-secondary" onclick="MusicStudio.editorFitPitchRange()">↕ Fit Range（音域を表示）</button><p class="music-assist-description">使用音域を画面内に収めます。</p></div><div class="music-assist-card"><div class="music-measure-length-controls"><button class="music-secondary" onclick="MusicStudio.editorAddMeasures()">＋ Add Measure（小節を追加）</button><button class="music-secondary" onclick="MusicStudio.editorRemoveMeasures()" title="曲末尾の空の1小節を削除" aria-label="Remove Measure（1小節削除）">− Remove Measure（小節削除）</button></div><p class="music-assist-description">末尾へ4小節追加／空の末尾1小節を削除します。</p></div></div></div></section><!--music-edit-range-controls--></div>`;
   }
   function editorBottomBar(session,track,selectionCount){const markup=editorBottomBarMarkup(session,track,selectionCount),selected=editorSelectedNotes(session),lockedCount=selected.filter(note=>root.MusicStudioEditor.isNoteLocked(note)).length,unlockedCount=selected.length-lockedCount,controls=`<button class="music-secondary" onclick="MusicStudio.editorLockSelectedNotes()" ${unlockedCount?'':'disabled'} title="選択ノートを編集から保護">🔒 Lock（固定）</button><button class="music-secondary" onclick="MusicStudio.editorUnlockSelectedNotes()" ${lockedCount?'':'disabled'} title="選択ノートの編集保護を解除">🔓 Unlock（固定解除）</button>`,lengthControls=`<span class="music-note-length-label">Note Length（音符の長さ）</span>${noteLengthPresets}`,range=root.MusicStudioEditor.normalizeEditRange(session.editRange,session.midiData.editor.measureCount),rangeNotes=root.MusicStudioEditor.notesInRange(session,range),editableRangeNotes=root.MusicStudioEditor.editableNotesInRange(session,range),rangeControls=`<section class="music-edit-range" aria-label="編集対象の小節"><h2>編集対象の小節</h2><div class="music-edit-range-content"><div class="music-edit-range-fields"><label><span>開始小節</span><input type="number" min="1" max="${session.midiData.editor.measureCount}" step="1" value="${range.startMeasure}" aria-label="編集対象の開始小節" onchange="MusicStudio.editorSetEditRange(this.value,null)"></label><label><span>終了小節</span><input type="number" min="1" max="${session.midiData.editor.measureCount}" step="1" value="${range.endMeasure}" aria-label="編集対象の終了小節" onchange="MusicStudio.editorSetEditRange(null,this.value)"></label></div><p>Edit Range: Measure ${range.startMeasure}–${range.endMeasure}｜${session.part} ${rangeNotes.length}ノート（編集可能 ${editableRangeNotes.length}）</p></div></section>${partialEditControls()}`;return markup.replace('<!--music-lock-controls-->',controls).replace('<!--music-note-length-controls-->',lengthControls).replace('<!--music-edit-range-controls-->',rangeControls)}
   function externalAssignmentDraft(session){const tracks=root.MusicStudioEditor.externalReviewTracks(session?.midiData||{});if(!state.externalTrackAssignmentDraft||state.externalTrackAssignmentDraft.projectId!==session?.projectId)state.externalTrackAssignmentDraft={projectId:session?.projectId||'',assignments:Object.fromEntries(tracks.map(track=>[track.id,track.roleAssignment]))};return state.externalTrackAssignmentDraft}
@@ -6149,6 +6702,149 @@
   async function editorApplyExternalTrackAssignments(){const session=state.midiEditor,core=root.MusicStudioEditor;if(!session)return{ok:false};const draft=externalAssignmentDraft(session),result=core.applyExternalTrackAssignments(session,draft.assignments);if(!result.applied){notice(`Assignmentを適用できません：${result.errors.includes('duplicate-role')?'同じroleへの重複割当があります。':'入力が不正です。'} Trackは変更していません。`,'error');repaintEditor();return{ok:false,...result}}const saved=await saveMidiEditor({silent:true});if(!saved.ok){notice('Assignmentを保存できませんでした。既存Trackとnoteは削除していません。','error');repaintEditor();return{ok:false,saveFailed:true}}state.externalTrackAssignmentDraft=null;notice(`${result.changed}件のAssignmentを保存しました。Track IDとnoteは維持しています。`,'success');repaintEditor();return{ok:true,...result}}
   const EDITOR_PANEL_PREFERENCES='nova.musicStudio.editorPanels.v1';
   const editorPanelPreferences=new Map();
+  // Display preferences are local to the device. Never put splitter geometry
+  // into the score, track history or the current generation request.
+  const DOCK_LAYOUT_KEY='nova.musicStudio.layout.v2';
+  const boundedPx=(n,min,max)=>Math.max(min,Math.min(max,Math.round(n)));
+  function readDockLayout(){
+    try{
+      const input=JSON.parse(root.localStorage?.getItem(DOCK_LAYOUT_KEY)||'{}');
+      return Object.fromEntries(Object.entries(input).filter(([key,value])=>
+        /^(pitch|dock|(tools|workspace|guide)-\d+-(w|h))$/.test(key)&&Number.isFinite(value)));
+    }catch{return {}}
+  }
+  const dockLayout=readDockLayout();
+  function saveDockLayout(){
+    try{root.localStorage?.setItem(DOCK_LAYOUT_KEY,JSON.stringify(dockLayout))}catch{}
+  }
+  function attachResizeHandle(handle,axis,measure,change){
+    const vertical=axis==='width';
+    const coord=event=>vertical?event.clientX:event.clientY;
+    handle.setAttribute('role','separator');
+    handle.setAttribute('aria-orientation',vertical?'vertical':'horizontal');
+    handle.tabIndex=0;
+    function update(next){
+      change(next);
+      handle.setAttribute('aria-valuetext',Math.round(measure())+' px');
+    }
+    handle.onkeydown=event=>{
+      const sign=vertical?{ArrowLeft:-1,ArrowRight:1}:{ArrowUp:-1,ArrowDown:1};
+      if(!sign[event.key])return;
+      event.preventDefault();event.stopPropagation();
+      update(measure()+sign[event.key]*(event.shiftKey?32:8));saveDockLayout();
+    };
+    handle.onpointerdown=event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();event.stopPropagation();
+      const origin=coord(event),start=measure();
+      handle.setPointerCapture(event.pointerId);
+      handle.onpointermove=move=>{
+        if(move.pointerId===event.pointerId)update(start+coord(move)-origin);
+      };
+      handle.onlostpointercapture=()=>{
+        handle.onpointermove=handle.onlostpointercapture=null;
+        saveDockLayout();
+      };
+    };
+  }
+  function fitProductionDocks(shell){
+    const rows=[...shell.querySelectorAll(':scope > details[open] > .music-resize-row')];
+    if(!rows.length)return;
+    const current=rows.reduce((sum,row)=>sum+row.offsetHeight,0);
+    const center=shell.querySelector(':scope > .music-editor-layout,:scope > .music-mode-panel');
+    if(!center)return;
+    const remaining=current+center.offsetHeight-(shell.scrollHeight-shell.clientHeight);
+    const max=Math.max(36,remaining-Math.min(140,Math.floor(remaining*.49)));
+    const height=boundedPx(dockLayout.dock??shell.clientHeight*.20,40,max);
+    // Share the lower area when two or three drawers are open simultaneously.
+    const each=Math.max(30,Math.floor(Math.min(max,Math.max(height,rows.length*78))/rows.length));
+    for(const row of rows)row.style.setProperty('--dock-visible',each+'px');
+  }
+  function makeResizeRow(group,row,groups){
+    row.classList.add('music-resize-row');
+    for(const [index,items] of groups.entries()){
+      const name=group+'-'+index;
+      const frame=root.document.createElement('div'),body=root.document.createElement('div');
+      frame.className='music-section-frame';
+      frame.dataset.layoutSection=name;
+      body.className='music-section-scroll';
+      body.append(...items);frame.append(body);row.append(frame);
+      const title=body.querySelector('h2,summary')?.textContent||items[0]?.textContent?.trim().slice(0,14)||'設定';
+      for(const axis of ['width','height']){
+        const width=axis==='width',key=name+(width?'-w':'-h');
+        const handle=root.document.createElement('span');
+        handle.className='music-layout-handle';
+        handle.dataset.resize=axis;
+        handle.title=title+'の'+(width?'横幅':'高さ')+'を調整';
+        handle.setAttribute('aria-label',handle.title);
+        frame.append(handle);
+        const change=value=>{
+          const size=boundedPx(value,width?164:76,width?1600:960);
+          dockLayout[key]=size;
+          frame.style.setProperty('--section-'+axis,size+'px');
+        };
+        if(Number.isFinite(dockLayout[key]))change(dockLayout[key]);
+        attachResizeHandle(handle,axis,()=>width?frame.offsetWidth:frame.offsetHeight,change);
+      }
+    }
+  }
+  function mountProductionDocks(){
+    const shell=root.document?.querySelector?.('.music-production-shell');
+    const divider=shell?.querySelector?.('[data-resize="dock"]');
+    if(!divider||divider.dataset.ready)return;
+    divider.dataset.ready='true';
+    const tools=shell.querySelector('.music-editor-tools-panel > .music-editor-bottom');
+    if(tools)makeResizeRow('tools',tools,[...tools.children].map(el=>[el]));
+    const guide=shell.querySelector('.music-production-guide-body');
+    if(guide)makeResizeRow('guide',guide,[...guide.children].map(el=>[el]));
+    const workspace=shell.querySelector(':scope > .music-workspace');
+    if(workspace){
+      const groups=[];
+      for(const item of [...workspace.children].slice(1)){
+        if(!groups.length||item.matches('[data-work-visibility],[data-work-request],h2'))groups.push([]);
+        groups.at(-1).push(item);
+      }
+      const row=root.document.createElement('div');
+      workspace.append(row);makeResizeRow('workspace',row,groups);
+    }
+    const fit=()=>fitProductionDocks(shell);
+    for(const panel of shell.querySelectorAll(':scope > details[data-editor-panel]'))panel.addEventListener('toggle',fit);
+    attachResizeHandle(divider,'height',()=>-[...shell.querySelectorAll(':scope > details[open] > .music-resize-row')].reduce((sum,row)=>sum+row.offsetHeight,0),value=>{
+      if(!shell.querySelector(':scope > details[open] > .music-resize-row')&&tools)tools.parentElement.open=true;
+      dockLayout.dock=boundedPx(-value,40,shell.clientHeight);
+      fit();
+    });
+    fit();
+  }
+  function editorPitchZoom(step){
+    const viewport=root.document?.querySelector?.('.music-piano-viewport'),session=state.midiEditor;
+    const previous=PIANO_ROW_HEIGHT;
+    PIANO_ROW_HEIGHT=step===0?18:boundedPx(previous+step,12,36);
+    if(step!==0)dockLayout.pitch=PIANO_ROW_HEIGHT;
+    saveDockLayout();
+    if(!session||!viewport)return;
+    const header=root.document?.querySelector?.('.music-piano-corner')?.offsetHeight||PIANO_HEADER_HEIGHT;
+    const center=Math.max(0,(viewport.clientHeight-header)/2);
+    session.view.pitchScrollTop=Math.max(0,(viewport.scrollTop+center)*PIANO_ROW_HEIGHT/previous-center);
+    session.viewInteractionStarted=true;
+    requestPaint();
+    persistEditorView();
+  }
+  function resetProductionLayout(){
+    for(const key of Object.keys(dockLayout))delete dockLayout[key];
+    for(const panel of root.document.querySelectorAll('.music-production-shell > details[data-editor-panel]')){
+      panel.open=panel.dataset.editorPanel==='tools'&&Boolean(root.document.querySelector('.music-piano-viewport'));
+      rememberEditorPanel(panel);
+    }
+    const midi=Boolean(root.document.querySelector('.music-piano-viewport'));
+    editorPitchZoom(0);
+    if(!midi)requestPaint();
+  }
+  root.addEventListener?.('resize',()=>{
+    const shell=root.document?.querySelector?.('.music-production-shell');
+    if(shell?.querySelector?.('[data-resize="dock"]'))fitProductionDocks(shell);
+  });
+  PIANO_ROW_HEIGHT=boundedPx(dockLayout.pitch??18,12,36);
   function editorPanelOpen(panel,fallback){
     if(editorPanelPreferences.has(panel))return editorPanelPreferences.get(panel);
     try{
@@ -6182,12 +6878,13 @@
     const controls=mode==='assistant'?(root.MusicStudioAIAssistantPanel?.render?.(project,session,core)||''):modeView;
     const tools=`<details class="music-editor-tools-panel" data-editor-panel="tools" data-editor-panel-initial="${toolsOpen?'open':'closed'}" ontoggle="MusicStudio.rememberEditorPanel(this)" ${toolsOpen?'open':''}><summary>編集ツール</summary>${localizedEditorButtons(editorBottomBar(session,track,selectionCount))}</details>`;
     return `<main class="music-studio-shell music-midi-editor-page music-production-shell${mode==='assistant'?' music-ai-focused':''}" data-production-mode="${mode}" aria-labelledby="midiEditorTitle">
-      ${helpDialog}<div class="music-editor-chrome"><header class="music-editor-heading">${editorTopBar(project,session,title)}${midiConnectionStatus()}${help}${close}</header></div>
+      ${helpDialog}<div class="music-editor-chrome"><header class="music-editor-heading">${editorTopBar(project,session,title,mode)}${midiConnectionStatus()}${help}${close}</header></div>
       ${navigation?.tabs||''}
       ${externalTrackReviewHtml(session)}${noticeView()}
       ${mode==='midi'?`<div class="music-editor-layout">${editorTimeline(session)}</div>`:`<div class="music-mode-panel" data-music-mode-panel>${controls}</div>`}
+      <div class="music-layout-divider"><span class="music-layout-handle" data-resize="dock" title="上下にドラッグして制作画面と下部の高さを調整" aria-label="下部編集領域との境界"></span><button type="button" class="music-secondary" onclick="MusicStudio.resetProductionLayout()">配置を初期化</button></div>
       ${localizedEditorButtons(productionTransport(session))}
-      <nav class="music-part-tabs" aria-label="MIDIパート切替"><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav>
+      <nav class="music-part-tabs" aria-label="MIDIパート切替"><button type="button" class="music-secondary" popovertarget="novaTrackEdit" aria-label="楽器・トラックを追加または編集">＋ 楽器</button><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav>${trackTools(session,track)}
       ${tools}${navigation?workspaceView(true)+navigation.guide:''}
     </main>`;
   }
@@ -6261,7 +6958,7 @@
   function resetAddNoteSequence(session=state.midiEditor){state.midiAddNoteSequence={session,part:session?.part||'',noteIds:[]}}
   function addNoteSequenceAnchor(session){const sequence=state.midiAddNoteSequence;if(sequence.session!==session||sequence.part!==session.part)return null;const notes=new Map((root.MusicStudioEditor.currentTrack(session)?.notes||[]).map(note=>[note.id,note]));for(let index=sequence.noteIds.length-1;index>=0;index--){const note=notes.get(sequence.noteIds[index]);if(note){sequence.noteIds=sequence.noteIds.slice(0,index+1);return note}}sequence.noteIds=[];return null}
   function editorSelectPart(part){const before=root.MusicStudioEditor.currentTrackId(state.midiEditor);if(state.midiEditor?.part!==part){const synth=state.melodyAudio.synth;for(const [pitch,timer] of pitchPreviewTimers){if(timer!=null)root.clearTimeout?.(timer);synth?.noteOff?.(pitch,'piano-roll-preview')}pitchPreviewTimers.clear();synth?.stopPreview?.()}root.MusicStudioEditor.selectPart(state.midiEditor,part);if(root.MusicStudioEditor.currentTrackId(state.midiEditor)!==before)state.partialEditSession=null;editorSelectMidiTarget(part);resetAddNoteSequence();state.midiMultiSelect=false;if(state.midiEditor?.view){state.midiEditor.view.pitchMin=null;state.midiEditor.view.pitchMax=null;state.midiEditor.view.pitchScrollTop=null}requestPaint()}
-  function editorSetBpm(value){const session=state.midiEditor,bpm=Number(value);if(!session||!Number.isFinite(bpm)||bpm<20||bpm>400){notice('BPMは20〜400で入力してください。','error');repaintEditor();return{ok:false,reason:'invalid-bpm'}}const tempoMap=normalizeProjectTempoMap(session.midiData.tempoMap,bpm),changed=Number(session.midiData.tempo)!==bpm||JSON.stringify(tempoMap)!==JSON.stringify(session.midiData.tempoMap);if(!changed)return{ok:true,changed:false,bpm};session.midiData.tempo=bpm;session.midiData.tempoMap=tempoMap;root.MusicStudioEditor.updateDirty(session);state.projects=state.projects.map(project=>project.projectId===session.projectId?{...project,musicalSettings:{...project.musicalSettings,bpm},midiData:{...clone(project.midiData||{}),tempo:bpm,tempoMap:clone(tempoMap)}}:project);scheduleMidiEditorSave();repaintEditor();return{ok:true,changed:true,bpm}}
+  function editorSetBpm(value,withHistory=false){const session=state.midiEditor,bpm=Number(value);if(!session||!Number.isFinite(bpm)||bpm<20||bpm>400){notice('BPMは20〜400で入力してください。','error');repaintEditor();return{ok:false,reason:'invalid-bpm'}}const tempoMap=normalizeProjectTempoMap(session.midiData.tempoMap,bpm),changed=Number(session.midiData.tempo)!==bpm||JSON.stringify(tempoMap)!==JSON.stringify(session.midiData.tempoMap);if(!changed)return{ok:true,changed:false,bpm};if(withHistory){vocalPlaybackStop();root.MusicStudioEditor.commitSongTempo(session,bpm,tempoMap)}else{session.midiData.tempo=bpm;session.midiData.tempoMap=tempoMap;root.MusicStudioEditor.updateDirty(session)}state.projects=state.projects.map(project=>project.projectId===session.projectId?{...project,musicalSettings:{...project.musicalSettings,bpm},midiData:{...clone(project.midiData||{}),tempo:bpm,tempoMap:clone(tempoMap)}}:project);scheduleMidiEditorSave();repaintEditor();return{ok:true,changed:true,bpm}}
   function tempoChangeInput(source){const session=state.midiEditor,measure=Number(source?.querySelector?.('[name="tempoChangeMeasure"]')?.value??session?.tempoChangeDraft?.measure),bpm=Number(source?.querySelector?.('[name="tempoChangeBpm"]')?.value??session?.tempoChangeDraft?.bpm);return{measure,bpm}}
   function validateTempoChange(input){const session=state.midiEditor,max=Number(session?.midiData?.editor?.measureCount)||1;if(!session||!Number.isInteger(input.measure)||input.measure<2||input.measure>max)return{ok:false,reason:`開始小節は2〜${max}で入力してください。`};if(!Number.isFinite(input.bpm)||input.bpm<20||input.bpm>400)return{ok:false,reason:'BPMは20〜400で入力してください。'};const measureTicks=root.MusicStudioEditor.measureRangeToTicks({startMeasure:1,endMeasure:1},session.midiData).measureTicks;return{ok:true,...input,tick:session.coordinatedTimeline?root.MusicStudioEditor.measureStart(session,input.measure):(input.measure-1)*measureTicks}}
   function editorUpdateTempoChange(source){const session=state.midiEditor;if(!session)return{ok:false};session.tempoChangeDraft=tempoChangeInput(source);return{ok:true,...session.tempoChangeDraft}}
@@ -6357,6 +7054,7 @@
       if(element.dataset){delete element.dataset.restoredPitchTop;delete element.dataset.restoredPitchLeft}
       if(horizontal||!vertical&&axis==='both'){state.midiEditor.view.pitchScrollLeft=element.scrollLeft;state.midiEditor.view.pitchScrollWidth=element.scrollWidth;}if(vertical||!horizontal&&axis==='both')state.midiEditor.view.pitchScrollTop=element.scrollTop;persistEditorView(300)}}
   function editorHandleShortcut(event){
+    if(event?.target?.dataset?.resize)return false;
     if(event?.key==='Escape'&&!event.isComposing){const nested=event.target?.closest?.('details[open]');if(nested&&!nested.matches?.('.music-editor-menu'))return vocalDisclosureKey(event,nested);const menu=event.target?.closest?.('.music-editor-menu[open]');if(menu){event.preventDefault?.();event.stopPropagation?.();return editorClosePopup(event.target)}}
     const session=state.midiEditor,rawTarget=event?.target,target=rawTarget?.nodeType===3?rawTarget.parentElement:rawTarget,inputFocused=target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');if(!session||!isMidiEditorRoute(currentRoute())||event?.isComposing||event?.repeat||inputFocused)return false;
     if(['Enter','Return',' ','Spacebar'].includes(event.key)&&target?.closest?.('button,summary,a[href]'))return false;
@@ -6519,14 +7217,23 @@
   async function stopMidiRecordingAndSave(options={}){const midi=state.midiInput;if(cancelPendingMidiStart())return{ok:true,startCancelled:true,recording:false};if(midi.countingIn){cancelCountIn();return{ok:true,countInCancelled:true,recording:false}}if(!midi.recording||!midi.recorder||midi.stopping)return;const session=state.midiEditor,targetTrackId=midi.recordingTrackId,targetPart=midi.recordingPart||'melody',targetTrack=root.MusicStudioEditor?.getTrackById?.(session?.midiData?.tracks,targetTrackId),targetName=targetTrack?.name||root.MusicStudioEditor?.PARTS?.[targetPart]?.name||targetTrackId||targetPart,stoppedAt=Number.isFinite(options.stoppedAt)?options.stoppedAt:midiClock(),loop=editorLoop(session),rawStopTick=recordingTickAt(stoppedAt),stopTick=Number.isFinite(options.stopTick)?options.stopTick:loop.enabled?Math.min(loop.end,Math.max(loop.start,rawStopTick)):Math.min(editorTimelineTicks(session).totalTicks,rawStopTick),offset=midi.recordingStartTick;midi.stopping=true;if(midi.recordingFrame!==null)root.cancelAnimationFrame?.(midi.recordingFrame);midi.recordingFrame=null;editorStopMelody(false,false);const notes=commitRecordedNotes(midi.recorder,stoppedAt,offset,targetTrackId,targetPart);midi.recorder=null;midi.recordingPlayback=null;melodySynth()?.allNotesOff();melodySynth()?.stopPreview?.();clearLiveRecordingNotes();midi.recording=false;midi.status=notes.length?`${notes.length}ノートを${targetName}へ追加しました。保存しています…`:'録音を停止しました。ノートはありません。';repaintEditor();const saved=notes.length?await saveMidiEditor({silent:true}):{ok:true,skipped:true};midi.stopping=false;midi.recordingPart=null;midi.recordingTrackId=null;setEditorPlayhead(session,stopTick);midi.status=notes.length?(saved.ok?`${notes.length}ノートを${targetName}へ追加して保存しました。`:`${notes.length}ノートを追加しましたが、保存できませんでした。「MIDI編集を保存」を押してください。`):'録音を停止しました。ノートはありません。';setMidiInputHandlers();repaintEditor();return{...saved,notes,targetPart,targetTrackId}}
   let midiRecordingStartPromise=null;
   function editorToggleMidiRecording(){const midi=state.midiInput;if(midi.stopping)return Promise.resolve({ok:false,reason:'transport-busy'});if(midi.countingIn)return editorStopTransport();if(midi.starting)return editorStopTransport();if(midi.recording)return editorStopTransport();const starting=editorStartMidiRecording();midiRecordingStartPromise=Promise.resolve(starting).finally(()=>{midiRecordingStartPromise=null});return midiRecordingStartPromise}
-  async function editorStopTransport(){editorStopMelody(false,false);if(cancelPendingMidiStart())return{ok:true,startCancelled:true,recording:false};if(cancelCountIn())return{ok:true,countInCancelled:true,recording:false};const recording=await editorStopMidiRecording();if(!recording){stopEditorMetronome();repaintEditor()}return recording||{ok:true,playbackStopped:true}}
+  async function editorStopTransport(){vocalPlaybackStop();pcmStop();longMixStop();editorStopMelody(false,false);if(cancelPendingMidiStart())return{ok:true,startCancelled:true,recording:false};if(cancelCountIn())return{ok:true,countInCancelled:true,recording:false};const recording=await editorStopMidiRecording();if(!recording){stopEditorMetronome();repaintEditor()}return recording||{ok:true,playbackStopped:true}}
   function setEditorPlayhead(session,tick){if(!session)return;session.playheadTick=Math.max(0,Number(tick)||0);const position=root.document?.querySelector?.('[data-music-transport-position]');if(position)position.textContent=transportPosition(session);const line=root.document?.querySelector?.('.music-playhead');if(line)line.style.left=`${Math.min(100,session.playheadTick/editorTimelineTicks(session).totalTicks*100)}%`}
   function startEditorPlayhead(session,result,request){const audio=state.melodyAudio,resultStart=Number.isFinite(result.startTick)?result.startTick:0;if(!root.requestAnimationFrame||!Number.isFinite(result.playbackStart)||!Number.isFinite(result.secondsPerTick)||result.secondsPerTick<=0)return;const advance=()=>{if(!audio.playing||request!==audio.playRequest)return;const currentTime=audio.synth?.context?.currentTime;if(!Number.isFinite(currentTime))return;const elapsed=Math.max(0,currentTime-result.playbackStart),variable=Array.isArray(result.tempoMap)&&root.MusicStudioPlayback?.tickAtSeconds,currentTick=Math.min(result.endTick,variable?root.MusicStudioPlayback.tickAtSeconds(resultStart,elapsed,session.midiData.ppq,result.tempoMap,session.midiData.tempo):resultStart+elapsed/result.secondsPerTick);if(audio.transport)audio.transport.currentTick=currentTick;setEditorPlayhead(session,currentTick);audio.playbackFrame=root.requestAnimationFrame(advance)};audio.playbackFrame=root.requestAnimationFrame(advance)}
   function playMelodySegment(session,tracks,startTick,endTick,request,looping){const audio=state.melodyAudio,synth=melodySynth();if(request!==audio.playRequest)return{ok:false,reason:'cancelled'};synth.stopPlayback();const transport=editorPlaybackTransport(session,{playing:true,currentTick:startTick}),result=scheduleTrackPlayback(synth,tracks,{...transport,startTick,endTick,leadSeconds:looping?0:undefined,playbackState:audio.playbackState});audio.playing=result.ok&&result.noteCount>0;audio.transport={...transport,playing:audio.playing,currentTick:startTick,playbackStartOrigin:result.playbackStart,activePlaybackTrackIds:transport?.activePlaybackTrackIds||[]};audio.status=result.unmappedSampleCount?'音域・強さに対応する素材の割当がありません。Sound（音源）を確認してください。':result.missingSampleCount?'音源素材を確認できないノートがあります。Sound（音源）を確認してください。':audio.playing?(looping?'ループ再生中':'再生中'):'この範囲に再生できるノートがありません';if(audio.playing){const duration=looping?(result.timelineDurationSeconds??Math.max(1,endTick-startTick)*result.secondsPerTick)*1000:result.durationMs;audio.playbackTimer=root.setTimeout?.(()=>{if(request===audio.playRequest)editorStopMelody()},duration);startEditorPlayhead(session,result,request)}return result}
   async function editorPlayMelody(){const session=state.midiEditor,audio=state.melodyAudio;
     const tracks=editorPlaybackTracks(session,session?.midiData?.tracks||[]);
     const active=root.MusicStudioPlayback?.activePlaybackTracks(tracks,audio.playbackState||{})||[];if(!active.some(track=>track.notes.length))return notice('再生するTrackノートがありません。','info');if(audio.starting||audio.playing)return{ok:false,reason:'already-playing'};const loop=editorLoop(session),timeline=editorTimelineTicks(session),looping=loop.enabled,startTick=looping&&(session.playheadTick<loop.start||session.playheadTick>=loop.end)?loop.start:Math.max(0,Number(session.playheadTick)||0),endTick=looping?loop.end:undefined;editorStopMelody(false,false);setEditorPlayhead(session,startTick);const request=++audio.playRequest;audio.starting=true;audio.status='再生を準備中';repaintEditor();if(!await unlockMelodyAudio()){if(request===audio.playRequest){audio.starting=false;audio.status=''}return notice('このブラウザではPlayback音源を利用できません。','error')}if(request!==audio.playRequest)return{ok:false,reason:'cancelled'};audio.starting=false;const result=playMelodySegment(session,tracks,startTick,Math.min(endTick??timeline.totalTicks,timeline.totalTicks),request,looping);if(result.ok&&result.noteCount>0&&editorTransportSettings(session).metronomeEnabled){const timing=editorBeatTiming(session),contextNow=melodySynth()?.context?.currentTime,leadMs=Number.isFinite(result.playbackStart)&&Number.isFinite(contextNow)?Math.max(0,(result.playbackStart-contextNow)*1000):0,startBeat=Math.ceil(startTick/timing.beatTicks),beatDelay=(startBeat*timing.beatTicks-startTick)*60000/(timing.tempo*(Number(session.midiData.ppq)||480));startEditorMetronome({startAt:midiClock()+leadMs+(session.coordinatedTimeline?0:beatDelay),startTick,beatIndex:startBeat})}repaintEditor();return result}
-  function editorToggleMelodyPlayback(){const audio=state.melodyAudio;return audio.playing||audio.starting||state.midiInput.recording?editorStopTransport():editorPlayMelody()}
+  function editorToggleMelodyPlayback(){
+    const audio=state.melodyAudio,session=state.midiEditor;
+    if(audio.playing||audio.starting||state.midiInput.recording||vocal.bus||vocal.source||vocal.audio||finalExport.audio||longMix.audio||pcmPlayback)return editorStopTransport();
+    const panel=root.document?.querySelector?.('[data-console]');
+    const projectId=session?.projectId;
+    if(projectId&&/\/mixing-(workspace|master)\//.test(currentRoute())&&finalExport.candidate?.baseline===JSON.stringify(editorProject(projectId)))
+      return finalListen(projectId,currentRoute().includes('/mixing-master/')?'Master.wav':'Mix.wav');
+    if(panel&&panel.dataset.consoleId===projectId)return consolePlay(panel);
+    return editorPlayMelody();
+  }
   let candidateAudition=null,candidateAuditionToken=0;
   function editorStopCandidateAudition(){
     candidateAuditionToken++;
@@ -6646,6 +7353,7 @@
   async function saveMidiEditorSnapshot(session,target,options={}){const aiPending=root.MusicStudioAIAssistantPanel?.hasPending?.(session?.projectId)===true;if(!session?.dirty&&!aiPending&&!root.MusicStudioEditor?.projectSectionsPending?.(session))return{ok:true,skipped:true};try{const project=await target.get(session.projectId);if(repository!==target)throw Error('midi-repository-changed');if(!project)throw Error('保存対象のプロジェクトが見つかりません。');const sectionSnapshot=root.MusicStudioEditor.projectSectionsSnapshot?.(session),sectionSaved=root.MusicStudioEditor.projectSectionsSavedSnapshot?.(session);if(sectionSaved&&JSON.stringify(sectionSaved)!==JSON.stringify({present:Object.hasOwn(project,'sections'),items:Object.hasOwn(project,'sections')?project.sections:[]}))throw Error('project-sections-changed-before-save');const harmony=clone(session.songHarmony),harmonyChanged=root.MusicStudioEditor.songHarmonyPending?.(session);if(harmonyChanged&&JSON.stringify(session.savedSongHarmony)!==JSON.stringify({key:project.musicalSettings?.key??null,chordProgressions:project.chordProgressions||[]}))throw Error('project-harmony-changed-before-save');const bpm=Number(session.midiData.tempo),revision=(project.revision||1)+1,aiWorkspace=root.MusicStudioAIAssistantPanel?.workspaceForSave?.(project,revision),updated={...project,musicalSettings:{...project.musicalSettings,bpm,...(harmonyChanged?{key:harmony.key}:{})},...(harmonyChanged?{chordProgressions:clone(harmony.chordProgressions)}:{}),midiData:root.MusicStudioEditor.clone(session.midiData),revision,updatedAt:now(),...(aiWorkspace?{aiWorkspace}:{})};if(JSON.stringify(session.midiData.timeSignature)!==JSON.stringify(session.savedMidiData?.timeSignature)&&session.midiData.timeSignature){
       updated.musicalSettings.timeSignature=clone(session.midiData.timeSignature);
     }
+    syncSongBindings(project,updated);
     if(sectionSnapshot){if(sectionSnapshot.present)updated.sections=clone(sectionSnapshot.items);else delete updated.sections;}automaticEditRecord(project,updated);const checked=validateProject(updated);if(!checked.valid)throw Error(checked.errors.join(' '));const guard=()=>{if(repository!==target)throw Error('midi-repository-changed')};
     await confirmProjectWrite(target, updated, async () => {
       if (typeof target.compareAndPut === 'function') return target.compareAndPut(updated, JSON.stringify(project), guard);
@@ -6780,6 +7488,7 @@
       if(localVocalJob?.draft===draft)cancelLocalScoreVocal(draft.id);
     }
     if(routeChanged||candidateAudition&&!candidateAudition.matches())editorStopCandidateAudition();
+    if(routeChanged&&(vocal.bus||vocal.audio||vocal.source||vocal.synth))vocalPlaybackStop();
     if(route===`${HOME_ROUTE}/mastering`&&selectedMidiProject())route=`${HOME_ROUTE}/mixing/${encodeURIComponent(selectedMidiProject().projectId)}`;if(!isMidiEditorRoute(route)){cancelPendingMidiStart();if(state.midiInput.countingIn)cancelCountIn()}if(routeChanged&&!route.startsWith(`${HOME_ROUTE}/mixing`)){finalInvalidate();longMix.abort?.(Error('long-mix-route-cancelled'));longMix.generation++;longMix.candidate=null;longMixStop();pcmStop();if(pcmEditor.projectId!==null){productionPreview.abort?.(Error('production-route-cancelled'));productionPreview.generation++;productionPreview.master=null;productionPreview.harmony=null;pcmEditor.projectId=null;pcmEditor.preview=null;pcmEditor.generation++}}syncShortcutListener(route);let html;if(route===HOME_ROUTE)html=homeView(options);else if(route.startsWith(`${HOME_ROUTE}/vocal/`))html=vocalFocusedView(decodeURIComponent(route.slice(`${HOME_ROUTE}/vocal/`.length)));else if(route.startsWith(`${HOME_ROUTE}/mixing-export/`))html=finalFocusedView(decodeURIComponent(route.slice(`${HOME_ROUTE}/mixing-export/`.length)));else if(route.startsWith(`${HOME_ROUTE}/mixing-long-master/`))html=longMasterFocusedView(decodeURIComponent(route.slice(`${HOME_ROUTE}/mixing-long-master/`.length)));else if(route.startsWith(`${HOME_ROUTE}/mixing-master/`))html=masterFocusedView(decodeURIComponent(route.slice(`${HOME_ROUTE}/mixing-master/`.length)));else if(route.startsWith(`${HOME_ROUTE}/mixing-workspace/`))html=pcmFocusedView(decodeURIComponent(route.slice(`${HOME_ROUTE}/mixing-workspace/`.length)));else if(route.startsWith(`${HOME_ROUTE}/mixing/`))html=pcmMixView(decodeURIComponent(route.slice(`${HOME_ROUTE}/mixing/`.length)));else if(route===`${HOME_ROUTE}/mixing`)html=selectedMidiProject()?pcmMixView(selectedMidiProject().projectId):placeholderView(route,options);else if(route.startsWith(`${HOME_ROUTE}/lyrics-notes/`))html=lyricsAssignmentView(decodeURIComponent(route.slice(`${HOME_ROUTE}/lyrics-notes/`.length)));else if(route===`${HOME_ROUTE}/lyrics-notes`)html=selectedMidiProject()?lyricsAssignmentView(selectedMidiProject().projectId):placeholderView(route,options).replace('この機能は今後のMS作業で実装します。現在は既存データを変更しない安全な準備中画面です。','プロジェクトを開いてMIDI音符を用意してください。既存データを変更する前に割付をPreviewできます。');else if(route===NEW_ROUTE)html=createView();else if(route===PROJECTS_ROUTE||route===PROJECTS_ALIAS_ROUTE)html=listView();else if(route===SETTINGS_ROUTE)html=settingsView();else if(route===BACKUP_ROUTE)html=backupView();else if(route===LOGIC_PRO_ROUTE)html=logicProView();else if(route===`${HOME_ROUTE}/midi-composer`){const project=selectedMidiProject();html=project?midiEditorView(project.projectId,productionNavigation(MIDI_EDITOR_ROUTE+'/'+encodeURIComponent(project.projectId))):state.loaded?createView():`<main class="music-studio-shell music-project-page"><div class="music-empty"><h1>MIDI Composerを準備しています</h1><p>Music Studio専用保存領域を読み込んでいます。</p></div></main>`}else{const editorId=midiEditorId(route),editId=parseEditId(route);html=editorId?midiEditorView(editorId,navigation):editId?editView(editId):placeholderView(route,options)}
     if(navigation?.mode&&!isMidiEditorRoute(route)&&root.MusicStudioEditor){
       const announcement=noticeView();
@@ -7916,19 +8625,13 @@
     }
     return checked;
   }
-  async function finalAutoMix(id){
+  async function finalAutoMix(id,directWav=false){
     const target=repository,initial=editorProject(id),route=currentRoute();
     const fail=message=>{finalExport.message=message;requestPaint();return{ok:false,error:message}};
     if(!initial||workspaceBusy()||finalExport.busy||hasUnsavedChanges())return fail('保存と編集中の操作を完了してから自動ミックスを作成してください。');
-    const takes=activeLongWavAssets(initial).filter(asset=>asset.vocalTake);
-    const selected=takes.find(asset=>asset.id===vocalWorkspace(initial).selectedAssetId);
-    const lead=selected?.vocalTake.layerSource?
-      takes.findLast(asset=>!asset.vocalTake.layerSource&&JSON.stringify(asset.hashes)===JSON.stringify(selected.vocalTake.layerSource.sourceHashes)):
-      selected||takes.findLast(asset=>!asset.vocalTake.layerSource);
-    const harmony=lead&&takes.findLast(asset=>asset.vocalTake.layerSource?.kind==='harmony'&&
-      JSON.stringify(asset.vocalTake.layerSource.sourceHashes)===JSON.stringify(lead.hashes));
+    const voices=voiceFamily(initial,true);
     const tracks=(initial.midiData?.tracks||[]).filter(track=>!track.muted&&track.notes?.length);
-    if(tracks.length+(lead?1:0)+(harmony?1:0)>32)return fail('ミックス対象は32トラックまでです。');
+    if(tracks.length+voices.length>32)return fail('ミックス対象は32トラックまでです。');
     finalStop();
     const rendered=tracks.length?await midiRenderStems(id,tracks.map(track=>track.id),{reuse:true}):{ok:true,completed:[]};
     if(!rendered.ok)return fail('MIDI音声化を完了できませんでした：'+rendered.error);
@@ -7937,11 +8640,10 @@
       const track=tracks[index];
       return {assetId,part:track.roleAssignment||track.part||'instrument',role:'instrument'};
     });
-    if(lead)parts.push({assetId:lead.id,part:'lead',role:'vocal'});
-    if(harmony)parts.push({assetId:harmony.id,part:'harmony',role:'vocal'});
+    for(const {asset,part} of voices)parts.push({assetId:asset.id,part,role:'vocal'});
     if(!parts.length)return fail('保存済みの演奏または歌声を用意してください。');
     const routes=parts.map(({assetId,role})=>({key:'wav:'+assetId,role,startSeconds:0,gainDb:0,muted:false}));
-    return finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false,autoMix:true},parts);
+    return finalPreview(id,{format:'nova-final-export-plan-v1',routes,targetLufs:-14,ceilingDb:-1,includeMidi:false,autoMix:true},parts,directWav);
   }
   async function balanceAutoMix(plan,sources,parts,frames,guard){
     const instrumentCount=parts.filter(part=>part.role==='instrument').length;
@@ -8050,8 +8752,9 @@
     if(!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>48000)throw Error('final-source-rate-unsupported');
     if(source.kind==='vocal'){
       const history=vocalHistory(asset),setting=history.edits[history.cursor];
-      sourceFrames=vocalEditedFrames(setting);
-      startSeconds+=vocalEditedStart(p,asset,setting);
+      const follow=vocalFollowPlan(p,asset,setting);
+      sourceFrames=follow.frames;
+      startSeconds+=follow.startSeconds;
     }
     const start=Math.round(startSeconds*48000);
     if(!Number.isSafeInteger(sourceFrames)||sourceFrames<1)throw Error('final-source-metadata');
@@ -8239,13 +8942,13 @@
       ...(plan.releaseDeclarations?{userDeclarationsRecorded:true}:{}),
       selectedSources:active.map(route=>({key:route.key,role:route.role})),expectedFiles:[...expected],errors,warnings};
   }
-  async function finalPreview(id,input,autoMixParts=null){
+  async function finalPreview(id,input,autoMixParts=null,directWav=false){
     if(finalExport.busy||vocalBusy()||pcmEditor.busy||archiveTransfer.busy||shutdownPromise)return{ok:false,error:'final-production-busy'};
     finalStop();finalExport.candidate=null;const target=repository,p=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(p),token=++finalExport.generation;finalExport.busy=true;pcmEditor.busy=true;requestPaint();
     const snapshot=audioProjectSnapshot(id,baseline),guard=(force=false)=>{if(token!==finalExport.generation||repository!==target||!snapshot(force)||state.dirty||midiEditorHasPendingChanges()||state.midiInput.recording||state.midiInput.starting||archiveTransfer.busy||vocalBusy()||shutdownPromise)throw Error('final-cancelled-or-stale')};
     const started=root.performance?.now?.()??Date.now(),phaseMs={};let phase=null,phaseStart=started;
     const clock=()=>root.performance?.now?.()??Date.now(),finishPhase=()=>{const t=clock();if(phase)phaseMs[phase]=(phaseMs[phase]||0)+Math.max(0,t-phaseStart);phaseStart=t};
-    try{guard();const stage=message=>{guard();finishPhase();phase=message.replace(/（.*$/,'');finalExport.message=message;requestPaint()};stage('Preparing sources（音声素材を準備中）');if(JSON.stringify(await target.get(id))!==baseline)throw Error('final-storage-conflict');const plan=finalPlan(p,input),sources=[],selected=plan.routes.filter(r=>!r.muted);
+    try{guard();const stage=message=>{guard();finishPhase();phase=message.replace(/（.*$/,'');finalExport.message=message;requestPaint()};stage('Preparing sources（音声素材を準備中）');if(JSON.stringify(await target.get(id))!==baseline)throw Error('final-storage-conflict');const plan=finalPlan(p,directWav?{...input,mixMasterOnly:true}:input),sources=[],selected=plan.routes.filter(r=>!r.muted);
       const timings=selected.map(r=>finalSourceTiming(p,r));
       const frames=Math.max(...timings.map(({start,frames})=>start+frames));
       finalCheckCapacity(frames,selected.length,plan);
@@ -8269,7 +8972,7 @@
       for(const file of files){const record=await finalFileRecord(file,guard);if(record.audio&&record.audio.frames!==frames)throw Error('final-stem-length-mismatch');manifest.files.push(record)}
       manifest.audit=finalPackageAudit(manifest);
       if(!manifest.audit.packageValid)throw Error('final-package-audit: '+manifest.audit.errors.join(', '));
-      files.push({name:'Manifest.json',blob:new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})});stage('Packaging export（書き出しファイルをまとめています）');const zip=await finalZip(files,guard,progress=>{guard();const message=`Packaging Stems（楽器別WAV） ${Math.floor(progress.ratio*100)}%`;if(pcmEditor.message!==message){pcmEditor.message=message;requestPaint()}});guard();if(JSON.stringify(await target.get(id))!==baseline)throw Error('final-storage-conflict');guard(true);
+      files.push({name:'Manifest.json',blob:new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})});stage('Packaging export（書き出しファイルをまとめています）');const zip=directWav?null:await finalZip(files,guard,progress=>{guard();const message=`Packaging Stems（楽器別WAV） ${Math.floor(progress.ratio*100)}%`;if(pcmEditor.message!==message){pcmEditor.message=message;requestPaint()}});guard();if(JSON.stringify(await target.get(id))!==baseline)throw Error('final-storage-conflict');guard(true);
       files.forEach(Object.freeze);Object.freeze(files);finishPhase();const candidate={baseline,plan,manifest,files,zip,waveforms:{'Mix.wav':prepared.waveform,'Master.wav':corrected.output.waveform},performance:{totalMs:Math.max(0,clock()-started),phaseMs}};finalExportProof.set(candidate,{baseline,proof:JSON.stringify({plan,manifest}),files:files.slice(),zip});finalExport.candidate=candidate;finalExport.message='Preview（候補完成）：ファイル欠落・形式・音量の検査済み。配信権利・再配布条件は未確認です。Mix / Masterを試聴してから保存・書き出してください。';if(plan.releaseDeclarations)finalExport.message='配信の申告範囲・根拠をManifestに記録しました。Mix / Masterを試聴してから保存・書き出してください。';return{ok:true,candidate};
     }catch(e){finalExport.message='作成できません：'+e.message;return{ok:false,error:e.message}}finally{finalExport.busy=false;pcmEditor.busy=false;requestPaint()}
   }
@@ -8446,11 +9149,14 @@
     const result=await finalPublish(c,target,p,guard,pending);
     return pending?acknowledgeDelivery(target,entry.id,result):result;
   }
-  async function finalDownload(id,name='Package.zip',chooseDestination=false){
+  async function finalDownload(id,name='Package.zip',chooseDestination=false,prepared=null){
     if(finalExport.busy||pcmEditor.busy||state.dirty||midiEditorHasPendingChanges()||vocalBusy()||archiveTransfer.busy||shutdownPromise)return{ok:false,error:'final-production-busy'};
     let c,file,handle,writable,completion,outputName,writeStarted=false;const target=repository,token=finalExport.generation;
     try{
-      c=finalCandidate(id);finalDeliveryGuard(id,c,target,token);file=name==='Package.zip'?{name,blob:c.zip}:c.files.find(f=>f.name===name);if(!file)throw Error('final-file-missing');outputName=safeFileName(state.projects.find(p=>p.projectId===id).projectName,80,'Song')+'_'+name;
+      c=finalCandidate(id);finalDeliveryGuard(id,c,target,token);file=name==='Package.zip'?{name,blob:c.zip}:c.files.find(f=>f.name===name);if(!file)throw Error('final-file-missing');
+      if(name==='Package.zip'&&!file.blob)file.blob=await finalZip(c.files,()=>finalDeliveryGuard(id,c,target,token));
+      outputName=prepared?.outputName||safeFileName(state.projects.find(p=>p.projectId===id).projectName,80,'Song')+'_'+name;
+      handle=prepared?.handle;
       // Invoke the chooser within the initiating click, before any asynchronous storage read.
       const picker=chooseDestination?(typeof root.showSaveFilePicker==='function'?root.showSaveFilePicker({suggestedName:outputName}):Promise.reject(Error('final-save-picker-unavailable'))):null;
       finalExport.busy=true;pcmEditor.busy=true;requestPaint();if(picker)handle=await picker;finalDeliveryGuard(id,c,target,token);
@@ -8529,13 +9235,14 @@
   }
   function autoFinishAuditionView(project){return root.MusicStudioAutoFinish?.view?.(project)||'<details class="music-setting-section"><summary>Stem Auto-Finish</summary><p>ローカル接続モジュールを読み込めません。</p></details>'}
   function finalView(p,focused=false){const id=JSON.stringify(p.projectId),handler=s=>escapeHtml(s),disabled=finalExport.busy?' disabled':'';let c;try{c=finalCandidate(p.projectId)}catch(_){}const plan=c?.plan||p.finalExportPlan;
-    return`${focused?'<section class="music-setting-section music-final-export"><h2>Export（楽曲ミックス・一括書き出し）</h2>':'<details class="music-setting-section music-final-export" open><summary>Export（楽曲ミックス・一括書き出し）</summary>'}${focused?'<details class="music-export-help" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Help（書き出しの仕様）</summary>':''}<p>選んだ音声だけを配置・合成します。8〜48 kHzの音源から48 kHzで書き出します。最大1時間・ZIP 512 MiB。MIDIは先にExport画面のMIDI Audioで音声化・保存し、Sourcesで選択してください。録音は保存済み編集と同期位置を反映。元ミックスが飽和する場合は音量を下げて再作成します。</p>${focused?'</details>':''}<button type="button" class="music-secondary"${disabled} onclick="${handler(`MusicStudio.finalAutoMix(${id})`)}">自動ミックス試聴（MIDI・主歌声・ハモリ）</button><form oninput="MusicStudio.finalInvalidate()" onsubmit="${handler(`MusicStudio.finalSubmit(event,${id})`)}">${focused?'<details class="music-export-sources" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Sources（音声の選択・配置・音量）</summary>':''}<div class="music-final-routes">${finalSources(p).map(s=>{const r=plan?.routes.find(r=>r.key===s.key);return`<fieldset data-final-route="${escapeHtml(s.key)}"${disabled}><legend>${escapeHtml(s.name)}</legend><label><input name="enabled" type="checkbox"${r?' checked':''}>Include（選択）</label><label>Role（用途）<select name="role"><option value="instrument"${r?.role==='instrument'?' selected':''}>Instrument（楽器）</option><option value="vocal"${r?.role==='vocal'||!r&&s.kind==='vocal'?' selected':''}>Vocal（歌声）</option></select></label><label>Offset（追加配置・秒）<input name="start" type="number" min="0" max="3600" step="0.001" value="${r?.startSeconds??0}"></label><label>Gain（音量・dB）<input name="gain" type="number" min="-24" max="24" step="0.1" value="${r?.gainDb??0}"></label><label>Balance（左右 −1〜1）<input name="balance" type="number" min="-1" max="1" step="any" value="${r?.balance??0}"></label><label><input name="muted" type="checkbox"${r?.muted?' checked':''}>Mute（消音）</label><label><input name="solo" type="checkbox">Solo（単独試聴）</label></fieldset>`}).join('')}</div>${focused?'</details>':''}<div class="music-form-grid"><label>Target（目標LUFS）<input name="target" type="number" min="-36" max="-5" step="0.1" value="${plan?.targetLufs??-14}"${disabled}></label><label>Ceiling（最大ピーク・dBTP）<input name="ceiling" type="number" min="-12" max="-0.1" step="0.1" value="${plan?.ceilingDb??-1}"${disabled}></label><label><input name="midi" type="checkbox"${plan?.includeMidi?' checked':''}${disabled}>MIDI（演奏データ）も含める</label><label><input name="mixMasterOnly" type="checkbox"${plan?.mixMasterOnly?' checked':''}${disabled}>Master / Mix only（完成音源と元ミックスだけを書き出す）</label><small>長い曲の複数楽器をまとめるときに選択します。楽器別WAVはSaved Stemsから別途書き出せます。</small><details class="music-master-dynamics"><summary>Master dynamics（仕上げの圧縮・任意）</summary><p>Masterだけを圧縮してから目標音量へ調整します。元Mix・Stemは保持します。音色と強弱が変わるためBefore / Afterで確認してください。ピーク制限で目標に届かない場合も表示します。</p><label><input name="masterDynamics" type="checkbox"${plan?.masterCompressor?' checked':''}${disabled}>Enable compression（Masterの圧縮を使う）</label>${[['masterThreshold','Threshold（圧縮開始 dBFS）',plan?.masterCompressor?.thresholdDb??-24,-60,0,.1],['masterRatio','Ratio（圧縮率）',plan?.masterCompressor?.ratio??2,1,20,.1],['masterAttack','Attack（反応 ms）',plan?.masterCompressor?.attackMs??10,.1,200,.1],['masterRelease','Release（戻り ms）',plan?.masterCompressor?.releaseMs??100,1,2000,1]].map(([name,label,value,min,max,step])=>`<label>${label}<input name="${name}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"${disabled}></label>`).join('')}</details></div>${finalReleaseFields(p)}<button class="music-primary"${disabled}>Preview（ミックス候補を作成）</button></form>${c?`${finalWaveformView(c)}<p>Before（元ミックス）${c.manifest.before.lufs.toFixed(2)} LUFS → After（仕上げ）${c.manifest.after.lufs.toFixed(2)} LUFS / ${c.manifest.after.truePeakDb.toFixed(2)} dBTP${masterStatus({...c.manifest,targetLufs:c.plan.targetLufs})}</p><div class="music-form-actions"><button class="music-secondary" onclick="${handler(`MusicStudio.finalListen(${id},'Mix.wav')`)}">Before（元ミックス試聴）</button><button class="music-secondary" onclick="${handler(`MusicStudio.finalListen(${id},'Master.wav')`)}">After（仕上げ試聴）</button><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalSave(${id})`)}">Save（設定・履歴を保存）</button><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id})`)}">ZIP（まとめて書き出し）</button>${focused?'<details class="music-export-files" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Files（個別ファイル・保存先）</summary>':''}${c.files.map(f=>`<button class="music-secondary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id},${JSON.stringify(f.name)})`)}">${escapeHtml(f.name)}（書き出し）</button>`).join('')}${typeof root.showSaveFilePicker==='function'?`<label>Save as（保存先を選ぶ）<select data-final-file>${['Package.zip',...c.files.map(f=>f.name)].map(n=>`<option>${escapeHtml(n)}</option>`).join('')}</select></label><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id},this.parentElement.querySelector('[data-final-file]').value,true)`)}">Save as（保存先を選んで保存）</button>`:'<p>保存先はブラウザのダウンロード設定で指定します。この環境はSave asに対応していません。</p>'}${focused?'</details>':''}</div>`:''}${focused?'<div class="music-export-stop">':''}<button class="music-secondary" onclick="MusicStudio.finalStop()">Stop（試聴停止）</button><button class="music-secondary" onclick="MusicStudio.finalCancel()">Cancel（未保存の割付を取消）</button>${focused?'</div>':''}<p role="status">${escapeHtml(finalExport.message)}</p><details class="music-export-history" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>History（作成履歴・直近100件）</summary>${(p.finalExportHistory||[]).slice().reverse().map(h=>`<div class="music-final-history-row"><p>${escapeHtml(h.createdAt)} / Revision ${escapeHtml(h.sourceRevision)} / ${escapeHtml(h.frames)} frames / ${escapeHtml(h.after?.lufs)} LUFS</p>${h.plan?`<button class="music-secondary"${disabled} onclick="${handler(`MusicStudio.finalReplay(${id},${JSON.stringify(h.id)})`)}">Retry（この設定で再作成）</button>`:'<p>この旧履歴には再作成用の設定がありません。</p>'}</div>`).join('')}</details><details class="music-export-delivery" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Delivery（書き出し履歴・直近100件）</summary><p>履歴はファイルの現在の存在を保証しません。再出力にはPreviewまたはRetryを使います。</p>${(p.finalExportDeliveries||[]).slice().reverse().map(d=>`<p>${escapeHtml(d.createdAt)} / ${escapeHtml(d.name)} / ${escapeHtml(d.size)} bytes / ${d.completion==='file-written-verified'?'保存・内容照合済み':'ブラウザへ依頼済み・完了未確認'}</p>`).join('')}</details>${focused?'</section>':'</details>'}`;
+    return`${focused?'<section class="music-setting-section music-final-export"><h2>Export（楽曲ミックス・一括書き出し）</h2>':'<details class="music-setting-section music-final-export" open><summary>Export（楽曲ミックス・一括書き出し）</summary>'}${focused?'<details class="music-export-help" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Help（書き出しの仕様）</summary>':''}<p>選んだ音声だけを配置・合成します。8〜48 kHzの音源から48 kHzで書き出します。最大1時間・ZIP 512 MiB。MIDIは先にExport画面のMIDI Audioで音声化・保存し、Sourcesで選択してください。録音は保存済み編集と同期位置を反映。元ミックスが飽和する場合は音量を下げて再作成します。</p>${focused?'</details>':''}<button type="button" class="music-secondary"${disabled} onclick="${handler(`MusicStudio.autoMixListen(${id})`)}">自動ミックス試聴（MIDI・主歌声・ハモリ）</button><form oninput="MusicStudio.finalInvalidate()" onsubmit="${handler(`MusicStudio.finalSubmit(event,${id})`)}">${focused?'<details class="music-export-sources" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Sources（音声の選択・配置・音量）</summary>':''}<div class="music-final-routes">${finalSources(p).map(s=>{const r=plan?.routes.find(r=>r.key===s.key);return`<fieldset data-final-route="${escapeHtml(s.key)}"${disabled}><legend>${escapeHtml(s.name)}</legend><label><input name="enabled" type="checkbox"${r?' checked':''}>Include（選択）</label><label>Role（用途）<select name="role"><option value="instrument"${r?.role==='instrument'?' selected':''}>Instrument（楽器）</option><option value="vocal"${r?.role==='vocal'||!r&&s.kind==='vocal'?' selected':''}>Vocal（歌声）</option></select></label><label>Offset（追加配置・秒）<input name="start" type="number" min="0" max="3600" step="0.001" value="${r?.startSeconds??0}"></label><label>Gain（音量・dB）<input name="gain" type="number" min="-24" max="24" step="0.1" value="${r?.gainDb??0}"></label><label>Balance（左右 −1〜1）<input name="balance" type="number" min="-1" max="1" step="any" value="${r?.balance??0}"></label><label><input name="muted" type="checkbox"${r?.muted?' checked':''}>Mute（消音）</label><label><input name="solo" type="checkbox">Solo（単独試聴）</label></fieldset>`}).join('')}</div>${focused?'</details>':''}<div class="music-form-grid"><label>Target（目標LUFS）<input name="target" type="number" min="-36" max="-5" step="0.1" value="${plan?.targetLufs??-14}"${disabled}></label><label>Ceiling（最大ピーク・dBTP）<input name="ceiling" type="number" min="-12" max="-0.1" step="0.1" value="${plan?.ceilingDb??-1}"${disabled}></label><label><input name="midi" type="checkbox"${plan?.includeMidi?' checked':''}${disabled}>MIDI（演奏データ）も含める</label><label><input name="mixMasterOnly" type="checkbox"${plan?.mixMasterOnly?' checked':''}${disabled}>Master / Mix only（完成音源と元ミックスだけを書き出す）</label><small>長い曲の複数楽器をまとめるときに選択します。楽器別WAVはSaved Stemsから別途書き出せます。</small><details class="music-master-dynamics"><summary>Master dynamics（仕上げの圧縮・任意）</summary><p>Masterだけを圧縮してから目標音量へ調整します。元Mix・Stemは保持します。音色と強弱が変わるためBefore / Afterで確認してください。ピーク制限で目標に届かない場合も表示します。</p><label><input name="masterDynamics" type="checkbox"${plan?.masterCompressor?' checked':''}${disabled}>Enable compression（Masterの圧縮を使う）</label>${[['masterThreshold','Threshold（圧縮開始 dBFS）',plan?.masterCompressor?.thresholdDb??-24,-60,0,.1],['masterRatio','Ratio（圧縮率）',plan?.masterCompressor?.ratio??2,1,20,.1],['masterAttack','Attack（反応 ms）',plan?.masterCompressor?.attackMs??10,.1,200,.1],['masterRelease','Release（戻り ms）',plan?.masterCompressor?.releaseMs??100,1,2000,1]].map(([name,label,value,min,max,step])=>`<label>${label}<input name="${name}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"${disabled}></label>`).join('')}</details></div>${finalReleaseFields(p)}<button class="music-primary"${disabled}>Preview（ミックス候補を作成）</button></form>${c?`${finalWaveformView(c)}<p>Before（元ミックス）${c.manifest.before.lufs.toFixed(2)} LUFS → After（仕上げ）${c.manifest.after.lufs.toFixed(2)} LUFS / ${c.manifest.after.truePeakDb.toFixed(2)} dBTP${masterStatus({...c.manifest,targetLufs:c.plan.targetLufs})}</p><div class="music-form-actions"><button class="music-secondary" onclick="${handler(`MusicStudio.finalListen(${id},'Mix.wav')`)}">Before（元ミックス試聴）</button><button class="music-secondary" onclick="${handler(`MusicStudio.finalListen(${id},'Master.wav')`)}">After（仕上げ試聴）</button><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalSave(${id})`)}">Save（設定・履歴を保存）</button><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id})`)}">ZIP（まとめて書き出し）</button>${focused?'<details class="music-export-files" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Files（個別ファイル・保存先）</summary>':''}${c.files.map(f=>`<button class="music-secondary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id},${JSON.stringify(f.name)})`)}">${escapeHtml(f.name)}（書き出し）</button>`).join('')}${typeof root.showSaveFilePicker==='function'?`<label>Save as（保存先を選ぶ）<select data-final-file>${['Package.zip',...c.files.map(f=>f.name)].map(n=>`<option>${escapeHtml(n)}</option>`).join('')}</select></label><button class="music-primary"${disabled} onclick="${handler(`MusicStudio.finalDownload(${id},this.parentElement.querySelector('[data-final-file]').value,true)`)}">Save as（保存先を選んで保存）</button>`:'<p>保存先はブラウザのダウンロード設定で指定します。この環境はSave asに対応していません。</p>'}${focused?'</details>':''}</div>`:''}${focused?'<div class="music-export-stop">':''}<button class="music-secondary" onclick="MusicStudio.finalStop()">Stop（試聴停止）</button><button class="music-secondary" onclick="MusicStudio.finalCancel()">Cancel（未保存の割付を取消）</button>${focused?'</div>':''}<p role="status">${escapeHtml(finalExport.message)}</p><details class="music-export-history" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>History（作成履歴・直近100件）</summary>${(p.finalExportHistory||[]).slice().reverse().map(h=>`<div class="music-final-history-row"><p>${escapeHtml(h.createdAt)} / Revision ${escapeHtml(h.sourceRevision)} / ${escapeHtml(h.frames)} frames / ${escapeHtml(h.after?.lufs)} LUFS</p>${h.plan?`<button class="music-secondary"${disabled} onclick="${handler(`MusicStudio.finalReplay(${id},${JSON.stringify(h.id)})`)}">Retry（この設定で再作成）</button>`:'<p>この旧履歴には再作成用の設定がありません。</p>'}</div>`).join('')}</details><details class="music-export-delivery" onkeydown="MusicStudio.vocalDisclosureKey(event,this)"><summary>Delivery（書き出し履歴・直近100件）</summary><p>履歴はファイルの現在の存在を保証しません。再出力にはPreviewまたはRetryを使います。</p>${(p.finalExportDeliveries||[]).slice().reverse().map(d=>`<p>${escapeHtml(d.createdAt)} / ${escapeHtml(d.name)} / ${escapeHtml(d.size)} bytes / ${d.completion==='file-written-verified'?'保存・内容照合済み':'ブラウザへ依頼済み・完了未確認'}</p>`).join('')}</details>${focused?'</section>':'</details>'}`;
   }
 
   const api={previewModelLyrics,cancelModelLyrics,auditionModelLyrics,previewFixedLyricMelody,cancelFixedLyricMelody,saveFixedLyricMelody,prepareLiveVocalCorrection,previewLiveVocalCorrection,cancelLiveVocalCorrection,confirmLiveVocalCorrection,
     invalidateLiveVocalCorrectionPreview(){if(liveVocalCorrection)delete liveVocalCorrection.preview;const approval=root.document?.querySelector('[data-live-vocal-approval]');if(approval)approval.hidden=true;},
-    arrangementWav,arrangementWavHistory,stepArrangementWav,activeLongWavAssets,extendLyricsReading,setArchiveRestoreSettings,autoFinishPrepare,vocalImportRescue,vocalJournalAction,vocalRecovery,vocalDiscoverRecovery,vocalRecoverJournal,VOCAL_CAPTURE_MAX_SECONDS,vocalCapturedWav,vocalCapturedTakes,vocalReplacementListen,vocalReplacementHistory,vocalReplacementUndo,vocalReadWindow,vocalReplacementRender,vocalReplacementApply,vocalReplacementForm,vocalReplacementView,vocalRangeProject,generateLocalScoreVocalRange,japaneseVocalProject,editLyricsNoteToken,editSavedLyrics,kanaReadingTokens,splitLyricsReading,localGenerationRequest,generateLocalScoreVocal,cancelLocalScoreVocal,inspectScoreVocal,inspectScoreVocalForm,scoreVocalTiming,scoreVocalLinkedView,openScoreVocalTake,importScoreVocal,importScoreVocalForm,scoreVocalReturnView,lyricsScoreXML,exportLyricsScore,editorAuditionCandidate,editorStopCandidateAudition,vocalLoopbackLive,vocalCalibrationCancel,vocalGaplessTakes,vocalLoopbackFile,vocalLoopbackApply,vocalInputChoices,midiRenderPanel,productionOpenAction,midiRenderForMix,midiRenderStems,midiStemZip,midiRenderView,finalFocusedView,vocalDisclosureKey,vocalRefreshInputs,vocalInputProfiles,vocalInputProfileSave,vocalInputProfileRemove,vocalInputCompensation,vocalInputProfileForm,vocalInputProfilesView,openVocalSettings,vocalCompToggle,vocalFocusedView,vocalCompMove,vocalWorkspace,vocalWorkspaceView,vocalSelectTake,vocalStepTake,vocalRenameTake,finalAutoMix,finalReplay,finalDeliveryValidate,finalInvalidate,finalExport,finalSources,finalPlan,finalPreview,finalSave,finalDownload,finalCancel,finalStop,finalListen,finalView,finalSubmit,finalZip,finalChunks,finalWav,vocalLyricRows,vocalLyricAt,vocalLyricView,vocalLyricFollow,vocalLyricStop,vocalPeakPlan,vocalNormalizePreview,vocalCycle,vocalCycleStart,vocalTransportPlan,vocalInputLevel,vocalMonitor,vocalPause,vocalResume,vocalBreathPreview,vocalBreathForm,retainReferenceFile,loadReferenceFile,downloadReferenceFile,referenceFilesView,archiveTransfer,cancelArchiveTransfer,previewLongWavArchive,restorePreviewedArchive,mixAlignedProposal,pcmSavedSpatial,pcmSpatialAdopt,pcmSpatialHistory,pcmShowSpatialPreview,pcmUndoRedoSpatial,pcmSpatialView,mixAlignedPair,mixAlignedSubmit,mixAlignedView,pcmSpatial,pcmSpatialSetting,pcmSuggestions,pcmSettings,pcmSettingsPreview,pcmSettingsAdopt,pcmAnalyzeSuggestions,pcmSelectSuggestion,pcmSuggestionsView,mixRelationships,mixAnalyzeRelationships,mixRelationshipsView,mixMeasure,mixPropose,longMixAnalyze,longMixSelect,longMixProposalsView,longMix,longMixSettings,longMixHistory,longMixRender,longMixPreview,longMixSave,longMixListen,longMixExport,longMixSubmit,longMixView,longMixCancel,vocalRecordingWindow,vocalWaveOverlay,vocalCorrection,VOCAL_EDIT_SAMPLE_LIMIT,vocalRegions,vocalReadPCM,vocalDetectPitch,vocalDetectPitchAsync,vocalGrain,vocalProcessPCM,vocalTimeline,vocalKeyPitches,vocalCompareReference,vocalComparisonAction,vocalCompareForm,vocalComparisonView,vocalVibratoCandidates,vocalAnalyze,vocalCorrectionCancel,vocalCorrectionToggle,vocalReplaceRegions,vocalTrimSetting,vocalCandidateSetting,vocalCorrectionListen,vocalCorrectionApply,vocalRegionEdit,vocalLyricOffset,vocalSelectRange,vocalWaveDown,vocalCompPreflight,vocalCompHistory,vocalCompEdit,vocalCompAdd,vocalCompRemove,vocalCompMove,vocalCompRender,vocalCompSave,vocalCompListen,vocalAnalysisForm,vocalRegionForm,vocalSyncSelect,vocalLyricForm,vocalAdvancedToggle,vocalAdvancedView,vocalCompView,vocal,vocalBusy,vocalStart,vocalStop,vocalSave,vocalDiscard,vocalWav,vocalHistory,vocalSetting,vocalPosition,vocalEdit,vocalRender,vocalPlay,vocalPlaybackStop,vocalPublishForMix,vocalSourceOrigin,vocalTimelineRender,vocalTimelineExport,vocalExport,vocalStartForm,vocalEditForm,vocalView,VOCAL_MAX_SECONDS,VOCAL_MAX_BYTES,createLongWavArchive,restoreLongWavArchive,exportLongWavArchive,pcmImportLongFile,pcmLoadLongWav,pcmDownloadLongOriginal,PCM_LIMIT,PCM_FORMAT,pcmValidate,pcmAnalyze,pcmGain,pcmEq,pcmCompress,pcmCompressorSetting,pcmProcessChunks,pcmDecodeWavStream,pcmRenderLongWav,pcmRenderLongWavBlob,pcmCompressorPreview,pcmCompressorAdopt,pcmCompressorHistory,pcmSavedCompressor,pcmShowCompressorPreview,pcmUndoRedoCompressor,pcmEqPreview,pcmEqAdopt,pcmEqHistory,pcmSavedEq,pcmRenderAsset,pcmShowEqPreview,pcmUndoRedoEq,pcmDecodeWav,pcmEncodeWav,pcmMixValidate,pcmPreview,pcmAdopt,pcmImport,pcmHistory,pcmEditor,pcmOpen,pcmChange,pcmShowPreview,pcmCancel,pcmCommit,pcmImportFile,pcmApply,pcmUndoRedo,pcmListen,pcmStop,pcmDownload,pcmMixView,pcmInvalidate,lyricsAssignmentPreview,adoptLyricsAssignment,lyricsSavedRows,lyricsAssignmentView,openLyricsAssignment,changeLyricsAssignment,cancelLyricsAssignment,previewLyricsAssignment,saveLyricsAssignment,lyricsEditor,ASSET_VERSION,HOME_ROUTE,PROJECTS_ROUTE,NEW_ROUTE,EDIT_ROUTE,MIDI_EDITOR_ROUTE,SETTINGS_ROUTE,BACKUP_ROUTE,LOGIC_PRO_ROUTE,FORMAT,SCHEMA_VERSION,APP_VERSION,DB_NAME,STORE_NAME,SETTINGS_STORE_NAME,AUTO_BACKUP_STORE_NAME,MIDI_HISTORY_STORE_NAME,MIDI_IMPORT_HISTORY_STORE_NAME,SETTINGS_FORMAT,SETTINGS_VERSION,BACKUP_FORMAT,BACKUP_VERSION,LAST_PROJECT_KEY,FEATURES:FEATURES.map(item=>({...item})),STATUS_LABELS:{...STATUS_LABELS},PROJECT_STATUS_LABELS:{...PROJECT_STATUS_LABELS},state,defaultSettings,normalizeSettings,validateSettings,makeProject,validateProject,safeFileName,fileNameTemplateErrors,renderFileName,memoryRepository,indexedDbRepository,setRepository,loadSettings,refresh,homeView,createView,listView,editView,midiEditorView,settingsView,plannerSettingsAction,backupView,logicProView,placeholderView,renderRoute,isMusicRoute,installHostRoutes,mountStandalone,initialize,submitCreate,submitEdit,duplicateProject,askDelete,exportProject,importText,importFile,selectedMidiProject,midiExportInput,midiExportSummary,requestMidiExport,cancelMidiExport,createMidiTestProject,performMidiExport,loadMidiHistory,inspectMidiFile,cancelMidiImport,loadMidiImportHistory,saveMidiImport,importMidiAsNew,importMidiAsDuplicate,inspectAudioReference,openMidiEditor,openPart,openMelody,openLogicPro,drumNoteName,noteLabelMode,updateNoteLabelElement,updateNoteLabelLayout,editorVisibleBarRange,syncEditorPianoPosition,editorPlaybackTracks,editorSelectPart,editorSelectNote,editorToggleMultiSelect,editorSelectAllNotes,editorStartNoteDrag,editorStartMarqueeSelection,editorInsertNoteAtPointer,editorStartNoteResize,editorMoveSelected,editorResizeSelected,editorSetSnap,editorToggleSnap,editorResetZoom,editorMatchDuration,editorMatchVelocity,editorClearSelection,editorHandleShortcut,editorZoom,editorAddMeasures,editorRemoveMeasures,editorFitPitchRange,editorRememberPitchScroll,editorPreviewPitch,editorAddNote,editorDeleteNote,editorLockSelectedNotes,editorUnlockSelectedNotes,editorUndo,editorRedo,editorCopy,editorPaste,editorDuplicate,editorToggleMeasure,editorSelectMeasureRange,editorToggleLock,editorPrepareRegeneration,editorPianoInput,editorInitializeMidi,editorSelectMidiInput,editorSelectMidiTarget,editorStartMidiRecording,editorStopMidiRecording,editorStopTransport,editorPlayMelody,editorStopMelody,editorUpdateTransposeSettings,editorPreviewTranspose,editorCancelTranspose,editorApplyTranspose,editorPreviewSongTranspose,editorCancelSongTranspose,editorApplySongTranspose,editorUpdateCorrectionGuide,editorPreviewCorrection,editorToggleCorrectionPreview,editorCancelCorrection,editorApplyCorrection,editorDrumInput,editorGenerateCandidate,editorApplyCandidate,editorUpdateSelected,saveMidiEditor,hasUnsavedChanges,markDirty,markSettingsDirty,updateFileNamePreview,saveSettingsForm,persistSettings,discardSettings,resetSettings,exportSettings,importSettingsText,importFile,backupObject,validateBackup,inspectBackupCompleteness,exportBackup,previewBackupText,previewBackupFile,restoreBackup,restorePreflight,cancelBackupRestore,restorePreviewedBackup,clearBackupPreview,loadAutoBackups,runAutoBackupCheck,checkAutoBackupNow,restoreAutoBackup,backupSignature,saveCurrentProject,configureAutosave,cancelScheduledSave,cancelEdit,clearNotice,getSettings(){return clone(state.settings||defaultSettings())},getMidiSettings(){return clone((state.settings||defaultSettings()).midi)},getLogicProSettings(){return clone((state.settings||defaultSettings()).logicPro)},searchProjects(value){state.search=value;const query=String(value).normalize('NFKC').trim().toLocaleLowerCase('ja');const items=matchingProjects(query);const target=root.document?.querySelector('.music-project-list');if(target)target.innerHTML=items.map(projectRow).join('')||`<div class="music-empty"><p>${query?'検索条件に一致するプロジェクトはありません。':'プロジェクトはまだありません。'}</p><button class="music-primary" onclick="MusicStudio.goNew()">最初のプロジェクトを作る</button></div>`},openProject(id){if(!guardLeave())return false;cancelScheduledSave();state.dirty=false;setLastProject(id);routeTo(`${EDIT_ROUTE}/${encodeURIComponent(id)}`);return true},goHome(){go(HOME_ROUTE)},goProjects(){go(PROJECTS_ROUTE)},goNew(){go(NEW_ROUTE)},goBackup(){go(BACKUP_ROUTE)},goSettings(){go(SETTINGS_ROUTE)}};
+    arrangementWav,arrangementWavHistory,stepArrangementWav,activeLongWavAssets,extendLyricsReading,setArchiveRestoreSettings,previewFinderArchive,autoFinishPrepare,vocalImportRescue,vocalJournalAction,vocalRecovery,vocalDiscoverRecovery,vocalRecoverJournal,VOCAL_CAPTURE_MAX_SECONDS,vocalCapturedWav,vocalCapturedTakes,vocalReplacementListen,vocalReplacementHistory,vocalReplacementUndo,vocalReadWindow,vocalReplacementRender,vocalReplacementApply,vocalReplacementForm,vocalReplacementView,vocalRangeProject,generateLocalScoreVocalRange,japaneseVocalProject,editLyricsNoteToken,editSavedLyrics,kanaReadingTokens,splitLyricsReading,localGenerationRequest,generateLocalScoreVocal,cancelLocalScoreVocal,inspectScoreVocal,inspectScoreVocalForm,scoreVocalTiming,scoreVocalLinkedView,openScoreVocalTake,importScoreVocal,importScoreVocalForm,scoreVocalReturnView,lyricsScoreXML,exportLyricsScore,editorAuditionCandidate,editorStopCandidateAudition,vocalLoopbackLive,vocalCalibrationCancel,vocalGaplessTakes,vocalLoopbackFile,vocalLoopbackApply,vocalInputChoices,midiRenderPanel,productionOpenAction,midiRenderForMix,midiRenderStems,midiStemZip,midiRenderView,finalFocusedView,vocalDisclosureKey,vocalRefreshInputs,vocalInputProfiles,vocalInputProfileSave,vocalInputProfileRemove,vocalInputCompensation,vocalInputProfileForm,vocalInputProfilesView,openVocalSettings,vocalCompToggle,vocalFocusedView,vocalCompMove,vocalWorkspace,vocalWorkspaceView,vocalSelectTake,vocalStepTake,vocalRenameTake,finalAutoMix,finalReplay,finalDeliveryValidate,finalInvalidate,finalExport,finalSources,finalPlan,finalPreview,finalSave,finalDownload,finalCancel,finalStop,finalListen,finalView,finalSubmit,finalZip,finalChunks,finalWav,vocalLyricRows,vocalLyricAt,vocalLyricView,vocalLyricFollow,vocalLyricStop,vocalPeakPlan,vocalNormalizePreview,vocalCycle,vocalCycleStart,vocalTransportPlan,vocalInputLevel,vocalMonitor,vocalPause,vocalResume,vocalBreathPreview,vocalBreathForm,retainReferenceFile,loadReferenceFile,downloadReferenceFile,referenceFilesView,archiveTransfer,cancelArchiveTransfer,previewLongWavArchive,restorePreviewedArchive,mixAlignedProposal,pcmSavedSpatial,pcmSpatialAdopt,pcmSpatialHistory,pcmShowSpatialPreview,pcmUndoRedoSpatial,pcmSpatialView,mixAlignedPair,mixAlignedSubmit,mixAlignedView,pcmSpatial,pcmSpatialSetting,pcmSuggestions,pcmSettings,pcmSettingsPreview,pcmSettingsAdopt,pcmAnalyzeSuggestions,pcmSelectSuggestion,pcmSuggestionsView,mixRelationships,mixAnalyzeRelationships,mixRelationshipsView,mixMeasure,mixPropose,longMixAnalyze,longMixSelect,longMixProposalsView,longMix,longMixSettings,longMixHistory,longMixRender,longMixPreview,longMixSave,longMixListen,longMixExport,longMixSubmit,longMixView,longMixCancel,vocalRecordingWindow,vocalWaveOverlay,vocalCorrection,VOCAL_EDIT_SAMPLE_LIMIT,vocalRegions,vocalReadPCM,vocalDetectPitch,vocalDetectPitchAsync,vocalGrain,vocalProcessPCM,vocalTimeline,vocalKeyPitches,vocalCompareReference,vocalComparisonAction,vocalCompareForm,vocalComparisonView,vocalVibratoCandidates,vocalAnalyze,vocalCorrectionCancel,vocalCorrectionToggle,vocalReplaceRegions,vocalTrimSetting,vocalCandidateSetting,vocalCorrectionListen,vocalCorrectionApply,vocalRegionEdit,vocalLyricOffset,vocalSelectRange,vocalWaveDown,vocalCompPreflight,vocalCompHistory,vocalCompEdit,vocalCompAdd,vocalCompRemove,vocalCompMove,vocalCompRender,vocalCompSave,vocalCompListen,vocalAnalysisForm,vocalRegionForm,vocalSyncSelect,vocalLyricForm,vocalAdvancedToggle,vocalAdvancedView,vocalCompView,vocal,vocalBusy,vocalStart,vocalStop,vocalSave,vocalDiscard,vocalWav,vocalHistory,vocalSetting,vocalPosition,vocalEdit,vocalRender,vocalPlay,vocalPlaybackStop,vocalPublishForMix,vocalSourceOrigin,vocalTimelineRender,vocalTimelineExport,vocalExport,vocalStartForm,vocalEditForm,vocalView,VOCAL_MAX_SECONDS,VOCAL_MAX_BYTES,createLongWavArchive,restoreLongWavArchive,exportLongWavArchive,pcmImportLongFile,pcmLoadLongWav,pcmDownloadLongOriginal,PCM_LIMIT,PCM_FORMAT,pcmValidate,pcmAnalyze,pcmGain,pcmEq,pcmCompress,pcmCompressorSetting,pcmProcessChunks,pcmDecodeWavStream,pcmRenderLongWav,pcmRenderLongWavBlob,pcmCompressorPreview,pcmCompressorAdopt,pcmCompressorHistory,pcmSavedCompressor,pcmShowCompressorPreview,pcmUndoRedoCompressor,pcmEqPreview,pcmEqAdopt,pcmEqHistory,pcmSavedEq,pcmRenderAsset,pcmShowEqPreview,pcmUndoRedoEq,pcmDecodeWav,pcmEncodeWav,pcmMixValidate,pcmPreview,pcmAdopt,pcmImport,pcmHistory,pcmEditor,pcmOpen,pcmChange,pcmShowPreview,pcmCancel,pcmCommit,pcmImportFile,pcmApply,pcmUndoRedo,pcmListen,pcmStop,pcmDownload,pcmMixView,pcmInvalidate,lyricsAssignmentPreview,adoptLyricsAssignment,lyricsSavedRows,lyricsAssignmentView,openLyricsAssignment,changeLyricsAssignment,cancelLyricsAssignment,previewLyricsAssignment,saveLyricsAssignment,lyricsEditor,ASSET_VERSION,HOME_ROUTE,PROJECTS_ROUTE,NEW_ROUTE,EDIT_ROUTE,MIDI_EDITOR_ROUTE,SETTINGS_ROUTE,BACKUP_ROUTE,LOGIC_PRO_ROUTE,FORMAT,SCHEMA_VERSION,APP_VERSION,DB_NAME,STORE_NAME,SETTINGS_STORE_NAME,AUTO_BACKUP_STORE_NAME,MIDI_HISTORY_STORE_NAME,MIDI_IMPORT_HISTORY_STORE_NAME,SETTINGS_FORMAT,SETTINGS_VERSION,BACKUP_FORMAT,BACKUP_VERSION,LAST_PROJECT_KEY,FEATURES:FEATURES.map(item=>({...item})),STATUS_LABELS:{...STATUS_LABELS},PROJECT_STATUS_LABELS:{...PROJECT_STATUS_LABELS},state,defaultSettings,normalizeSettings,validateSettings,makeProject,validateProject,safeFileName,fileNameTemplateErrors,renderFileName,memoryRepository,indexedDbRepository,setRepository,loadSettings,refresh,homeView,createView,listView,editView,midiEditorView,settingsView,plannerSettingsAction,backupView,logicProView,placeholderView,renderRoute,isMusicRoute,installHostRoutes,mountStandalone,initialize,submitCreate,submitEdit,duplicateProject,askDelete,exportProject,importText,importFile,selectedMidiProject,midiExportInput,midiExportSummary,requestMidiExport,cancelMidiExport,createMidiTestProject,performMidiExport,loadMidiHistory,inspectMidiFile,cancelMidiImport,loadMidiImportHistory,saveMidiImport,importMidiAsNew,importMidiAsDuplicate,inspectAudioReference,openMidiEditor,openPart,openMelody,openLogicPro,drumNoteName,noteLabelMode,updateNoteLabelElement,updateNoteLabelLayout,editorVisibleBarRange,syncEditorPianoPosition,editorPlaybackTracks,editorSelectPart,editorSelectNote,editorToggleMultiSelect,editorSelectAllNotes,editorStartNoteDrag,editorStartMarqueeSelection,editorInsertNoteAtPointer,editorStartNoteResize,editorMoveSelected,editorResizeSelected,editorSetSnap,editorToggleSnap,editorResetZoom,editorMatchDuration,editorMatchVelocity,editorClearSelection,editorHandleShortcut,editorZoom,editorAddMeasures,editorRemoveMeasures,editorFitPitchRange,editorRememberPitchScroll,editorPreviewPitch,editorAddNote,editorDeleteNote,editorLockSelectedNotes,editorUnlockSelectedNotes,editorUndo,editorRedo,editorCopy,editorPaste,editorDuplicate,editorToggleMeasure,editorSelectMeasureRange,editorToggleLock,editorPrepareRegeneration,editorPianoInput,editorInitializeMidi,editorSelectMidiInput,editorSelectMidiTarget,editorStartMidiRecording,editorStopMidiRecording,editorStopTransport,editorPlayMelody,editorStopMelody,editorUpdateTransposeSettings,editorPreviewTranspose,editorCancelTranspose,editorApplyTranspose,editorPreviewSongTranspose,editorCancelSongTranspose,editorApplySongTranspose,editorUpdateCorrectionGuide,editorPreviewCorrection,editorToggleCorrectionPreview,editorCancelCorrection,editorApplyCorrection,editorDrumInput,editorGenerateCandidate,editorApplyCandidate,editorUpdateSelected,saveMidiEditor,hasUnsavedChanges,markDirty,markSettingsDirty,updateFileNamePreview,saveSettingsForm,persistSettings,discardSettings,resetSettings,exportSettings,importSettingsText,importFile,backupObject,validateBackup,inspectBackupCompleteness,exportBackup,previewBackupText,previewBackupFile,restoreBackup,restorePreflight,cancelBackupRestore,restorePreviewedBackup,clearBackupPreview,loadAutoBackups,runAutoBackupCheck,checkAutoBackupNow,restoreAutoBackup,backupSignature,saveCurrentProject,configureAutosave,cancelScheduledSave,cancelEdit,clearNotice,getSettings(){return clone(state.settings||defaultSettings())},getMidiSettings(){return clone((state.settings||defaultSettings()).midi)},getLogicProSettings(){return clone((state.settings||defaultSettings()).logicPro)},searchProjects(value){state.search=value;const query=String(value).normalize('NFKC').trim().toLocaleLowerCase('ja');const items=matchingProjects(query);const target=root.document?.querySelector('.music-project-list');if(target)target.innerHTML=items.map(projectRow).join('')||`<div class="music-empty"><p>${query?'検索条件に一致するプロジェクトはありません。':'プロジェクトはまだありません。'}</p><button class="music-primary" onclick="MusicStudio.goNew()">最初のプロジェクトを作る</button></div>`},openProject(id){if(!guardLeave())return false;cancelScheduledSave();state.dirty=false;setLastProject(id);routeTo(`${EDIT_ROUTE}/${encodeURIComponent(id)}`);return true},goHome(){go(HOME_ROUTE)},goProjects(){go(PROJECTS_ROUTE)},goNew(){go(NEW_ROUTE)},goBackup(){go(BACKUP_ROUTE)},goSettings(){go(SETTINGS_ROUTE)}};
   Object.assign(api,{longMasterWorkspaceState,longMasterOpenFocused,longMasterFocusedView,longMasterSelectAsset,longMixVersionsValidate,longMixVersionCapture,longMixVersionSave,longMixVersionRecall,longMixVersionsView,masterOpenFocused,masterFocusedView,masterRecipesValidate,masterRecipeCapture,masterCompare,masterChoose,masterCompareSubmit,masterRecipeSave,masterRecipeRecall,masterChoices,pcmOpenFocused,pcmFocusedView,mixWorkspaceToggle,pcmVersionsValidate,pcmVersionCapture,pcmVersionPreview,pcmVersionSave,pcmVersionSelect,pcmVersionsView,longMasterInvalidate,longMasterCompare,longMasterSelect,longMasterCompareSubmit,longMasterPreview,longMasterSubmit,longMasterView,masterGainPlan,masterMeasure,masterPreview,harmonyPreview,harmonyTone,productionPreview,productionSubmit,productionSave,productionListen,productionCancel,productionView});
+  Object.assign(api,{manageEditorTrack,quickWav});
   api.prepareForShutdown=prepareForShutdown;
   api.finalFileRecord=finalFileRecord;
   api.finalPackageAudit=finalPackageAudit;
@@ -8549,7 +9256,7 @@
   api.editorSetBpm=editorSetBpm;
   api.midiExportTrackInput=midiExportTrackInput;
   api.performCurrentTrackMidiExport=performCurrentTrackMidiExport;
-  Object.assign(api,{editorUpdateTempoChange,editorPreviewTempoChange,editorApplyTempoChange,editorRemoveTempoChange,editorClearTempoChanges});
+  Object.assign(api,{vocalFollowPlan,editorUpdateTempoChange,editorPreviewTempoChange,editorApplyTempoChange,editorRemoveTempoChange,editorClearTempoChanges});
   api.editorToggleMidiRecording=editorToggleMidiRecording;
   api.editorSetTrackMuted=editorSetTrackMuted;
   api.editorSetTrackSolo=editorSetTrackSolo;
@@ -8610,6 +9317,9 @@
   api.openFirstSongWindow=openFirstSongWindow;
   api.editorPanelOpen=editorPanelOpen;
   api.rememberEditorPanel=rememberEditorPanel;
+  Object.assign(api,{keyPreview,keyAudition});
+  api.editorPitchZoom=editorPitchZoom;
+  api.resetProductionLayout=resetProductionLayout;
   api.focusMusicStudio=focusMusicStudio;
   api.goDreamArchitect=goDreamArchitect;
   api.openProject=function(id){if(!guardLeave())return false;cancelScheduledSave();state.dirty=false;setLastProject(id);routeTo(`${EDIT_ROUTE}/${encodeURIComponent(id)}`);return true};
@@ -9348,6 +10058,7 @@
 
   Object.assign(api,{previewTranscriptionCleanup,approveTranscriptionCleanup,auditionTranscriptionTrack,editTranscriptionSelected});
   Object.assign(api,{submitManagement,managedVoicePermission,analyzeVoiceMaterial,vocalLayerSubmit,vocalLayerSave});
+  Object.assign(api,{voiceFamily,consoleSources,consoleView,consoleInput,consolePlay,consoleMix,autoMixListen});
   root.MusicStudio=api;
   if(root.document){root.document.addEventListener?.('keydown',event=>{if(event.target?.closest?.('.music-studio-shell'))vocalDisclosureKey(event,event.target.closest('details[open]'))});for(const type of ['pointerdown','wheel','touchstart','keydown'])root.addEventListener?.(type,event=>{if(state.midiEditor?.coordinatedTimeline&&isMidiEditorRoute(currentRoute()))state.midiEditor.viewInteractionStarted=true},{capture:true,passive:true});root.addEventListener?.('resize',()=>{scheduleNoteLabelLayout();scheduleEditorPianoPosition();root.requestAnimationFrame?.(()=>alignEditorPitchBottomToC(root.document?.querySelector?.('.music-piano-viewport')))});root.addEventListener?.('pagehide',()=>{finalInvalidate();vocalRelease();vocalPlaybackStop();discardLiveRecordingOnUnload();if(state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('visibilitychange',()=>{if(root.document.visibilityState==='hidden'&&vocal.phase==='recording')vocalStop();if(root.document.visibilityState==='hidden'&&state.midiEditor?.dirty)flushMidiEditorAutosave()});root.document.addEventListener?.('toggle',event=>{if(event.target?.matches?.('.music-editor-topbar > .music-editor-menu, .music-editor-heading > .music-midi-input-menu'))editorHandlePopupToggle(event.target)},true);root.addEventListener?.('beforeunload',event=>{if(state.midiEditor?.dirty)flushMidiEditorAutosave();if(hasUnsavedChanges()){event.preventDefault?.();event.returnValue=''}});if(root.document.body?.dataset.musicStudioStandalone==='true')mountStandalone();else installHostRoutes();initialize()}
 })(typeof window!=='undefined'?window:globalThis);

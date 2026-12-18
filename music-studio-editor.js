@@ -463,7 +463,7 @@
   const normalizeMidiDataWithoutTempoMap=normalizeMidiData;
   normalizeMidiData=function(input={},project={}){const midiData=normalizeMidiDataWithoutTempoMap(input,project);midiData.tempoMap=normalizeTempoMap(input?.tempoMap,midiData.tempo);return midiData};
   function editorView(editor={}){const source=editor?.view||{},zoom=int(source.zoom,1,30,1),pitchMin=source.pitchMin==null?null:int(source.pitchMin,0,126,null),pitchMax=source.pitchMax==null?null:int(source.pitchMax,1,127,null),validRange=pitchMin!=null&&pitchMax!=null&&pitchMax>pitchMin,snap=['measure','1/2','1/4','1/8','1/16','1/32'].includes(source.snap)?source.snap:'1/16',quantize=['1/4','1/8','1/16','1/32'].includes(source.quantize)?source.quantize:'1/16';return{zoom,pitchMin:validRange?pitchMin:null,pitchMax:validRange?pitchMax:null,pitchScrollTop:source.pitchScrollTop==null?null:Math.max(0,Number(source.pitchScrollTop)||0),pitchScrollLeft:Math.max(0,Number(source.pitchScrollLeft)||0),...(Number.isFinite(source.pitchScrollWidth)&&source.pitchScrollWidth>0?{pitchScrollWidth:source.pitchScrollWidth}:{}),snapEnabled:source.snapEnabled!==false,snap,quantizeEnabled:source.quantizeEnabled===true,quantize}}
-  function createSession(project={}){const midiData=normalizeMidiData(project.midiData||{},project),selectedTrackId=midiData.tracks.find(track=>track.part==='melody')?.id||'melody',melody=trackState(midiData.editor,selectedTrackId,'melody'),view=editorView(midiData.editor);midiData.editor.view=clone(view);return{projectId:project.projectId||'',midiData,savedMidiData:clone(midiData),projectContext:{chordProgressions:clone(project.chordProgressions||[])},songHarmony:{key:project.musicalSettings?.key??null,chordProgressions:clone(project.chordProgressions||[])},savedSongHarmony:{key:project.musicalSettings?.key??null,chordProgressions:clone(project.chordProgressions||[])},part:'melody',selectedTrackId,selectionTrackId:null,editRange:clone(midiData.editor.editRange),selectedNoteId:null,selectedNoteIds:[],selectedMeasures:[...melody.selectedMeasures],lockedMeasures:[...melody.lockedMeasures],regenerationRequest:melody.regenerationRequest?clone(melody.regenerationRequest):null,candidates:{drums:null,bass:null},correctionPreview:null,transposePreview:null,noteLengthPreview:null,generatedCleanupPreview:null,correctionSettings:{key:'C',scale:'Major',guideEnabled:true},transposeSettings:{fromKey:'C',toKey:'C',target:'all',measureFrom:1,measureTo:1,direction:'shortest'},noteLengthSettings:{target:'all',measureFrom:1,measureTo:1,length:'current'},clipboard:[],undo:[],redo:[],dirty:false,playheadTick:0,view}}
+  function createSession(project={}){const midiData=normalizeMidiData(project.midiData||{},project),playable=visibleMidiTracks(midiData),active=playable.find(track=>track.part==='melody')||playable[0],selectedTrackId=active?.id||'melody',melody=trackState(midiData.editor,selectedTrackId,resolveCoreTrackRole(active)),view=editorView(midiData.editor);midiData.editor.view=clone(view);return{projectId:project.projectId||'',midiData,savedMidiData:clone(midiData),projectContext:{chordProgressions:clone(project.chordProgressions||[])},songHarmony:{key:project.musicalSettings?.key??null,chordProgressions:clone(project.chordProgressions||[])},savedSongHarmony:{key:project.musicalSettings?.key??null,chordProgressions:clone(project.chordProgressions||[])},part:resolveCoreTrackRole(active)||'melody',selectedTrackId,selectionTrackId:null,editRange:clone(midiData.editor.editRange),selectedNoteId:null,selectedNoteIds:[],selectedMeasures:[...melody.selectedMeasures],lockedMeasures:[...melody.lockedMeasures],regenerationRequest:melody.regenerationRequest?clone(melody.regenerationRequest):null,candidates:{drums:null,bass:null},correctionPreview:null,transposePreview:null,noteLengthPreview:null,generatedCleanupPreview:null,correctionSettings:{key:'C',scale:'Major',guideEnabled:true},transposeSettings:{fromKey:'C',toKey:'C',target:'all',measureFrom:1,measureTo:1,direction:'shortest'},noteLengthSettings:{target:'all',measureFrom:1,measureTo:1,length:'current'},clipboard:[],undo:[],redo:[],dirty:false,playheadTick:0,view}}
   function currentTrack(session){return getTrackById(session?.midiData?.tracks,session?.selectedTrackId)||session?.midiData?.tracks?.find(track=>track.part===session.part)}
   // Runtime-only binding: metadata shares the existing Editor history, never a saved MIDI field.
   const historyWorkspaces=new WeakMap(),historyProjectSections=new WeakMap();
@@ -481,7 +481,12 @@
   function setLoopEnabled(session,enabled){const editor=session.midiData.editor||(session.midiData.editor={}),valid=Number.isFinite(Number(editor.loopStart))&&Number.isFinite(Number(editor.loopEnd))&&Number(editor.loopEnd)>Number(editor.loopStart);editor.loopEnabled=enabled===true&&valid;updateDirty(session);return editor.loopEnabled}
   function restore(session,value){if(session.coordinatedTimeline){root.MusicStudioMeasureLocks.readState(value.midiData,root.MusicStudioEditor);root.MusicStudioMeterMap.createTimeline(value.midiData)}if(historyProjectSections.has(session)&&value.projectSections)historyProjectSections.get(session).value=clone(value.projectSections);if(historyWorkspaces.has(session)&&value.aiWorkspace)restoreHistoryWorkspace(historyWorkspaces.get(session),value.aiWorkspace);session.songHarmony=clone(value.songHarmony||session.songHarmony);session.projectContext.chordProgressions=clone(session.songHarmony.chordProgressions);session.songTransposePreview=null;session.midiData=clone(value.midiData);if(session.coordinatedTimeline)coordinatedData.add(session.midiData);session.editRange=clone(session.midiData.editor.editRange);session.part=value.part;session.selectedTrackId=getTrackById(session.midiData.tracks,value.selectedTrackId)?.id||session.midiData.tracks.find(track=>track.part===value.part)?.id||null;session.selectionTrackId=value.selectionTrackId===session.selectedTrackId?value.selectionTrackId:null;session.selectedNoteId=session.selectionTrackId?value.selectedNoteId:null;session.selectedNoteIds=session.selectionTrackId?[...(value.selectedNoteIds||(value.selectedNoteId?[value.selectedNoteId]:[]))]:[];session.selectedMeasures=[...value.selectedMeasures];session.lockedMeasures=[...(value.lockedMeasures||[])];session.regenerationRequest=value.regenerationRequest?clone(value.regenerationRequest):null;session.playheadTick=value.playheadTick;session.correctionPreview=null;session.transposePreview=null;session.noteLengthPreview=null;session.generatedCleanupPreview=null;updateDirty(session);return session}
   function lockDependency(){const api=root.MusicStudioMeasureLocks;if(api&&api.TRANSACTION_REVISION!==1)throw Error('unsupported-lock-dependency');return api}
-  function change(session,operation,lockCommand=false){if(lockDependency()){if(session.coordinatedTimeline)coordinatedData.add(session.midiData);const before=clone(session),count=editFailureCount(session);try{session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();session.redo=[];operation();if(editFailureCount(session)>count)throw Error('nested-edit-rejected');const previous=clone(before.midiData),next=clone(session.midiData);if(lockCommand){for(const track of previous.tracks){const updated=getTrackById(next.tracks,track.id);for(const note of track.notes){const replacement=updated?.notes?.find(n=>n.id===note.id);if(replacement){delete note.locked;delete replacement.locked}}}}root.MusicStudioMeasureLocks.validateEdit(previous,next,root.MusicStudioEditor);session.scopedMidiRepairPreview=null;session.correctionPreview=null;session.transposePreview=null;session.noteLengthPreview=null;session.generatedCleanupPreview=null;updateDirty(session);return session}catch(error){failures.set(session,count+1);for(const key of Object.keys(session))delete session[key];Object.assign(session,before);if(session.coordinatedTimeline)coordinatedData.add(session.midiData);throw error}}session.scopedMidiRepairPreview=null;session.correctionPreview=null;session.transposePreview=null;session.noteLengthPreview=null;session.generatedCleanupPreview=null;session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();session.redo=[];operation();updateDirty(session);return session}
+  function change(session,operation,lockCommand=false,songSemitones=0){if(lockDependency()){if(session.coordinatedTimeline)coordinatedData.add(session.midiData);const before=clone(session),count=editFailureCount(session);try{session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();session.redo=[];operation();if(editFailureCount(session)>count)throw Error('nested-edit-rejected');const previous=clone(before.midiData),next=clone(session.midiData);if(lockCommand){for(const track of previous.tracks){const updated=getTrackById(next.tracks,track.id);for(const note of track.notes){const replacement=updated?.notes?.find(n=>n.id===note.id);if(replacement){delete note.locked;delete replacement.locked}}}}// A reviewed song transposition authorizes the independently recomputed
+    // key signatures only. All timing, lock and note checks still run.
+    if(songSemitones&&previous.keySignatureMap){
+      previous.keySignatureMap=previous.keySignatureMap.map(item=>transposeKeySignature(item,songSemitones));
+    }
+    root.MusicStudioMeasureLocks.validateEdit(previous,next,root.MusicStudioEditor);session.scopedMidiRepairPreview=null;session.correctionPreview=null;session.transposePreview=null;session.noteLengthPreview=null;session.generatedCleanupPreview=null;updateDirty(session);return session}catch(error){failures.set(session,count+1);for(const key of Object.keys(session))delete session[key];Object.assign(session,before);if(session.coordinatedTimeline)coordinatedData.add(session.midiData);throw error}}session.scopedMidiRepairPreview=null;session.correctionPreview=null;session.transposePreview=null;session.noteLengthPreview=null;session.generatedCleanupPreview=null;session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();session.redo=[];operation();updateDirty(session);return session}
   // Meter changes have their own explicit transaction. Ordinary edits must
   // still pass validateEdit, which forbids moving musical metadata.
   function reviewedMeterData(session,bar,numerator,denominator){
@@ -598,6 +603,108 @@
   function makeBassCandidate(session,variant='root',measures=4){const notes=[];for(let measure=1;measure<=measures;measure++){const pitch=bassPitchFromMelody(session,measure-1),start=measureStart(session,measure),end=measureStart(session,measure+1),beat=position({startTick:start},session.midiData).ticksPerBeat;if(variant==='alternate'){[0,2].forEach((offset,index)=>{const tick=start+offset*beat;if(tick<end)notes.push(normalizeNote({pitch:pitch+(index?12:0),startTick:tick,durationTicks:Math.min(beat*2,end-tick),velocity:88}))})}else notes.push(normalizeNote({pitch,startTick:start,durationTicks:end-start,velocity:88}))}return{part:'bass',variant,label:variant==='alternate'?'オクターブ別案':'ルート基礎案',context:{melodyNoteCount:session.midiData.tracks.find(track=>track.part==='melody')?.notes.length||0,chordProgressionCount:session.projectContext?.chordProgressions?.length||0},notes}}
   function setCandidate(session,part,variant){if(part==='drums')session.candidates.drums=makeDrumCandidate(session,variant);if(part==='bass')session.candidates.bass=makeBassCandidate(session,variant);return session.candidates[part]}
   function applyCandidate(session,part=session.part){const candidate=session.candidates?.[part];if(!candidate||candidate.part!==part)return session;selectPart(session,part);return change(session,()=>{const preserved=currentTrack(session).notes.filter(isNoteLocked).map(clone),generated=candidate.notes.map(note=>normalizeNote({...note,locked:false},{pitch:PARTS[part].pitch}));currentTrack(session).notes=[...preserved,...generated].sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);session.selectedNoteId=null;session.selectedNoteIds=[]})}
+  // A track operation can only target one exact ID. Reordering changes display
+  // and SMF order, leaving the order used by legacy lock snapshots untouched.
+  function visibleMidiTracks(data){
+    const imported=['standard-midi-file','external-song-midi'].includes(data.importSource?.kind);
+    const removed=new Set(data.editor?.removedCoreParts||[]);
+    const order=data.editor?.trackOrder;
+    const list=data.tracks.filter(track=>{
+      if(!resolveTrackCapabilities(track).canPlayMidi)return false;
+      const placeholder=(track.id===track.part||track.removedSlot)&&!track.notes?.length&&!track.programChanges?.length&&!track.sampleInstrument&&!track.userInstrument;
+      return !placeholder||(!imported&&!removed.has(track.part));
+    });
+    if(!list.length)return data.tracks.filter(t=>resolveTrackCapabilities(t).canPlayMidi);
+    if(Array.isArray(order)){
+      const positions=new Map(order.map((key,i)=>[key,i]));
+      list.sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+    }
+    return list;
+  }
+  function manageMidiTrack(session,action,options={}){
+    const data=session.midiData,track=currentTrack(session),core=root.MusicStudioEditor;
+    if(!track||track.id!==options.trackId||!validateTrackRegistry(data.tracks).ok)throw Error('選択トラックが変わりました。');
+    const next=clone(data),editor=next.editor,item=getTrackById(next.tracks,track.id);
+    const order=visibleMidiTracks(data).map(t=>t.id),position=order.indexOf(track.id);
+    if(position<0)throw Error('選択中の楽器を確認してください。');
+    const program=options.program;
+    const name=String(options.name||'').trim().slice(0,80);
+    let focus=track.id;
+    if(action==='add'||action==='duplicate'){
+      const duplicate=action==='duplicate',drum=duplicate?resolveTrackType(track)==='midi-drums':program===null;
+      if(!duplicate&&(!name||!drum&&(!Number.isInteger(program)||program<0||program>127)))throw Error('楽器を指定してください。');
+      if(duplicate&&new Set([...(track.channels||[]),...(track.notes||[]).map(n=>n.channel)].filter(Boolean)).size>1)throw Error('複数チャンネルを含むトラックは先に分割してください。');
+      const occupied=new Set(next.tracks.flatMap(t=>[t.channel,...(t.channels||[])]));
+      const channel=drum?10:Array.from({length:16},(_,i)=>i+1).find(c=>c!==10&&!occupied.has(c));
+      if(!channel)throw Error('空きMIDIチャンネルがありません。');
+      focus='instrument-'+id();
+      const added=duplicate?clone(track):{name,program,notes:[]};
+      delete added.part;
+      Object.assign(added,{id:focus,channel,channels:[channel],roleAssignment:'unassigned',userInstrument:true,
+        trackType:drum?'midi-drums':'midi-melodic',muted:false});
+      if(duplicate){
+        added.name=String(track.name||'楽器').slice(0,72)+'（複製）';
+        for(const note of added.notes)Object.assign(note,{id:id(),trackId:focus,channel});
+        for(const key of ['programChanges','controlChanges','pitchBends'])for(const e of added[key]||[])e.channel=channel;
+      }
+      next.tracks.push(added);
+      if(editor.measureLocks)editor.measureLocks.tracks.push({trackId:focus,legacyMeasures:[],legacyRanges:[],rangeLocks:[]});
+      editor.trackStates[focus]=trackState(editor,focus);
+      order.splice(duplicate?position+1:order.length,0,focus);
+    }else if(action==='update'){
+      if(!name)throw Error('トラック名を入力してください。');
+      item.name=name;item.userInstrument=true;
+      if(program!==undefined&&program!==item.program){
+        if(!Number.isInteger(program)||program<0||program>127||resolveTrackType(item)==='midi-drums')throw Error('音色を確認してください。');
+        item.program=program;
+        delete item.sampleInstrument;
+        item.programChanges=[{tick:0,channel:item.channel,program}];
+      }
+    }else if(action==='left'||action==='right'){
+      const dest=position+(action==='left'?-1:1);
+      if(dest<0||dest>=order.length)throw Error('これ以上移動できません。');
+      [order[position],order[dest]]=[order[dest],order[position]];
+    }else if(action==='remove'){
+      const locks=lockDependency();
+      if(!locks||order.length<2)throw Error('最後のトラックは削除できません。');
+      if(item.notes.some(isNoteLocked)||locks.protectedRanges(data,core,track.id).length)
+        throw Error('固定した音符または小節があります。解除後に削除できます。');
+      if(editor.measureLocks?.tracks.find(t=>t.trackId===item.id)?.legacyMeasures.length)
+        throw Error('旧形式で固定したトラックは削除できません。');
+      order.splice(position,1);focus=order[Math.min(position,order.length-1)];
+      // The three internal slots are retained for older projects and input
+      // routing, but removed slots are never exported or shown while empty.
+      const role=resolveCoreTrackRole(item);
+      if(role){
+        editor.removedCoreParts=[...new Set([...(editor.removedCoreParts||[]),role])];
+        const blank=normalizeTrack({id:item.id},role);
+        next.tracks[next.tracks.indexOf(item)]={...blank,removedSlot:true};
+      }else{
+        // Removal is a separate, narrow transaction. Validate exactly the
+        // remaining tracks with the original lock state for those tracks.
+        const remove=data=>{
+          data.tracks=data.tracks.filter(t=>t.id!==item.id);
+          delete data.editor.trackStates[item.id];
+          if(data.editor.measureLocks)data.editor.measureLocks.tracks=data.editor.measureLocks.tracks.filter(t=>t.trackId!==item.id);
+        };
+        const retained=clone(data);remove(retained);remove(next);
+        locks.validateEdit(retained,next,core);
+        editor.trackOrder=order;
+        session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();
+        session.redo=[];session.midiData=next;
+        if(session.coordinatedTimeline)coordinatedData.add(next);
+      }
+    }else throw Error('トラックの操作を確認してください。');
+    editor.trackOrder=order;
+    if(session.midiData!==next){
+      const result=applyAtomicMidiSnapshot(session,data,next);
+      if(!result.applied)throw Error(result.reason);
+    }
+    selectTrackById(session,focus);
+    session.generatedCleanupPreview=null;session.songTransposePreview=null;
+    updateDirty(session);
+    return focus;
+  }
   function setTrackInstrument(session,trackId,binding){
     const track=session?.midiData?.tracks?.find(t=>t.id===trackId);if(!track)throw Error('instrument-track-missing');
     let value=null;if(binding!==null){if(binding?.version!==undefined){if(!root.MusicStudioInstruments)throw Error('instrument-module-unavailable');value=root.MusicStudioInstruments.normalize(binding)}else{if(typeof binding?.assetId!=='string'||!binding.assetId||!Number.isInteger(binding.rootPitch)||binding.rootPitch<0||binding.rootPitch>127)throw Error('invalid-instrument-binding');value={assetId:binding.assetId,rootPitch:binding.rootPitch}}}
@@ -613,10 +720,37 @@
   function transposeSemitones(fromKey='C',toKey='C',direction='shortest'){const from=CORRECTION_KEYS.indexOf(fromKey),to=CORRECTION_KEYS.indexOf(toKey);if(from<0||to<0)return null;const upward=(to-from+12)%12;if(direction==='up')return upward;if(direction==='down')return upward===0?0:upward-12;return upward>6?upward-12:upward}
   function transposeOptions(input={}){const target=['all','selected','measures'].includes(input.target)?input.target:'all',direction=['shortest','up','down'].includes(input.direction)?input.direction:'shortest';return{fromKey:CORRECTION_KEYS.includes(input.fromKey)?input.fromKey:'C',toKey:CORRECTION_KEYS.includes(input.toKey)?input.toKey:'C',target,measureFrom:Number(input.measureFrom),measureTo:Number(input.measureTo),direction}}
   function transposeTargetIds(session,options,track=currentTrack(session)){const notes=editableNotes(track?.notes||[]);if(options.target==='selected'){const ids=new Set(selectedIds(session));return new Set(session.selectionTrackId===track?.id?notes.filter(note=>ids.has(note.id)).map(note=>note.id):[])}if(options.target==='measures'){const from=measureStart(session,options.measureFrom),to=measureStart(session,options.measureTo+1);return new Set(notes.filter(note=>note.startTick<to&&note.startTick+note.durationTicks>from).map(note=>note.id))}return new Set(notes.map(note=>note.id))}
-  function previewTranspose(session,input={},context=createEditorContext(session)){const checked=validateEditorContext(session,context);if(!checked.ok)return{ok:false,reason:'選択中のTrackが変更されたため、移調Previewを中止しました。',errors:checked.errors};if(context.corePartAlias&&context.corePartAlias!=='melody')return{ok:false,reason:'キー一括移調はMelody専用です。'};if(!context.corePartAlias&&!['midi-melodic','midi-drums'].includes(context.trackType))return{ok:false,reason:'キー一括移調はMelodyまたはExternal MIDI Trackで使用できます。'};const track=checked.track,options=transposeOptions(input),measureCount=Math.max(4,Number(session.midiData.editor?.measureCount)||4);if(options.target==='measures'&&(!Number.isInteger(options.measureFrom)||!Number.isInteger(options.measureTo)||options.measureFrom<1||options.measureTo<options.measureFrom||options.measureTo>measureCount))return{ok:false,reason:`小節範囲は1〜${measureCount}の範囲で、開始小節を終了小節以下にしてください。`};const targetIds=transposeTargetIds(session,options,track);if(!targetIds.size)return{ok:false,reason:options.target==='selected'?'移調するノートを選択してください。':'指定した対象に移調できるノートがありません。'};const semitones=transposeSemitones(options.fromKey,options.toKey,options.direction),originalNotes=clone(track.notes),outOfRange=originalNotes.filter(note=>targetIds.has(note.id)&&(note.pitch+semitones<0||note.pitch+semitones>127)).map(note=>({id:note.id,pitch:note.pitch,resultPitch:note.pitch+semitones,startTick:note.startTick}));if(outOfRange.length)return{ok:false,reason:`MIDI音域外になるノートがあります：${outOfRange.map(note=>`${note.id} (Note ${note.pitch} → ${note.resultPitch})`).join('、')}`,outOfRange,semitones};const transposedNotes=originalNotes.map(note=>targetIds.has(note.id)?normalizeNote({...note,pitch:note.pitch+semitones},note):clone(note)).sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);session.correctionPreview=null;session.noteLengthPreview=null;session.transposePreview={version:1,targetTrackId:context.targetTrackId,options,semitones,targetNoteIds:[...targetIds],originalNotes,transposedNotes};return{ok:true,preview:session.transposePreview}}
+  function previewTranspose(session,input={},context=createEditorContext(session)){const checked=validateEditorContext(session,context);if(!checked.ok)return{ok:false,reason:'選択中のTrackが変更されたため、移調Previewを中止しました。',errors:checked.errors};if(context.corePartAlias&&context.corePartAlias!=='melody'&&!(input.scope==='instrument'&&context.corePartAlias==='bass'))return{ok:false,reason:'このメロディー補正操作はMelody専用です。'};if(!context.corePartAlias&&!['midi-melodic','midi-drums'].includes(context.trackType))return{ok:false,reason:'キー一括移調はMelodyまたはExternal MIDI Trackで使用できます。'};const track=checked.track,options={...transposeOptions(input),...(input.scope==='instrument'?{scope:'instrument'}:{})},measureCount=Math.max(4,Number(session.midiData.editor?.measureCount)||4);if(options.target==='measures'&&(!Number.isInteger(options.measureFrom)||!Number.isInteger(options.measureTo)||options.measureFrom<1||options.measureTo<options.measureFrom||options.measureTo>measureCount))return{ok:false,reason:`小節範囲は1〜${measureCount}の範囲で、開始小節を終了小節以下にしてください。`};const targetIds=transposeTargetIds(session,options,track);if(!targetIds.size)return{ok:false,reason:options.target==='selected'?'移調するノートを選択してください。':'指定した対象に移調できるノートがありません。'};const semitones=transposeSemitones(options.fromKey,options.toKey,options.direction),originalNotes=clone(track.notes),outOfRange=originalNotes.filter(note=>targetIds.has(note.id)&&(note.pitch+semitones<0||note.pitch+semitones>127)).map(note=>({id:note.id,pitch:note.pitch,resultPitch:note.pitch+semitones,startTick:note.startTick}));if(outOfRange.length)return{ok:false,reason:`MIDI音域外になるノートがあります：${outOfRange.map(note=>`${note.id} (Note ${note.pitch} → ${note.resultPitch})`).join('、')}`,outOfRange,semitones};const transposedNotes=originalNotes.map(note=>targetIds.has(note.id)?normalizeNote({...note,pitch:note.pitch+semitones},note):clone(note)).sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);session.correctionPreview=null;session.noteLengthPreview=null;session.transposePreview={version:1,targetTrackId:context.targetTrackId,options,semitones,targetNoteIds:[...targetIds],originalNotes,transposedNotes};return{ok:true,preview:session.transposePreview}}
   function cancelTranspose(session){session.transposePreview=null;return session}
   const songTransposeProof=new WeakMap();
-  function songTransposeTracks(session){return(session?.midiData?.tracks||[]).filter(track=>{const core=resolveCoreTrackRole(track);if(core)return core==='melody'||core==='bass';return resolveTrackType(track)===TRACK_TYPES.MIDI_MELODIC})}
+  function isPitchedInstrument(track){
+    return !!track&&resolveTrackType(track)===TRACK_TYPES.MIDI_MELODIC&&resolveCoreTrackRole(track)!=='drums'&&
+      track.roleAssignment!=='drums'&&track.isDrum!==true&&track.drumCandidate!==true&&Number(track.channel)!==10;
+  }
+  function songTransposeTracks(session){return(session?.midiData?.tracks||[]).filter(isPitchedInstrument)}
+  function previewInstrumentTranspose(session,input={}){
+    const track=currentTrack(session);
+    if(!isPitchedInstrument(track))return {ok:false,reason:'音程のある楽器を選んでください。'};
+    if(!CORRECTION_KEYS.includes(input.fromKey)||!CORRECTION_KEYS.includes(input.toKey)||input.fromKey===input.toKey)
+      return {ok:false,reason:'異なる移調元と移調先を指定してください。'};
+    return previewTranspose(session,{...input,scope:'instrument',target:'all'});
+  }
+  // A tempo operation has its own history entry. No arbitrary MIDI snapshot
+  // can be passed through this path and the source audio stays immutable.
+  function commitSongTempo(session,bpm,map){
+    if(!Number.isFinite(bpm)||bpm<20||bpm>400)throw Error('invalid-song-tempo');
+    const next={...session.midiData,tempo:bpm,tempoMap:normalizeTempoMap(map,bpm)};
+    if(session.coordinatedTimeline){
+      root.MusicStudioMeasureLocks.readState(next,root.MusicStudioEditor);
+      root.MusicStudioMeterMap.createTimeline(next);
+      coordinatedData.add(next);
+    }
+    session.undo.push(snapshot(session));if(session.undo.length>100)session.undo.shift();
+    session.redo=[];session.midiData=next;
+    session.songTransposePreview=session.tempoChangePreview=session.transposePreview=null;
+    session.correctionPreview=session.noteLengthPreview=session.scopedMidiRepairPreview=session.generatedCleanupPreview=null;
+    updateDirty(session);
+  }
   function songHarmonyPending(session){return JSON.stringify(session.songHarmony)!==JSON.stringify(session.savedSongHarmony)}
   function markSongHarmonySaved(session,value){session.savedSongHarmony=clone(value);updateDirty(session)}
   const SONG_PITCHES={C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,Fb:4,'E#':5,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11,Cb:11,'B#':0};
@@ -658,6 +792,11 @@
       if(outOfRange.length)return{ok:false,reason:'MIDI音域外になるため曲全体の移調を中止しました。',outOfRange,semitones};
       const harmony={...clone(session.songHarmony),key:transposeSongSymbol(session.songHarmony.key,semitones),chordProgressions:session.songHarmony.chordProgressions.map(item=>transposeChordEntry(item,semitones))},nextMidi=clone(session.midiData);
       for(const item of items)getTrackById(nextMidi.tracks,item.trackId).notes=clone(item.transposedNotes);
+      const total=(nextMidi.songPitch??0)+semitones;
+      if(!Number.isSafeInteger(total)||Math.abs(total)>127)throw Error('song-pitch-out-of-range');
+      if(total)nextMidi.songPitch=total;
+      else delete nextMidi.songPitch;
+      if(nextMidi.sectionChords)nextMidi.sectionChords=nextMidi.sectionChords.map(chord=>transposeChordEntry(chord,semitones));
       if(nextMidi.keySignature)nextMidi.keySignature=transposeKeySignature(nextMidi.keySignature,semitones);
       if(nextMidi.keySignatureMap!=null){if(!Array.isArray(nextMidi.keySignatureMap))throw Error('invalid-key-map');nextMidi.keySignatureMap=nextMidi.keySignatureMap.map(item=>transposeKeySignature(item,semitones))}
       session.correctionPreview=null;session.noteLengthPreview=null;session.transposePreview=null;session.songTransposePreview={version:2,options,semitones,sourceSignature:songTransposeSignature(session),nextMidi,harmony,targetTrackIds:items.map(item=>item.trackId),targetNoteCount:items.reduce((n,item)=>n+item.targetNoteIds.length,0)};
@@ -670,7 +809,7 @@
     const preview=session?.songTransposePreview;if(!preview)return{ok:false,reason:'先に曲全体の移調Previewを作成してください。'};
     if(songTransposeProof.get(preview)!==JSON.stringify(preview))return{ok:false,reason:'移調Previewが変更されました。作り直してください。'};
     if(songTransposeSignature(session)!==preview.sourceSignature)return{ok:false,reason:'曲またはKey・コードが変更されました。Previewを作り直してください。'};
-    try{change(session,()=>{session.midiData=clone(preview.nextMidi);session.songHarmony=clone(preview.harmony);session.projectContext.chordProgressions=clone(preview.harmony.chordProgressions);session.selectionTrackId=null;session.selectedNoteId=null;session.selectedNoteIds=[]})}catch(error){return{ok:false,reason:error.message}}
+    try{change(session,()=>{session.midiData=clone(preview.nextMidi);session.songHarmony=clone(preview.harmony);session.projectContext.chordProgressions=clone(preview.harmony.chordProgressions);session.selectionTrackId=null;session.selectedNoteId=null;session.selectedNoteIds=[]},false,preview.semitones)}catch(error){return{ok:false,reason:error.message}}
     session.songTransposePreview=null;return{ok:true,applied:true,semitones:preview.semitones,trackCount:preview.targetTrackIds.length,noteCount:preview.targetNoteCount};
   }
   function applyTranspose(session,context=createEditorContext(session)){const preview=session.transposePreview;if(!preview)return session;const checked=validateEditorContext(session,context),errors=[...checked.errors];if(preview.targetTrackId!==context?.targetTrackId)errors.push('stale-preview');if(errors.length)return{ok:false,reason:'選択中のTrackが変更されたため、移調Previewを適用できません。',errors:[...new Set(errors)]};change(session,()=>{checked.track.notes=clone(preview.transposedNotes)});session.transposePreview=null;return session}
@@ -730,9 +869,10 @@
     return{ok:true,applied:true,changes:clone(repair.changes||[])};
   }
   function position(note,midiData){if(coordinatedData.has(midiData))return meterPosition(midiData,note.startTick);const ticksPerBeat=midiData.ppq*4/midiData.timeSignature.denominator,ticksPerMeasure=ticksPerBeat*midiData.timeSignature.numerator;return{measure:Math.floor(note.startTick/ticksPerMeasure)+1,beat:(note.startTick%ticksPerMeasure)/ticksPerBeat+1,ticksPerBeat,ticksPerMeasure}}
-  root.MusicStudioEditor={PARTS,TRACK_TYPES,TRACK_ROLES,CORE_TRACK_SLOTS,ROLE_CARDINALITY,createTrackRegistry,getTrackById,validateTrackRegistry,resolveEditorTrack,currentTrackId,createEditorContext,validateEditorContext,resolveTrackType,resolveTrackRole,resolveCoreTrackSlot,resolveTrackDisplayName,resolveTrackCapabilities,normalizeTrackClassification,resolveCoreTrackRole,isCoreTrack,isKnownTrack,isDrumTrack,normalizeNote,isNoteLocked,editableNotes,normalizeEditRange,measureRangeToTicks,notesInRange,editableNotesInRange,createPartialEditRequest,validatePartialEditRequest,createPartialEditResult,validatePartialEditResult,createPartialEditAIInput,parsePartialEditAIOutput,validatePartialEditAIOutput,createPartialEditInstruction,validatePartialEditInstruction,createPartialEditPromptContext,createPartialEditProviderPayload,validatePartialEditProviderPayload,createPartialEditProviderExecutionResult,validatePartialEditProviderExecutionResult,extractPartialEditProviderOutput,createPartialEditProviderConfig,validatePartialEditProviderConfig,executePartialEditProviderRequest,runPartialEditLiveApiSmokeTest,createPartialEditPreview,validatePartialEditPreview,applyPartialEditPreview,createPartialEditSession,attachPartialEditResult,attachPartialEditPreview,applyPartialEditSession,cancelPartialEditSession,setEditRange,normalizeTrack,normalizeMidiData,createSession,currentTrack,selectedIds,selectedNotes,selectPart,selectTrackById,selectNote,selectAllNotes,clearNoteSelection,addNote,addNotes,addNotesToPart,addNotesToTrack,updateNote,updateSelectedNotes,moveSelected,resizeSelected,setSelectedVelocity,matchSelectedDuration,matchSelectedVelocity,deleteSelected,lockSelectedNotes,unlockSelectedNotes,undo,redo,copy,paste,duplicateSelected,extendTimelineMeasures,removeTimelineMeasures,toggleMeasure,setSelectedMeasures,toggleLockSelected,prepareRegeneration,makeDrumCandidate,makeBassCandidate,setCandidate,applyCandidate,setTrackInstrument,setTrackMuted,quantizeTicks,quantizeSelectedStarts,correctionKeys,correctionScalePitchClasses,transposeSemitones,previewTranspose,cancelTranspose,applyTranspose,songTransposeTracks,previewSongTranspose,cancelSongTranspose,applySongTranspose,noteLengthTicks,setSelectedNoteLength,previewNoteLength,cancelNoteLength,applyNoteLength,trimShortSamePitchOverlaps,correctedNotes,previewCorrection,cancelCorrection,applyCorrection,setLoopRange,setLoopEnabled,applyReviewedMeter,reviewedMeterData,applyAtomicMidiSnapshot,songHarmonyPending,markSongHarmonySaved,projectSectionsSnapshot,projectSectionsSavedSnapshot,projectSectionsPending,markProjectSectionsSaved,updateDirty,markSaved,position,clone};
+  root.MusicStudioEditor={manageMidiTrack,visibleMidiTracks,PARTS,TRACK_TYPES,TRACK_ROLES,CORE_TRACK_SLOTS,ROLE_CARDINALITY,createTrackRegistry,getTrackById,validateTrackRegistry,resolveEditorTrack,currentTrackId,createEditorContext,validateEditorContext,resolveTrackType,resolveTrackRole,resolveCoreTrackSlot,resolveTrackDisplayName,resolveTrackCapabilities,normalizeTrackClassification,resolveCoreTrackRole,isCoreTrack,isKnownTrack,isDrumTrack,normalizeNote,isNoteLocked,editableNotes,normalizeEditRange,measureRangeToTicks,notesInRange,editableNotesInRange,createPartialEditRequest,validatePartialEditRequest,createPartialEditResult,validatePartialEditResult,createPartialEditAIInput,parsePartialEditAIOutput,validatePartialEditAIOutput,createPartialEditInstruction,validatePartialEditInstruction,createPartialEditPromptContext,createPartialEditProviderPayload,validatePartialEditProviderPayload,createPartialEditProviderExecutionResult,validatePartialEditProviderExecutionResult,extractPartialEditProviderOutput,createPartialEditProviderConfig,validatePartialEditProviderConfig,executePartialEditProviderRequest,runPartialEditLiveApiSmokeTest,createPartialEditPreview,validatePartialEditPreview,applyPartialEditPreview,createPartialEditSession,attachPartialEditResult,attachPartialEditPreview,applyPartialEditSession,cancelPartialEditSession,setEditRange,normalizeTrack,normalizeMidiData,createSession,currentTrack,selectedIds,selectedNotes,selectPart,selectTrackById,selectNote,selectAllNotes,clearNoteSelection,addNote,addNotes,addNotesToPart,addNotesToTrack,updateNote,updateSelectedNotes,moveSelected,resizeSelected,setSelectedVelocity,matchSelectedDuration,matchSelectedVelocity,deleteSelected,lockSelectedNotes,unlockSelectedNotes,undo,redo,copy,paste,duplicateSelected,extendTimelineMeasures,removeTimelineMeasures,toggleMeasure,setSelectedMeasures,toggleLockSelected,prepareRegeneration,makeDrumCandidate,makeBassCandidate,setCandidate,applyCandidate,setTrackInstrument,setTrackMuted,quantizeTicks,quantizeSelectedStarts,correctionKeys,correctionScalePitchClasses,transposeSemitones,previewTranspose,cancelTranspose,applyTranspose,songTransposeTracks,previewSongTranspose,cancelSongTranspose,applySongTranspose,noteLengthTicks,setSelectedNoteLength,previewNoteLength,cancelNoteLength,applyNoteLength,trimShortSamePitchOverlaps,correctedNotes,previewCorrection,cancelCorrection,applyCorrection,setLoopRange,setLoopEnabled,applyReviewedMeter,reviewedMeterData,applyAtomicMidiSnapshot,songHarmonyPending,markSongHarmonySaved,projectSectionsSnapshot,projectSectionsSavedSnapshot,projectSectionsPending,markProjectSectionsSaved,updateDirty,markSaved,position,clone};
   Object.assign(root.MusicStudioEditor,{generatedMidiTracks,previewGeneratedMidiCleanup,cancelGeneratedMidiCleanup,applyGeneratedMidiCleanup,applyScopedMidiRepair});
   root.MusicStudioEditor.normalizeTempoMap=normalizeTempoMap;
+  Object.assign(root.MusicStudioEditor,{isPitchedInstrument,previewInstrumentTranspose,commitSongTempo});
   Object.assign(root.MusicStudioEditor,{ASSET_VERSION,EXTERNAL_TRACK_ROLES,externalReviewTracks,validateExternalTrackAssignments,applyExternalTrackAssignments});
 
   const unguardedCreateSession=createSession;

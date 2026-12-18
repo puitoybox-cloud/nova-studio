@@ -1072,5 +1072,133 @@
     if(value.kind==='continuation')return[`Method ${value.method}`,`Source notes ${value.sourcePhrase?.noteCount||0}`,`Variation ${value.variation}`,`Cadence ${value.cadence}`,family];
     return[`Section ${value.section}`,`${value.lineCount} lines / ${value.lines?.map(line=>line.syllableCount).join('-')} syllables`,`Stress ${value.stressPolicy}`,`Linked melody ${value.linkedMelodyCandidate}`,family];
   }
-  root.MusicStudioAIComposition=Object.freeze({VERSION,analyzeWavKey,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
+  // A sampled motif supplies pitch contour, accents and rhythmic variation.
+  // Plan the form in bars first. Model silence or an early EOS cannot shorten it.
+  const themeProfiles=[
+    {name:'跳ねる八分・上行',pre:[2,3,4,5,6,3,4,5],hook:[4,5,3,6,2,5,1,1],tail:[4,5,6,1,2,4,5,1],
+      beats:[[0,2,3,4,6],[0,1,3,5],[0,2,3,5,6,7],[0,3,4]],shape:[0,2,5,4,2,0,-2,0],kick:[0,3,4,6],bass:[0,2,3,4,6],keys:[0,3,6]},
+    {name:'裏拍・問いかけ',pre:[6,5,4,1,2,3,4,5],hook:[6,4,1,5,6,3,4,5],tail:[6,4,5,1,4,2,5,1],
+      beats:[[0,1,2,5,7],[1,3,4,6],[0,1,3,4,5,7],[1,2,4]],shape:[4,2,-1,2,0,-2,-4,0],kick:[0,3,5,7],bass:[0,1,3,5,7],keys:[1,3,5,7]},
+    {name:'ロングトーン・分散和音',pre:[4,1,2,6,4,3,2,5],hook:[1,5,6,3,4,1,2,5],tail:[1,5,6,4,2,3,4,1],
+      beats:[[0,3,4],[0,2,4,5,6],[0,2,5,6],[0,4]],shape:[-2,1,4,3,1,0,-2,-3],kick:[0,4,7],bass:[0,3,4,7],keys:[0,1,2,3,4,5,6,7]},
+    {name:'下降動機・四つ打ち',pre:[2,5,3,6,4,1,2,5],hook:[4,3,6,5,4,1,2,5],tail:[4,3,6,5,2,4,5,1],
+      beats:[[0,2,4,5,7],[0,2,3,4,5,6],[0,1,2,4,6],[0,2,5]],shape:[5,3,1,-2,0,3,2,0],kick:[0,2,4,6],bass:[0,1,2,3,4,5,6,7],keys:[0,2,4,6]},
+    {name:'シンコペーション・応答',pre:[6,3,4,1,4,6,2,5],hook:[1,3,4,5,3,6,2,5],tail:[1,3,4,6,4,5,1,1],
+      beats:[[0,1,3,6],[0,2,3,5,7],[0,3,4,6,7],[0,1,4]],shape:[0,-2,2,5,3,1,-2,2],kick:[0,1,4,7],bass:[0,1,3,4,7],keys:[0,3,4,7]}
+  ];
+  function themeSketch(plan,index,source,{low,high,expressive=false,ppq=480}){
+    const profile=themeProfiles[index],key=parseKey(plan.key||'C');
+    if(!profile||!source.length||plan.signature.numerator!==4||plan.signature.denominator!==4)throw Error('主題か拍子を確認してください。');
+    const scale=MODES[key.mode].intervals.map(n=>(n+key.pc)%12);
+    const pitches=Array.from({length:high-low+1},(_,i)=>low+i).filter(n=>scale.includes(n%12));
+    const centre=(low+high)/2,bar=ppq*4,step=ppq/2,lead=[],chords=[],rows=[];
+    const targets=new Map(),sketches=[];
+    const sourceAt=i=>source[i%source.length];
+    const register=(pc,near)=>near+((pc-near+126)%12)-6;
+    for(const section of plan.sections){
+      const role=section.id.split('-')[0],size=section.endMeasure-section.startMeasure+1;
+      const chorus=['chorus','final'].includes(role),pre=role==='pre',quiet=['verse','verse2','intro','outro'].includes(role);
+      const sequence=chorus?profile.hook:pre?profile.pre:role==='bridge'||role==='interlude'?[6,3,4,1,2,6,4,5]:[1,5,6,4,3,6,2,5];
+      for(let j=0;j<size;j++){
+        const b=section.startMeasure-1+j,finalBar=b===plan.bars-1;
+        const tail=chorus&&size>=12&&j>=size-8;
+        let degree=(tail?profile.tail:sequence)[j%8];
+        if(!chorus&&!pre&&role!=='outro'&&j%8<4)degree=sequence[(j+2*index)%8];
+        if(pre&&j===size-1)degree=5;
+        if(finalBar)degree=1;
+        const symbol=degreeChord(key,degree),chord=ensembleChords(symbol)[0];
+        chords.push(symbol);
+        const endLine=j%4===3||j===size-1;
+        const opening=chorus&&j%8<2&&size>=4;
+        const material=opening?j%8:(b+Math.floor(j/4)*3);
+        const motif=sourceAt(material*5);
+        const styleIndex=(j%4+(pre?1:quiet?2:0))%4;
+        let beats=profile.beats[styleIndex].slice();
+        if(!opening&&j%4===2&&motif.pitch%2===0)beats=profile.beats[(styleIndex+1)%4].slice();
+        if(quiet&&beats.length>3)beats.splice(1,1);
+        if(endLine)beats=finalBar?[0,2]:pre&&j===size-1?[0,1,3,4]:[0,2,3,5];
+        if(expressive&&!endLine&&!opening&&j%4===2&&beats[0]===0&&beats[1]>=1)beats.splice(1,0,.5);
+        const lift=chorus?(tail?3.3:2.1):pre?-4+6*(j+1)/size:quiet?-3:-1;
+        const row={b,role,chord,chorus,quiet,j,endLine,finalBar,tail};
+        rows.push(row);
+        const phraseStart=lead.length;
+        for(const [k,pos] of beats.entries()){
+          const n=material*5+k,raw=sourceAt(n),next=beats[k+1]??8;
+          const contour=profile.shape[(Math.round(pos)+2*(j%4))%8];
+          const chroma=register(raw.pitch%12,Math.round(centre))-centre;
+          const target=centre+lift+contour*.84+chroma*.43;
+          const prev=lead.at(-1)?.pitch;
+          const strong=k===0||next-pos>=2||pos===4;
+          const ending=finalBar&&k===beats.length-1;
+          const anchor=opening?targets.get(j%8+'-'+k):null;
+          const delta=Math.sign(raw.pitch-sourceAt(n+source.length-1).pitch);
+          const cost=p=>{
+            const interval=prev==null?0:p-prev,absolute=Math.abs(interval);
+            return Math.abs(target-p)+Math.max(0,absolute-4)*1.8+
+              (absolute>7&&!expressive?28:0)+(p===prev?(lead.at(-2)?.pitch===p?10:2):0)+
+              (chord.pcs.includes(p%12)?0:strong?6:.4)+(Math.sign(interval)===delta?0:.85)+
+              (ending&&p%12!==key.pc?12:0)+(anchor!=null?Math.abs(p-anchor)*3:0);
+          };
+          const pitch=pitches.reduce((best,p)=>cost(p)<cost(best)?p:best);
+          if(opening&&j<2&&!targets.has(j+'-'+k))targets.set(j+'-'+k,pitch);
+          const length=(next-pos)*step;
+          const breath=next===8&&endLine&&!finalBar?Math.min(length*.5,step):0;
+          const gap=ending?0:Math.round(Math.min(ppq*.07,length*.09)+breath);
+          const velocity=Math.min(118,Math.round(67+(chorus?13:pre?j/size*9:0)+(strong?6:0)+raw.velocity*.12));
+          lead.push({startTick:b*bar+Math.round(pos*step),durationTicks:Math.round(length)-gap,pitch,velocity});
+        }
+        sketches.push({measure:b+1,from:phraseStart,to:lead.length});
+      }
+    }
+    const notes={melody:lead,piano:[],drums:[],bass:[],guitar:[],strings:[],synth:[]};
+    let voicing=[];
+    for(const {b,role,chord,chorus,quiet,j,endLine,finalBar,tail} of rows){
+      const at=b*bar,energy=chorus?(tail?12:8):quiet?-9:0;
+      const add=(role,pos,dur,pitch,vel)=>notes[role].push({startTick:at+Math.round(pos*step),
+        durationTicks:Math.min(Math.round(step*dur),bar-Math.round(step*pos)),pitch,velocity:Math.max(1,Math.min(124,Math.round(vel+energy)))});
+      const inversions=chord.pcs.map((pc,i)=>{
+        let base=register(pc,54);
+        return [base,...[1,2].map(k=>base+(chord.pcs[(i+k)%3]-pc+12)%12)];
+      });
+      const travel=v=>v.reduce((s,p,k)=>s+Math.abs(p-(voicing[k]??(52+k*4))),0);
+      voicing=inversions.sort((a,b)=>travel(a)-travel(b))[0];
+      const bass=register(chord.root,40),approach=register(rows[b+1]?.chord.root??key.pc,bass+2);
+      const pulses=finalBar?[0]:quiet?[0,4,6]:endLine?[0,3,4,6,7]:profile.bass;
+      for(const [i,pos] of pulses.entries()){
+        const end=pulses[i+1]??8;
+        const fifth=i%3===2&&pos!==4,octave=chorus&&pos===4&&j%2===1;
+        const p=pos===7&&endLine?approach:fifth?bass+7:octave?bass+12:bass;
+        add('bass',pos,(end-pos)*(pos%2?.78:.94),p,87+(pos===0?7:0)-i%3*3);
+      }
+      const keys=finalBar?[0]:quiet?[0,3,6]:endLine?[0,3,4]:profile.keys;
+      for(const [i,pos] of keys.entries()){
+        const dur=((keys[i+1]??8)-pos)*(index===1?.65:.9);
+        const arp=index===2||quiet&&!endLine;
+        const line=arp?[voicing[[0,1,2,1,0,2,1,2][i]]+(i>=4?12:0)]:voicing;
+        for(const pitch of line)add('piano',pos,dur,pitch,68+(pos===0?5:0)-i%3*4);
+        if(chorus&&pos===0&&index!==2)add('piano',pos,dur,voicing[2]+12,61);
+      }
+      for(const [i,pitch] of voicing.entries()){
+        add('strings',0,7.8,pitch+12,48+i*4);
+        for(const pos of (finalBar?[0]:[0,3,4,7]))add('guitar',pos+i*.045,finalBar?7.4:.72,pitch,65-i*4);
+      }
+      for(const pos of (finalBar?[0]:[0,2,3,5,6]))add('synth',pos,finalBar?7.7:.88,voicing[(pos+b)%3]+12,62);
+      const kicks=finalBar?[0]:quiet?[0,4]:endLine?[0,3,4]:profile.kick;
+      for(const pos of kicks)add('drums',pos,.45,36,96-(pos%2)*15);
+      if(chorus&&j%8===0||finalBar)add('drums',0,2.5,49,87);
+      if(finalBar)continue;
+      for(const pos of (quiet&&index===2?[4]:[2,6]))add('drums',pos,.44,38,92);
+      for(let pos=0;pos<8;pos+=quiet?2:1){
+        if(endLine&&pos>=6)break;
+        add('drums',pos,.32,pos===7&&j%2===1?46:tail?51:42,54+(pos%2===0?10:-4)+(j+pos)%4);
+      }
+      if(endLine){
+        const fill=([ [50,47,43],[38,50,45],[47,45,41],[50,38,47],[45,43,41] ])[index];
+        fill.forEach((pitch,i)=>add('drums',6.5+i*.5,.36,pitch,72+i*8));
+      }else if(j%4===2)add('drums',5.5,.3,38,43);
+    }
+    for(const part of Object.values(notes))part.sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);
+    return {notes,chords,profile:profile.name,sketches};
+  }
+  root.MusicStudioAIComposition=Object.freeze({VERSION,themeSketch,analyzeWavKey,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
 })(typeof window!=='undefined'?window:globalThis);

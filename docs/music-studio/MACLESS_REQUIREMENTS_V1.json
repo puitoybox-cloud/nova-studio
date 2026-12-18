@@ -128,7 +128,8 @@
       "9c707fc4f2a718936c231d3e3e9f6a693181e71d",
       "3e048cf1d375be75c8f18cff3d9e1cb97dd309fc",
       "8b83c9c06c833706d6363ac30b37e1cc56d5f38c",
-      "0071ed518e5706dd20f2016938bb6726aa5f7a6b"
+      "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
+      "2f2a9d5213a94f1694f10466b37165fc755ac3b2"
     ],
     "tests/music-studio-whole-song.test.js": [
       "0d6d04e9d8056579d61539d96a3a2d92e2cc8abc"
@@ -181,7 +182,8 @@
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
     ],
     "scripts/music-audio-model-browser.cjs": [
-      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
+      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
+      "2f2a9d5213a94f1694f10466b37165fc755ac3b2"
     ],
     "scripts/music-audio-piano-fixture.py": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
