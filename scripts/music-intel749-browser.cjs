@@ -83,6 +83,43 @@ const base = 'http://127.0.0.1:8816', root = resolve(__dirname, '..');
    assert.ok(Math.abs(hz-440*2**(pitch/12))<1);
    assert.equal(original,bpm===170&&pitch===0);
   }
+  await page.goto(base+'/music-studio.html');
+  await page.waitForFunction(()=>MusicStudio.state.loaded);
+  await page.evaluate(async()=>{
+    const a=MusicStudio,repo=a.indexedDbRepository();a.setRepository(repo);
+    const notes=[0,1,2,3].map(i=>({id:'n'+i,pitch:60+i,velocity:100,startTick:i*480,durationTicks:456}));
+    const p=a.makeProject({projectId:'live-test',projectName:'Live Test',midiData:{ppq:480,tempo:120,tracks:[{id:'melody',part:'melody',notes},{id:'bass',part:'bass',notes:notes.map(n=>({...n,id:'b'+n.id,pitch:n.pitch-12}))}]}});
+    await repo.put(p);await a.refresh();
+  });
+  await page.goto(base+'/music-studio.html#music-studio/mixing-workspace/live-test');
+  await page.waitForSelector('[data-console="mix"]',{timeout:1500,state:'attached'});
+  await page.waitForTimeout(600);
+  const mix=await page.evaluate(async()=>{
+   const panel=document.querySelector('[data-console="mix"]');
+   const result=await MusicStudio.consolePlay(panel);
+   MusicStudio.vocalPlaybackStop();
+   return result;
+  });
+  assert.deepEqual(mix.keys,['midi:melody','midi:bass']);
+  const download=page.waitForEvent('download',{timeout:90000});
+  const saved=await page.evaluate(async()=>{
+   window.showSaveFilePicker=undefined;
+   const r=await MusicStudio.quickWav('live-test','master');
+   return {ok:r.ok,error:r.error};
+  });
+  assert.ok(saved.ok,saved.error);
+  const file=await download;
+  assert.match(file.suggestedFilename(),/Live-Test_Master\.wav$/);
+  const bytes=await readFile(await file.path());
+  assert.equal(bytes.toString('ascii',0,4),'RIFF');
+  assert.equal(bytes.toString('ascii',8,12),'WAVE');
+  assert.ok(bytes.subarray(44).some(v=>v));
+  await page.goto(base+'/music-studio.html#music-studio/mixing-master/live-test');
+  await page.waitForSelector('[data-saved-wave]',{state:'attached'});
+  assert.equal(await page.locator('[data-saved-wave] option').count(),2);
+  assert.equal(await page.locator('.music-saved-waves .music-form-actions button[onclick*="finalListen"]').count(),2);
+  const ids=await page.selectOption('[data-saved-wave]',{index:1});
+  await page.waitForFunction(id=>document.querySelector('[data-saved-wave]')?.value===id,ids[0]);
   console.log(JSON.stringify({bars:edits.map(x=>x.after.bars),tone}));
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

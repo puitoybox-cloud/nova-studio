@@ -986,3 +986,7 @@ body:has(.music-production-shell) .nova-menu-toggle {
 .music-console-fader input[type=range],.music-console-fader meter{writing-mode:vertical-lr;direction:rtl;height:114px;width:22px;accent-color:#58dcca}
 .music-console-strips input[type=number]{width:70px}
 #novaTrackEdit:popover-open{display:grid;gap:10px;max-height:65vh;max-width:min(430px,90vw);overflow:auto;background:#142640;color:#eef5ff;border:1px solid #537899;border-radius:10px;padding:16px}
+.music-live-console{grid-column:1/-1;min-width:0;max-width:100%}
+.music-live-console .music-console-strips{overflow-x:auto;max-width:100%}
+.music-live-console .music-console-strips fieldset{flex:0 0 188px}
+.music-saved-waves{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.music-saved-waves select{max-width:100%}
