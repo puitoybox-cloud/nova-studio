@@ -6723,9 +6723,24 @@
     handle.setAttribute('role','separator');
     handle.setAttribute('aria-orientation',vertical?'vertical':'horizontal');
     handle.tabIndex=0;
+    function describeSize(){
+      const size=Math.abs(Math.round(measure()));
+      const limit=handle.dataset.resize==='dock'?handle.closest('.music-production-shell').clientHeight:vertical?1600:960;
+      handle.setAttribute('aria-valuemax',String(Math.max(1,size,limit)));
+      handle.setAttribute('aria-valuenow',String(size));
+      handle.setAttribute('aria-valuetext',size+' px');
+    }
+    describeSize();
+    if(root.ResizeObserver){
+      const observer=new root.ResizeObserver(describeSize);
+      observer.observe(handle.parentElement);
+      if(handle.dataset.resize==='dock'){
+        for(const row of handle.closest('.music-production-shell').querySelectorAll('.music-resize-row'))observer.observe(row);
+      }
+    }
     function update(next){
       change(next);
-      handle.setAttribute('aria-valuetext',Math.round(measure())+' px');
+      describeSize();
     }
     handle.onkeydown=event=>{
       const sign=vertical?{ArrowLeft:-1,ArrowRight:1}:{ArrowUp:-1,ArrowDown:1};
@@ -6767,7 +6782,7 @@
       const frame=root.document.createElement('div'),body=root.document.createElement('div');
       frame.className='music-section-frame';
       frame.dataset.layoutSection=name;
-      body.className='music-section-scroll';
+      body.className='music-section-scroll';body.tabIndex=0;
       body.append(...items);frame.append(body);row.append(frame);
       const title=body.querySelector('h2,summary')?.textContent||items[0]?.textContent?.trim().slice(0,14)||'設定';
       for(const axis of ['width','height']){

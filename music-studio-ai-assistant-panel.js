@@ -27,7 +27,7 @@
     const trackOptions=[['melody','主旋律のみ'],['accompaniment','伴奏のみ'],...session.midiData.tracks.map(t=>['track:'+t.id,t.name||t.id])];
     const chosen=plan?.choices[plan.variant];
     return `<details class="music-section-editor" ${plan||busy||record.sectionOpen?'open':''}><summary>部分再作曲・区間編集（全${count}小節）</summary>
-      <div class="music-ai-actions" aria-label="曲構成から選択">${items.map((s,i)=>button(esc(s.label||s.id)+' '+esc(s.startMeasure)+'〜'+esc(s.endMeasure),'pickSection',','+i,busy)).join('')}</div>
+      <div class="music-ai-actions" role="group" aria-label="曲構成から選択">${items.map((s,i)=>button(esc(s.label||s.id)+' '+esc(s.startMeasure)+'〜'+esc(s.endMeasure),'pickSection',','+i,busy)).join('')}</div>
       <div class="music-ai-form-grid">
         <label>操作<select id="aiCutOp">${options(Object.entries(sectionOps),draft.action)}</select></label>
         <label>再作曲する楽器<select id="aiCutTarget">${options(trackOptions,draft.target)}</select></label>
