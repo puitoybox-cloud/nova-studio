@@ -196,7 +196,7 @@ test('Music Studio dependencies load sequentially without querying detached scri
   const hostSource=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
   const indexSource=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
   const standaloneSource=fs.readFileSync(path.join(__dirname,'..','music-studio.html'),'utf8');
-  assert.match(indexSource,/app\.js\?v=1\.5\.131/);
+  assert.match(indexSource,/app\.js\?v=1\.5\.132/);
   assert.match(hostSource,/loadMusicStudioScript\('music-studio-midi'.*?\n\s*\.then\(\(\)=>loadMusicStudioScript\('music-studio-midi-parser'[\s\S]*?\n\s*\.then\(\(\)=>loadMusicStudioScript\('music-studio'/);
   assert.match(hostSource,/loadMusicStudioScript\('music-studio-midi-input'/);
   assert.match(hostSource,/loadMusicStudioScript\('music-studio-external-song-import'/);
@@ -207,16 +207,16 @@ test('Music Studio dependencies load sequentially without querying detached scri
   assert.match(hostSource,/music-studio-midi-input\.js\?v=1\.4\.3/);
   assert.match(hostSource,/music-studio-editor\.js\?v=1\.4\.32/);assert.match(standaloneSource,/music-studio-editor\.js\?v=1\.4\.32/);
   for(const entry of [hostSource,standaloneSource]){
-    assert.match(entry,/music-studio-ai-composition\.js\?v=1\.0\.33/);
+    assert.match(entry,/music-studio-ai-composition\.js\?v=1\.0\.34/);
     assert.match(entry,/music-studio-ai-candidate-preview\.js\?v=1\.0\.26/);
     assert.match(entry,/music-studio-ai-assistant-panel\.js\?v=1\.0\.93/);
   }
   assert.match(hostSource,/music-studio-audio\.js\?v=1\.4\.24/);assert.match(standaloneSource,/music-studio-audio\.js\?v=1\.4\.24/);
   assert.match(hostSource,/music-studio\.css\?v=1\.4\.162/);assert.match(standaloneSource,/music-studio\.css\?v=1\.4\.162/);
-  assert.match(hostSource,/music-studio\.js\?v=1\.4\.282/);assert.match(standaloneSource,/music-studio\.js\?v=1\.4\.282/);
+  assert.match(hostSource,/music-studio\.js\?v=1\.4\.283/);assert.match(standaloneSource,/music-studio\.js\?v=1\.4\.283/);
   assert.match(hostSource,/MusicStudioEditor\?\.ASSET_VERSION==='1\.4\.32'&&typeof window\.MusicStudioEditor\.externalReviewTracks==='function'/);
-  assert.match(hostSource,/MusicStudio\?\.ASSET_VERSION==='1\.4\.282'&&typeof window\.MusicStudio\.externalTrackReviewHtml==='function'/);
-  assert.match(hostSource,/window\.MusicStudioRuntime=Object\.freeze\(\{hostLoader:'1\.5\.131',stylesheet:'1\.4\.162'/);
+  assert.match(hostSource,/MusicStudio\?\.ASSET_VERSION==='1\.4\.283'&&typeof window\.MusicStudio\.externalTrackReviewHtml==='function'/);
+  assert.match(hostSource,/window\.MusicStudioRuntime=Object\.freeze\(\{hostLoader:'1\.5\.132',stylesheet:'1\.4\.162'/);
   assert.doesNotMatch(hostSource,/const parserScript=document\.querySelector\('script\[data-music-studio-midi-parser\]'\)/);
   assert.match(hostSource,/console\.error\('Music Studio scripts could not be initialized',error\)/);
 });
