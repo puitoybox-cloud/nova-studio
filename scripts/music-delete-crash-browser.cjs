@@ -340,7 +340,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
   },Array.from(downloaded));
   assert.equal(stalePreview.priorCount,0);
   assert.equal(stalePreview.retry.error,'archive-already-restored');
-  assert.deepEqual(stalePreview.refreshed,[{projectId:restoredId,projectName:copy.projectName}]);
+  assert.deepEqual(stalePreview.refreshed,[{projectId:restoredId,projectName:copy.projectName,sourceId:'archive-source'}]);
   assert.deepEqual(await snapshot(page),afterRestore,'a stale preview must not commit a second copy or write additional WAV bytes');
 
   const repeated=await page.evaluate(async bytes=>{
@@ -351,7 +351,7 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    const retry=await app.restorePreviewedArchive();
    return {priorRestores:preview.preview.priorRestores,retry};
   },Array.from(downloaded));
-  assert.deepEqual(repeated.priorRestores,[{projectId:restoredId,projectName:copy.projectName}]);
+  assert.deepEqual(repeated.priorRestores,[{projectId:restoredId,projectName:copy.projectName,sourceId:'archive-source'}]);
   assert.equal(repeated.retry.error,'archive-already-restored');
   assert.deepEqual(await snapshot(page),afterRestore,'reselecting after a lost completion must not duplicate the restored song');
   const another=await page.evaluate(()=>app.restorePreviewedArchive(true));
