@@ -71,8 +71,12 @@ async function verify(browser,viewport){
   let menu=page.locator('.music-cleanup-menu');
   const summary=menu.locator('summary');
   let popover=menu.locator('.music-cleanup-popover');
-  const transferMenu=page.locator('.music-editor-topbar > .music-editor-menu').filter({has:page.getByText('Import / Export（読み込み／書き出し）',{exact:true})});
-  await transferMenu.locator('summary').click();
+  const transferMenu=page.locator('.music-editor-topbar > .music-editor-menu').filter({has:page.locator('summary[aria-label="Import（読み込み）"]')});
+  const exportMenu=page.locator('.music-editor-export-menu');
+  await exportMenu.locator(':scope > summary').click();
+  await assertSingleVisiblePanel(page,exportMenu,'.music-popup-close');
+  await exportMenu.locator('.music-popup-close').click();
+  await transferMenu.locator(':scope > summary').click();
   const transferPopover=transferMenu.locator(':scope > .music-editor-popover');
   const transferBounds=await assertSingleVisiblePanel(page,transferMenu,'.music-popup-close');
   const transferStyle=await transferPopover.evaluate(element=>{const style=getComputedStyle(element);return{position:style.position,padding:style.padding,borderRadius:style.borderRadius,backgroundColor:style.backgroundColor,borderTopColor:style.borderTopColor,borderTopWidth:style.borderTopWidth}});
@@ -149,11 +153,11 @@ async function verify(browser,viewport){
   await page.waitForFunction(()=>!document.querySelector('.music-correction-menu')?.open);
   assert.equal(await correction.getAttribute('open'),null);
   await assertSingleVisiblePanel(page,menu,'.music-popup-close');
-  await transferMenu.locator('summary').click();
+  await transferMenu.locator(':scope > summary').click();
   await page.waitForFunction(()=>!document.querySelector('.music-cleanup-menu')?.open);
   await assertSingleVisiblePanel(page,transferMenu,'.music-popup-close');
   await menu.locator('summary').click();
-  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('.music-editor-topbar > .music-editor-menu')).find(item=>item.querySelector('summary')?.textContent.includes('Import / Export'))?.open);
+  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('.music-editor-topbar > .music-editor-menu')).find(item=>item.querySelector('summary')?.textContent.includes('Import（読み込み）'))?.open);
   await assertSingleVisiblePanel(page,menu,'.music-popup-close');
   await popover.locator('[onclick="MusicStudio.editorPreviewGeneratedMidiCleanup()"]') .click();
   menu=page.locator('.music-cleanup-menu');popover=menu.locator('.music-cleanup-popover');

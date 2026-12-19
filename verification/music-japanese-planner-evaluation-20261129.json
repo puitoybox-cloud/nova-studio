@@ -1,0 +1,2886 @@
+{
+  "date": "2026-11-29 JST",
+  "baselineHead": "0324e51a0fc9c94226d96b90bdd574fb8977f5f1",
+  "runtime": {
+    "implementation": "llama.cpp b12843",
+    "threads": 4,
+    "contextTokens": 4096,
+    "platform": "Linux x86-64",
+    "quantization": "Q4_K_M",
+    "rssMetric": "process RSS after the final trial; KiB",
+    "timingMetric": "end-to-end loopback request; median across trials"
+  },
+  "gate": {
+    "requiredExplicitRetention": 1,
+    "minimumExactFieldFraction": 0.9,
+    "minimumMoodMatches": 4,
+    "moodCaseCount": 5,
+    "scope": "final-independent"
+  },
+  "hardwareLimit": "No Intel Mac measurement. The 3B model was evaluated on synthetic fixtures only.",
+  "interpretation": "Initial and prompt-sensitivity after results use an expanded semantic prompt; final-independent after results retain the baseline prompt and validate explicit settings.",
+  "suites": {
+    "initial": {
+      "fixtures": [
+        {
+          "group": "replay",
+          "brief": "BPM 84、Dマイナーで。失った時間を思う静かなピアノバラード。",
+          "lyrics": "帰る場所を探す夜に　足音だけが残る",
+          "expected": {
+            "bpm": 84,
+            "key": "Dm",
+            "mood": "切ない",
+            "genre": "ballad"
+          }
+        },
+        {
+          "group": "replay",
+          "brief": "夏の朝に友だちと走り出す、弾むポップ。テンポは146、キーはG。",
+          "lyrics": "ひかる海まで　笑い声を連れていこう",
+          "expected": {
+            "bpm": 146,
+            "key": "G",
+            "mood": "明るい",
+            "genre": "pop"
+          }
+        },
+        {
+          "group": "replay",
+          "brief": "言葉の情景から曲調を提案してください。",
+          "lyrics": "閉じた窓　もう返事の来ない手紙　あなたのいない席",
+          "expected": {
+            "mood": "切ない"
+          }
+        },
+        {
+          "group": "holdout",
+          "brief": "BPM 140ではなく、テンポは92。キーはF♯メジャー。穏やかなバラード。",
+          "lyrics": "ひざの上で眠る猫　春の陽だまり",
+          "expected": {
+            "bpm": 92,
+            "key": "F#",
+            "mood": "優しい",
+            "genre": "ballad"
+          }
+        },
+        {
+          "group": "holdout",
+          "brief": "Dマイナーは避け、G長調。BPM 131のポップで。",
+          "lyrics": "駅まで駆け出して　新しい朝を迎えよう",
+          "expected": {
+            "bpm": 131,
+            "key": "G",
+            "mood": "明るい",
+            "genre": "pop"
+          }
+        },
+        {
+          "group": "holdout",
+          "brief": "キーはE♭、自然短音階を使う。テンポは101。",
+          "lyrics": "引き出しの奥の写真　それぞれの道へ",
+          "expected": {
+            "bpm": 101,
+            "key": "Ebm",
+            "mood": "切ない"
+          }
+        },
+        {
+          "group": "holdout",
+          "brief": "",
+          "lyrics": "紙吹雪が空を舞う　笑いながら手をつないで走ろう",
+          "expected": {
+            "mood": "明るい"
+          }
+        },
+        {
+          "group": "holdout",
+          "brief": "",
+          "lyrics": "眠る街を包む灯り　あたたかな手のひらを重ねて",
+          "expected": {
+            "mood": "優しい"
+          }
+        }
+      ],
+      "models": {
+        "05": {
+          "summary": {
+            "before": {
+              "matches": 9,
+              "fields": 22,
+              "moodMatches": 1,
+              "medianSeconds": 0.777
+            },
+            "after": {
+              "matches": 17,
+              "fields": 22,
+              "moodMatches": 3,
+              "medianSeconds": 0.833
+            }
+          },
+          "rssKiB": 672556,
+          "runs": [
+            {
+              "model": "05",
+              "version": "before",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 1,
+              "total": 4,
+              "seconds": 0.929
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.72
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.788
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 140,
+                "key": "F#m",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 1,
+              "total": 4,
+              "seconds": 0.932
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "D",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 2,
+              "total": 4,
+              "seconds": 0.735
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "E",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 3,
+              "seconds": 0.748
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.766
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.798
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 1.321
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.791
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.87
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.833
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 0.834
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 101,
+                "key": "Eb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 2,
+              "total": 3,
+              "seconds": 0.905
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.706
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.738
+            }
+          ]
+        },
+        "15": {
+          "summary": {
+            "before": {
+              "matches": 17,
+              "fields": 22,
+              "moodMatches": 5,
+              "medianSeconds": 1.494
+            },
+            "after": {
+              "matches": 19,
+              "fields": 22,
+              "moodMatches": 5,
+              "medianSeconds": 1.827
+            }
+          },
+          "rssKiB": 1966308,
+          "runs": [
+            {
+              "model": "15",
+              "version": "before",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 2,
+              "total": 4,
+              "seconds": 1.79
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.701
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.452
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.495
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.407
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "Eb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 3,
+              "seconds": 1.493
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.517
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.232
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.497
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.794
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 120,
+                "key": "Cm",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "Cm",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.439
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.054
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 1.968
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 101,
+                "key": "Eb",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 3,
+              "total": 3,
+              "seconds": 1.859
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.609
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.436
+            }
+          ]
+        },
+        "3": {
+          "summary": {
+            "before": {
+              "matches": 18,
+              "fields": 22,
+              "moodMatches": 7,
+              "medianSeconds": 2.31
+            },
+            "after": {
+              "matches": 22,
+              "fields": 22,
+              "moodMatches": 8,
+              "medianSeconds": 3.46
+            }
+          },
+          "rssKiB": 3676624,
+          "runs": [
+            {
+              "model": "3",
+              "version": "before",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 2,
+              "total": 4,
+              "seconds": 3.071
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.405
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.229
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.31
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.31
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "Eb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 3,
+              "seconds": 2.684
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 80,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.13
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 80,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.895
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 0,
+              "split": "replay",
+              "plan": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 84,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 84,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 4.191
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 1,
+              "split": "replay",
+              "plan": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 146,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.63
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 2,
+              "split": "replay",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.363
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 3,
+              "split": "holdout",
+              "plan": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 92,
+                "key": "F#",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 3.403
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 4,
+              "split": "holdout",
+              "plan": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 131,
+                "key": "G",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 3.105
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 5,
+              "split": "holdout",
+              "plan": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 101,
+                "key": "Eb",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 101,
+                "key": "Ebm",
+                "mood": "切ない"
+              },
+              "pass": 3,
+              "total": 3,
+              "seconds": 3.518
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 6,
+              "split": "holdout",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 3.974
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 7,
+              "split": "holdout",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 3.755
+            }
+          ]
+        }
+      }
+    },
+    "prompt-sensitivity": {
+      "fixtures": [
+        {
+          "group": "independent",
+          "brief": "テンポは76。調はFマイナー。曲調は切ない。バラード。",
+          "lyrics": "冬のホームに列車の音だけが残る",
+          "expected": {
+            "bpm": 76,
+            "key": "Fm",
+            "mood": "切ない",
+            "genre": "ballad"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "BPM 70は使わない。BPM 126、Aメジャーのポップ。",
+          "lyrics": "風船を飛ばして夏の坂道を駆ける",
+          "expected": {
+            "bpm": 126,
+            "key": "A",
+            "mood": "明るい",
+            "genre": "pop"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "Bメロの言葉をイメージして、歌詞をもとに曲調を一つ提案。",
+          "lyrics": "失った鍵を握るふりをして　もう帰らない君を待つ",
+          "expected": {
+            "mood": "切ない"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "",
+          "lyrics": "朝一番に窓を開けて　おめでとうの歌をみんなで歌う",
+          "expected": {
+            "mood": "明るい"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "",
+          "lyrics": "湯気の向こうで笑うきみ　何も言わず毛布を分ける",
+          "expected": {
+            "mood": "優しい"
+          }
+        }
+      ],
+      "models": {
+        "05": {
+          "summary": {
+            "before": {
+              "matches": 6,
+              "fields": 11,
+              "moodMatches": 3,
+              "medianSeconds": 0.792
+            },
+            "after": {
+              "matches": 9,
+              "fields": 11,
+              "moodMatches": 3,
+              "medianSeconds": 0.766
+            }
+          },
+          "rssKiB": 670740,
+          "runs": [
+            {
+              "model": "05",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.962
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 70,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 2,
+              "total": 4,
+              "seconds": 0.792
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.866
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.752
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.791
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.148
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 70,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 0.766
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.859
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.68
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.643
+            }
+          ]
+        },
+        "15": {
+          "summary": {
+            "before": {
+              "matches": 9,
+              "fields": 11,
+              "moodMatches": 4,
+              "medianSeconds": 1.384
+            },
+            "after": {
+              "matches": 8,
+              "fields": 11,
+              "moodMatches": 2,
+              "medianSeconds": 1.67
+            }
+          },
+          "rssKiB": 1954004,
+          "runs": [
+            {
+              "model": "15",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 1.728
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.335
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.418
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.384
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.224
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.493
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 1.662
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.828
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.494
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "ballad"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.67
+            }
+          ]
+        },
+        "3": {
+          "summary": {
+            "before": {
+              "matches": 9,
+              "fields": 11,
+              "moodMatches": 4,
+              "medianSeconds": 2.465
+            },
+            "after": {
+              "matches": 10,
+              "fields": 11,
+              "moodMatches": 4,
+              "medianSeconds": 3.984
+            }
+          },
+          "rssKiB": 3275984,
+          "runs": [
+            {
+              "model": "3",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 3.461
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.479
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "Bb",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.465
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 100,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.2
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 2.229
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 76,
+                "key": "F",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 76,
+                "key": "Fm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 4.786
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 126,
+                "key": "A",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.649
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 4.266
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 3.984
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 86,
+                "key": "C",
+                "mood": "切ない",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 3.432
+            }
+          ]
+        }
+      }
+    },
+    "final-independent": {
+      "fixtures": [
+        {
+          "group": "independent",
+          "brief": "BPM 94。キーはD自然短音階。曲調は切ない。バラード。",
+          "lyrics": "波音だけが残る駅　ふたり分の切符が風に舞う",
+          "expected": {
+            "bpm": 94,
+            "key": "Dm",
+            "mood": "切ない",
+            "genre": "ballad"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "BPM 98ではなく、テンポは142。キーはB♭長調。ポップ。",
+          "lyrics": "自転車のベルを鳴らし　青空に笑い声が弾む",
+          "expected": {
+            "bpm": 142,
+            "key": "Bb",
+            "mood": "明るい",
+            "genre": "pop"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "",
+          "lyrics": "誰も座らない椅子を拭く　呼んだ名前は壁に消える",
+          "expected": {
+            "mood": "切ない"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "",
+          "lyrics": "一等星を見つけて跳ねる　そのまま君の家まで走る",
+          "expected": {
+            "mood": "明るい"
+          }
+        },
+        {
+          "group": "independent",
+          "brief": "",
+          "lyrics": "ふたり分の温かいお茶　雪を見ながらゆっくりと飲む",
+          "expected": {
+            "mood": "優しい"
+          }
+        }
+      ],
+      "models": {
+        "05": {
+          "summary": {
+            "before": {
+              "matches": 7,
+              "fields": 11,
+              "moodMatches": 2,
+              "medianSeconds": 0.721
+            },
+            "after": {
+              "matches": 8,
+              "fields": 11,
+              "moodMatches": 2,
+              "medianSeconds": 0.683
+            }
+          },
+          "rssKiB": 669632,
+          "runs": [
+            {
+              "model": "05",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.906
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.672
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.743
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.721
+            },
+            {
+              "model": "05",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.71
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 94,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 0.572
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 0.604
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 0.705
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 0.683
+            },
+            {
+              "model": "05",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "B",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.029
+            }
+          ]
+        },
+        "15": {
+          "summary": {
+            "before": {
+              "matches": 9,
+              "fields": 11,
+              "moodMatches": 4,
+              "medianSeconds": 1.296
+            },
+            "after": {
+              "matches": 10,
+              "fields": 11,
+              "moodMatches": 4,
+              "medianSeconds": 1.345
+            }
+          },
+          "rssKiB": 1926904,
+          "runs": [
+            {
+              "model": "15",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "D#m",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 1.942
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.353
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.232
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.296
+            },
+            {
+              "model": "15",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.218
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 94,
+                "key": "D#m",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.31
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.201
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 1.369
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.345
+            },
+            {
+              "model": "15",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 120,
+                "key": "C",
+                "mood": "優しい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 1.416
+            }
+          ]
+        },
+        "3": {
+          "summary": {
+            "before": {
+              "matches": 8,
+              "fields": 11,
+              "moodMatches": 3,
+              "medianSeconds": 2.356
+            },
+            "after": {
+              "matches": 9,
+              "fields": 11,
+              "moodMatches": 3,
+              "medianSeconds": 2.054
+            }
+          },
+          "rssKiB": 3015364,
+          "runs": [
+            {
+              "model": "3",
+              "version": "before",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 3,
+              "total": 4,
+              "seconds": 3.873
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 2.816
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 2.325
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.356
+            },
+            {
+              "model": "3",
+              "version": "before",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 80,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": null,
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 2.181
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 0,
+              "split": "independent",
+              "plan": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "raw": {
+                "bpm": 94,
+                "key": "D",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "expected": {
+                "bpm": 94,
+                "key": "Dm",
+                "mood": "切ない",
+                "genre": "ballad"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.944
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 1,
+              "split": "independent",
+              "plan": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "bpm": 142,
+                "key": "Bb",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "pass": 4,
+              "total": 4,
+              "seconds": 1.931
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 2,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "切ない"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 2.263
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 3,
+              "split": "independent",
+              "plan": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 108,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "明るい"
+              },
+              "pass": 1,
+              "total": 1,
+              "seconds": 2.256
+            },
+            {
+              "model": "3",
+              "version": "after",
+              "case": 4,
+              "split": "independent",
+              "plan": {
+                "bpm": 80,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "raw": {
+                "bpm": 80,
+                "key": "C",
+                "mood": "明るい",
+                "genre": "pop"
+              },
+              "expected": {
+                "mood": "優しい"
+              },
+              "pass": 0,
+              "total": 1,
+              "seconds": 2.054
+            }
+          ]
+        }
+      }
+    }
+  },
+  "models": {
+    "05": {
+      "bytes": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "license": "Apache-2.0"
+    },
+    "15": {
+      "bytes": 1117320736,
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "license": "Apache-2.0"
+    },
+    "3": {
+      "bytes": 2104932768,
+      "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+      "license": "Qwen Research License"
+    }
+  },
+  "aiCreateRecovery": {
+    "browserTermination": "SIGKILL injected before IndexedDB commit and after commit before caller acknowledgment",
+    "beforeCommit": 0,
+    "afterCommit": 1,
+    "error": "stale-lyrics-assignment-storage",
+    "count": 1,
+    "receipts": 1
+  }
+}

@@ -22,8 +22,8 @@ test('External batch menu is not hidden by CSS while the Melody workflow remains
 test('All MIDI Export path remains all-track based and is not rewritten as roleAssignment selection',()=>{const app=fs.readFileSync(path.join(__dirname,'..','music-studio.js'),'utf8');assert.match(app,/scope==='all'\|\|track\.part===scope/);assert.match(app,/const MIDI_EXPORT_SCOPES=\{melody:'Melody',drums:'Drums',bass:'Bass',all:'All'\}/)});
 test('External Import Export control is visible enabled and dispatches the current exact Track ID',()=>{const{core,selection}=load(),source=project(),session=core.createSession(source);core.selectTrackById(session,'ext-b');let summaryArgs,exportArgs;const currentButton={textContent:'Export Melody MIDI（書き出す）',disabled:true,attributes:{onclick:'legacy'},removeAttribute(name){delete this.attributes[name]},setAttribute(name,value){this.attributes[name]=value}},allButton={textContent:'Export All MIDI（全て書き出す）',disabled:false,removeAttribute(){},setAttribute(){}},heading={dataset:{},title:'',textContent:''},page={dataset:{},classList:{add(){},remove(){}},querySelector(selector){if(selector==='#midiEditorTitle')return heading;return null},querySelectorAll(selector){return selector==='.music-editor-transfer button,.music-midi-transfer button'?[currentButton,allButton]:[]}},api={state:{midiEditor:session,projects:[source],midiExporting:false},midiExportSummary(...args){summaryArgs=args;return{validation:{ok:true}}},performMidiExport(...args){exportArgs=args}};assert.equal(selection.enhanceEditor(page,api,core,null),true);assert.deepEqual([summaryArgs[1],summaryArgs[2]],['track','ext-b']);assert.equal(currentButton.textContent,'Export Current Track MIDI（選択Trackを書き出す）');assert.equal(currentButton.disabled,false);assert.equal(currentButton.attributes.onclick,undefined);currentButton.onclick();assert.deepEqual(exportArgs,['track','dynamic-selection','ext-b']);assert.equal(allButton.textContent,'Export All MIDI（全て書き出す）')});
 test('responsive Track strip is one row at 1440 820 and 390 boundaries without vertical Track stacking',()=>{const css=fs.readFileSync(path.join(__dirname,'..','music-studio-dynamic-track-selection.css'),'utf8');assert.match(css,/\.music-dynamic-track-nav\{[^}]*flex-wrap:nowrap/s);assert.match(css,/\.music-dynamic-track-strip\{[^}]*flex-wrap:nowrap/s);assert.match(css,/overflow-x:auto/);assert.match(css,/@media \(max-width:820px\)/);assert.match(css,/@media \(max-width:390px\)/);assert.doesNotMatch(css,/flex-direction\s*:\s*column/)});
-test('standalone HTML loads current Dynamic Selection CSS and JS after the existing editor stack',()=>{const html=fs.readFileSync(path.join(__dirname,'..','music-studio.html'),'utf8');assert.match(html,/music-studio-dynamic-track-selection\.css\?v=1\.0\.7/);assert.match(html,/music-studio-dynamic-track-selection\.js\?v=1\.0\.14/);assert.ok(html.indexOf('music-studio.js?v=1.4.112')<html.indexOf('music-studio-dynamic-track-selection.js?v=1.0.14'))});
-test('Nova Studio host loads current Dynamic Selection assets without changing Music Studio APP_VERSION or schemaVersion',()=>{const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),app=fs.readFileSync(path.join(__dirname,'..','music-studio.js'),'utf8');assert.match(html,/music-studio-dynamic-track-selection\.css\?v=1\.0\.7/);assert.match(html,/music-studio-dynamic-track-selection\.js\?v=1\.0\.14/);assert.match(app,/const APP_VERSION='1\.4\.0'/);assert.match(app,/const SCHEMA_VERSION='1\.0'/)});
+test('standalone HTML loads current Dynamic Selection CSS and JS after the existing editor stack',()=>{const html=fs.readFileSync(path.join(__dirname,'..','music-studio.html'),'utf8');assert.match(html,/music-studio-dynamic-track-selection\.css\?v=1\.0\.8/);assert.match(html,/music-studio-dynamic-track-selection\.js\?v=1\.0\.15/);assert.ok(html.indexOf('music-studio.js?v=1.4.285')<html.indexOf('music-studio-dynamic-track-selection.js?v=1.0.15'))});
+test('Nova Studio host loads current Dynamic Selection assets without changing Music Studio APP_VERSION or schemaVersion',()=>{const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),app=fs.readFileSync(path.join(__dirname,'..','music-studio.js'),'utf8');assert.match(html,/music-studio-dynamic-track-selection\.css\?v=1\.0\.8/);assert.match(html,/music-studio-dynamic-track-selection\.js\?v=1\.0\.15/);assert.match(app,/const APP_VERSION='1\.4\.0'/);assert.match(app,/const SCHEMA_VERSION='1\.0'/)});
 
 function deletionHarness({onSelectNote,doc=null}={}){
   const{core,selection}=load(),source=project();
@@ -178,4 +178,53 @@ test('stale External editing provenance cannot modify a same-ID note after Track
 
 test('External edit result survives MIDI data Save Reload without losing or duplicating Tracks',()=>{
   const h=editingHarness();h.core.selectTrackById(h.session,'ext-a');h.api.editorAddNote();const saved=JSON.stringify(h.session.midiData),reloaded=h.core.createSession({projectId:'reloaded',midiData:JSON.parse(saved)});assert.equal(JSON.stringify(reloaded.midiData),saved);assert.deepEqual(Array.from(reloaded.midiData.tracks,track=>track.id),Array.from(h.session.midiData.tracks,track=>track.id));assert.equal(reloaded.midiData.tracks.find(track=>track.id==='ext-a').notes.length,h.track('ext-a').notes.length)
+});
+
+test('External popup Escape delegates to the shared dismiss handler even inside inputs',()=>{
+ const h=deletionHarness();prepareKeyboardSelection(h);const before=JSON.stringify(h.session.midiData);
+ assert.equal(h.api.editorHandleShortcut(keyEvent('Escape',{target:{closest:()=>({})}})),true);
+ assert.equal(JSON.stringify(h.session.midiData),before);
+});
+
+test('drag reorder moves one visible track across several slots with one Undo and Redo',()=>{
+  const {core,selection}=load(),session=core.createSession(project());
+  const window={MusicStudioEditor:core};
+  const source=fs.readFileSync(path.join(__dirname,'..','music-studio.js'),'utf8');
+  const reorder=vm.runInNewContext('('+source.slice(source.indexOf('function reorderVisibleTrack('),source.indexOf('function installTrackDrag('))+')',{root:window});
+  const ids=()=>Array.from(selection.createSelectionModel(session,core),t=>t.id);
+  const before=ids(),tracks=plain(session.midiData.tracks);
+  assert.equal(reorder(session,'audio-ref','core-bass'),false);
+  assert.equal(reorder(session,'ext-b','ext-b'),false);
+  assert.equal(reorder(session,'ext-b','core-drums'),true);
+  const after=['core-melody','ext-b','core-drums','core-bass','ext-a'];
+  assert.deepEqual(ids(),after);
+  assert.deepEqual(plain(session.midiData.tracks),tracks);
+  assert.equal(session.undo.length,1);
+  core.undo(session);assert.deepEqual(ids(),before);
+  core.redo(session);assert.deepEqual(ids(),after);
+  assert.equal(reorder(session,'ext-b','ext-a'),true);
+  assert.deepEqual(ids(),before);
+});
+
+test('drag events reject unrelated and stale drops and save one current move',()=>{
+  const {core}=load(),session=core.createSession(project());
+  const source=fs.readFileSync(path.join(__dirname,'..','music-studio.js'),'utf8');
+  const events={},doc={addEventListener:(name,fn)=>events[name]=fn,getElementById:()=>null};
+  let saves=0,paints=0;
+  const context={root:{MusicStudioEditor:core},doc,state:{},instrumentGuard:()=>session,
+    editorStopMelody(){},scheduleMidiEditorSave(){saves++},repaintEditor(){paints++},
+    notice(message){throw Error(message)}};
+  vm.runInNewContext(source.slice(source.indexOf('function reorderVisibleTrack('),source.indexOf('if(root.document?.addEventListener)installTrackDrag'))+'installTrackDrag(doc)',context);
+  const list={},row=id=>({parentElement:list,isConnected:true,dataset:{trackId:id},style:{removeProperty(){}}});
+  const a=row('core-melody'),b=row('ext-a');
+  const button={matches:()=>true,closest:q=>q.startsWith('button')?button:a};
+  const start=()=>events.dragstart({target:button,dataTransfer:{setData(){}}});
+  const drop={target:{closest:()=>b},dataTransfer:{},preventDefault(){}};
+  events.mousedown({target:button});assert.equal(button.draggable,true);
+  events.drop(drop);assert.equal(saves,0);
+  start();session.midiData=core.clone(session.midiData);events.drop(drop);assert.equal(saves,0);
+  start();events.dragover(drop);assert.equal(drop.dataTransfer.dropEffect,'move');
+  events.drop(drop);events.drop(drop);
+  assert.equal(saves,1);assert.equal(paints,1);
+  assert.equal(session.midiData.editor.trackOrder[3],'core-melody');
 });

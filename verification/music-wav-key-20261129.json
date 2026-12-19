@@ -1,0 +1,164 @@
+{
+  "date": "2026-11-29 JST",
+  "passed": 6,
+  "failed": 0,
+  "acceptedCases": [
+    "WAV key candidates include labeled major and minor and leave project and audio intact"
+  ],
+  "sourceHashes": {
+    "scripts/music-wav-key-browser.cjs": "fb5e22518fa0d42e9756a413798d2afd18c8fbd8f3c4bdf781f3576183719a16"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "813a0fa0f4b8a41588f6f8601a6db0294223e304fb6575226c91e74682994313",
+    "music-studio.js": "a9752328776c1011b1b33e63d538de193f26f854691841f28fa233397aa066ed",
+    "music-studio-ai-composition.js": "242bb200ee736137c71120af17dd963554d678f597134b248d643c80750b1542",
+    "music-studio-ai-assistant-panel.js": "9d3b4b5ce81204bac6f31ac5ba82662a9289203a1940556a54079ccccebaba03"
+  },
+  "observed": [
+    {
+      "name": "C-major-single.wav",
+      "key": "C",
+      "scale": "major",
+      "sha256": "f261bd49d5187fffc9de19e03c9e40ce95a7eb77f4715d34991ee0028949b9f9",
+      "result": {
+        "seconds": 16,
+        "status": "candidate",
+        "candidates": [
+          {
+            "key": "C",
+            "scale": "major",
+            "score": 1.4506843721667757
+          },
+          {
+            "key": "C",
+            "scale": "minor",
+            "score": 1.1851224500087754
+          },
+          {
+            "key": "A",
+            "scale": "minor",
+            "score": 1.1335974487725153
+          }
+        ]
+      }
+    },
+    {
+      "name": "D-minor-single.wav",
+      "key": "D",
+      "scale": "minor",
+      "sha256": "8cd60c9814a28054af785cf09fb52123b1dddbb0356e3be528a3cbc45d19fac1",
+      "result": {
+        "seconds": 16,
+        "status": "candidate",
+        "candidates": [
+          {
+            "key": "D",
+            "scale": "minor",
+            "score": 1.4445116753040876
+          },
+          {
+            "key": "D",
+            "scale": "major",
+            "score": 1.1860731759879954
+          },
+          {
+            "key": "F",
+            "scale": "major",
+            "score": 1.088448406321401
+          }
+        ]
+      }
+    },
+    {
+      "name": "E-flat-major-mixed.wav",
+      "key": "Eb",
+      "scale": "major",
+      "sha256": "786a11874adb2e5d0845cc81fe0df8d4a5e569c39076f6824ee457a499222e29",
+      "result": {
+        "seconds": 16,
+        "status": "candidate",
+        "candidates": [
+          {
+            "key": "Eb",
+            "scale": "major",
+            "score": 1.4405111747403212
+          },
+          {
+            "key": "Eb",
+            "scale": "minor",
+            "score": 1.1512529147112716
+          },
+          {
+            "key": "C",
+            "scale": "minor",
+            "score": 1.110076985810101
+          }
+        ]
+      }
+    },
+    {
+      "name": "B-minor-mixed.wav",
+      "key": "B",
+      "scale": "minor",
+      "sha256": "cda72533747bc27a9efdabc8479eced45f82c94e769d1e8cb98006056e594d56",
+      "result": {
+        "seconds": 16,
+        "status": "candidate",
+        "candidates": [
+          {
+            "key": "B",
+            "scale": "minor",
+            "score": 1.4332897747212479
+          },
+          {
+            "key": "B",
+            "scale": "major",
+            "score": 1.1162042422822158
+          },
+          {
+            "key": "D",
+            "scale": "major",
+            "score": 1.1006015250587398
+          }
+        ]
+      }
+    },
+    {
+      "name": "single-pitch.wav",
+      "status": "insufficient",
+      "sha256": "d6f99dd66d5b06769389c383445cd5c6850f04a902897139af2fa6b0bd92d548",
+      "result": {
+        "seconds": 16,
+        "status": "insufficient",
+        "candidates": []
+      }
+    },
+    {
+      "name": "Hikari-no-Mukou-e-Revision-4.wav",
+      "key": "D",
+      "scale": "major",
+      "sha256": "7beaccd8ff84be18c8d488ae7e3b6f742c449290ec0f8a5e29f5d685931dc388",
+      "result": {
+        "seconds": 75.8,
+        "status": "ambiguous",
+        "candidates": [
+          {
+            "key": "D",
+            "scale": "major",
+            "score": 1.1417972048323481
+          },
+          {
+            "key": "B",
+            "scale": "minor",
+            "score": 1.1263740362040364
+          },
+          {
+            "key": "G",
+            "scale": "major",
+            "score": 1.0199501394018453
+          }
+        ]
+      }
+    }
+  ]
+}
