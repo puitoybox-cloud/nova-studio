@@ -2482,9 +2482,11 @@
     return `<section class="music-project-panel music-original-files"><h2>Original files（元ファイル）</h2><p>MIDI・音声の元ファイルを保存し、完全Backupに含めます。ファイル本体の保持です。選択したファイルの音楽解析・編集は別操作です。</p><label>Add file（元ファイルを追加）<input type="file"${busy} onchange="MusicStudio.retainReferenceFile(${id},'fileReferences',-1,this.files[0])"></label>${REFERENCE_FIELDS.flatMap(field=>(p[field]||[]).map((r,i)=>`<div class="music-auto-backup-row"><div><b>${escapeHtml(r.name||r.fileName||r.assetId||r.id||field)}</b><small>${r.binary?'保存済み · '+byteLabel(r.binary.size):'本体未保存 · ファイルを選択してください'}</small></div><label>${r.binary?'Replace file（本体を再選択）':'Retain file（本体を保存）'}<input type="file"${busy} onchange="MusicStudio.retainReferenceFile(${id},'${field}',${i},this.files[0])"></label>${r.binary?`<button class="music-secondary" onclick="MusicStudio.downloadReferenceFile(${id},'${field}',${i})">Original（元ファイル）</button>`:''}</div>`)).join('')}<button class="music-secondary" onclick="MusicStudio.cancelArchiveTransfer()">Cancel（取消）</button></section>`;
   }
 
+  // Only a backup already admitted before the shutdown barrier may finish.
+  const activeBackupSignals=new WeakSet();
   function archiveGuard(target,signal){
     if(signal?.aborted)throw Error('archive-cancelled');
-    if(repository!==target||vocalBusy()||state.dirty||midiEditorHasPendingChanges()||pcmEditor.busy||state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||shutdownPromise)throw Error('archive-stale-or-unsaved');
+    if(repository!==target||vocalBusy()||state.dirty||midiEditorHasPendingChanges()||pcmEditor.busy||state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||(shutdownPromise&&!activeBackupSignals.has(signal)))throw Error('archive-stale-or-unsaved');
   }
   function archiveValidateProjects(projects){
     if(!Array.isArray(projects))throw Error('archive-projects-invalid');
@@ -5536,7 +5538,7 @@
   <div class="music-sticky-actions"><button class="music-primary" type="submit">変更を保存</button><button class="music-secondary" type="button" onclick="MusicStudio.discardSettings()">変更を破棄</button><button class="music-secondary" type="button" onclick="MusicStudio.resetSettings()">初期値に戻す</button><button class="music-secondary" type="button" onclick="MusicStudio.exportSettings()">設定を書き出す</button><input id="musicSettingsImport" type="file" accept="application/json,.json" hidden onchange="MusicStudio.importSettingsFile(this.files[0]);this.value=''"><button class="music-secondary" type="button" onclick="document.querySelector('#musicSettingsImport').click()">設定を読み込む</button></div></form>${productionManagementView()}</div></div></main>`}
   function restoredSongsView(){
     const receipt=archiveTransfer.lastRestore;
-    if(receipt?.target!==repository)return '';
+    if(!receipt||receipt.target!==repository)return '';
     const songs=receipt.ids.map(editorProject).filter(Boolean);
     if(!songs.length)return '';
     return `<section class="music-setting-section"><h2>復元した曲（${songs.length}件）</h2>
@@ -6301,10 +6303,21 @@
         if(!root.confirm?.(`「${source.name}」の${source.notes.length}音とトラックを削除しますか？`))return false;
       }
       editorStopMelody(false,false);
+      const keepOpen=(action==='left'||action==='right')&&form.matches?.(':popover-open');
+      const scroll=form.scrollTop;
       core.manageMidiTrack(session,action,{trackId:source.id,name,program});
       if(action==='remove')delete state.melodyAudio.playbackState.soloByTrackId?.[source.id];
       state.partialEditSession=null;state.externalTrackAssignmentDraft=null;state.midiMultiSelect=false;
-      scheduleMidiEditorSave();repaintEditor();return true;
+      scheduleMidiEditorSave();repaintEditor();
+      if(keepOpen){
+        const panel=root.document.getElementById('novaTrackEdit');
+        if(panel?.isConnected&&panel.dataset.track===source.id){
+          if(!panel.matches(':popover-open'))panel.showPopover();
+          panel.scrollTop=scroll;
+          panel.querySelector('button[value="'+action+'"]')?.focus({preventScroll:true});
+        }
+      }
+      return true;
     }catch(error){notice(error.message,'error');return false}
   }
   async function importWaveToMix(file,id){
@@ -7523,7 +7536,10 @@
       // Let ongoing writes settle within the native close deadline. Never
       // acknowledge a failed write or allow a repository switch during the wait.
       const closingStore=repository;
-      if(autoBackupPromise)await autoBackupPromise;
+      if(autoBackupPromise){
+        const backup=await autoBackupPromise;
+        if(backup?.reason==='storage-error')return{ok:false,reason:'backup-save-failed'};
+      }
       if(state.midiEditorSavePromise){
         const saved=await state.midiEditorSavePromise;
         if(!saved.ok)return{ok:false,reason:'midi-save-failed'};
@@ -7906,7 +7922,7 @@
     const intervalMs=state.settings.backup.intervalHours*3600000;
     const backups=await loadAutoBackups(),nowMs=Date.parse(timestamp);
     const current=()=>repository===target&&JSON.stringify([state.projects,state.settings])===baseline;
-    const guard=()=>{if(!current()||hasUnsavedChanges()||vocalBusy()||pcmEditor.busy||archiveTransfer.busy||shutdownPromise)throw Error('backup-state-conflict')};
+    const guard=()=>{if(!current()||hasUnsavedChanges()||vocalBusy()||pcmEditor.busy||archiveTransfer.busy)throw Error('backup-state-conflict')};
     async function prune(generations,{published=false}={}){
       if(!published&&generations.length<=keep)return;
       try{
@@ -7944,7 +7960,11 @@
     if(needsArchive){
       if(typeof target.putAutoBackup!=='function')return{ok:false,created:false,reason:'archive-storage-unavailable'};
       const token=++archiveTransfer.generation;archiveTransfer.busy=true;requestPaint();
-      try{archive=await createLongWavArchive({signal:{get aborted(){return token!==archiveTransfer.generation}}})}catch(error){return{ok:false,created:false,reason:error.message}}finally{archiveTransfer.busy=false;requestPaint()}
+      const signal={get aborted(){return token!==archiveTransfer.generation}};
+      activeBackupSignals.add(signal);
+      try{archive=await createLongWavArchive({signal})}
+      catch(error){return{ok:false,created:false,reason:error.message}}
+      finally{activeBackupSignals.delete(signal);archiveTransfer.busy=false;requestPaint()}
     }
     let currentHistories,currentJournals;try{currentHistories=await readArchiveMidiHistories(target);currentJournals=await target.listVocalJournals?.()||[]}catch(error){return{ok:false,created:false,reason:error.message}}
     // Recheck repository and snapshot only after every asynchronous read completes.

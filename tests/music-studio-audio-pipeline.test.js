@@ -278,7 +278,7 @@ test('missing importer result is not reported as successful Track Review',async(
 test('standalone and embedded entries load the audio pipeline bridge',()=>{
   const standalone=fs.readFileSync(path.join(root,'music-studio.html'),'utf8');
   const embedded=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  for(const source of [standalone,embedded])assert.match(source,/music-studio-audio-pipeline\.js\?v=1\.0\.14/);
+  for(const source of [standalone,embedded])assert.match(source,/music-studio-audio-pipeline\.js\?v=1\.0\.15/);
 });
 
 test('local helper is loopback-only and protects its POST boundary',()=>{
@@ -339,4 +339,20 @@ test('explicit transcription mode requires a matching result and valid detection
   await assert.rejects(bridge.processAudioLocally(file,options),/invalid-transcription-detection/);
   response.detection=detection;
   assert.equal(await bridge.processAudioLocally(file,options),response);
+});
+test('model status recovers during startup without retrying uploads or rejected HTTP responses',async()=>{
+ let calls=0;
+ const bridge=loadBridge(w=>{
+   w.setTimeout=fn=>fn();
+   w.fetch=async(url,options)=>{
+     assert.equal(url,'http://127.0.0.1:8766/separation-model');
+     assert.equal(options.body,undefined);
+     if(++calls<3)throw TypeError('starting');
+     return {ok:calls===3,json:async()=>({state:'ready'})};
+   };
+ });
+ assert.equal((await bridge.checkSeparationModel({aborted:false})).state,'ready');
+ await assert.rejects(bridge.checkSeparationModel({aborted:false}),/unavailable/);
+ await assert.rejects(bridge.checkSeparationModel({aborted:true}),/timeout/);
+ assert.equal(calls,4);
 });

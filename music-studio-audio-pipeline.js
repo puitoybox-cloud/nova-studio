@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
 
-  const VERSION='1.0.14';
+  const VERSION='1.0.15';
   const ENDPOINT='http://127.0.0.1:8766';
   const REQUIRED_PIPELINE_REVISION=2;
   const MAX_AUDIO_BYTES=500*1024*1024;
@@ -250,14 +250,12 @@
         const timer=root.setTimeout(()=>controller.abort(),5000);
         checkModel.disabled=true;picker.disabled=true;modelStatus.textContent='ローカルモデルを確認中…';
         try{
-          const response=await root.fetch(`${ENDPOINT}/separation-model`,{signal:controller.signal});
-          if(!response.ok)throw Error('model-status-unavailable');
-          const result=await response.json();
+          const result=await checkSeparationModel(controller.signal);
           modelStatus.textContent=Object.hasOwn(SEPARATION_MODEL_STATUS,result.state)
             ?SEPARATION_MODEL_STATUS[result.state]:'音源分離モデルの状態を取得できません。';
           picker.disabled=result.state!=='ready';
         }catch(_){
-          modelStatus.textContent='Audio Helperに接続できません。起動後にもう一度確認してください。';
+          modelStatus.textContent='Audio Helperに接続できません。Intel検証版では別途起動が必要です。起動済みの場合は接続元の許可とポート8766を確認してください。';
         }finally{
           root.clearTimeout(timer);checkModel.disabled=false;
         }
@@ -282,6 +280,22 @@
     return true;
   }
 
+  // Only retry a read-only availability check. Never resend a user's track.
+  async function checkSeparationModel(signal){
+    for(const delay of [0,350,900]){
+      if(delay)await new Promise(resolve=>root.setTimeout(resolve,delay));
+      if(signal.aborted)throw Error('model-status-timeout');
+      let response;
+      try{
+        response=await root.fetch(ENDPOINT+'/separation-model',{signal,cache:'no-store'});
+      }catch(error){
+        if(signal.aborted||delay===900)throw error;
+        continue;
+      }
+      if(!response.ok)throw Error('model-status-unavailable');
+      return response.json();
+    }
+  }
   async function parseError(response){
     try{const data=await response.json();return String(data?.message||data?.error||`Local audio pipeline error (${response.status})`)}catch(_){return`Local audio pipeline error (${response.status})`}
   }
@@ -755,7 +769,7 @@
     if(attempt<240)root.setTimeout?.(()=>installWhenReady(attempt+1),50);
   }
 
-  root.MusicStudioAudioPipeline=Object.freeze({VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader,install});
+  root.MusicStudioAudioPipeline=Object.freeze({checkSeparationModel,VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader,install});
   if(root.__NOVA_LOCAL_HANDOFF||root.location?.hash?.startsWith('#nova-local=')){
     bootstrapState='BLOCKED';
     try{

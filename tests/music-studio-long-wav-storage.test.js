@@ -866,3 +866,16 @@ test('a later revision proves the earlier audio commit without replacing current
  assert.equal(result.project.longWavAssets.length,1);
  assert.equal(a.state.projects[0].revision,p.revision);
 });
+test('quit during automatic WAV backup waits for a verified binary copy',async()=>{
+ const {a,p,repo}=await setup();
+ assert.ok((await a.pcmImportLongFile(wav(100),p.projectId)).ok);
+ a.state.settings=a.defaultSettings();
+ a.state.settings.backup.automaticEnabled=true;
+ await repo.putSettings(a.state.settings);
+ const backup=a.runAutoBackupCheck(),quit=a.prepareForShutdown();
+ const saved=await backup;
+ assert.equal(saved.created,true,saved.reason);
+ assert.ok(saved.backup.archive instanceof Blob);
+ assert.equal((await repo.listAutoBackups()).length,1);
+ assert.equal((await quit).ok,true);
+});

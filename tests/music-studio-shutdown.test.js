@@ -34,3 +34,18 @@ for(const name of ['lyricsEditor','finalExport','versionPanel'])test(`shutdown r
 test('shutdown refuses an outstanding project form save',async()=>{const h=await fixture();h.app.state.saveStatus='saving';assert.equal((await h.app.prepareForShutdown()).reason,'operation-in-progress');h.app.state.saveStatus='saved';assert.equal((await h.app.prepareForShutdown()).ok,true)});
 test('shutdown protects AI form text without publishing it as an adopted candidate',async()=>{const h=await fixture();const field={type:'text',value:'new arrangement request',defaultValue:''};h.w.document={querySelectorAll:()=>[field]};assert.equal(h.app.hasUnsavedChanges(),true);assert.equal((await h.app.prepareForShutdown()).reason,'unadopted-input-pending');field.value='';assert.equal((await h.app.prepareForShutdown()).ok,true)});
 for(const name of ['finalExport','lyricsEditor'])test(`shutdown refuses active ${name} before saving editor`,async()=>{const h=await fixture();add(h);h.app[name].busy=true;assert.equal((await h.app.prepareForShutdown()).reason,'operation-in-progress');assert.equal((await h.repo.get('song')).revision,1);assert.equal(h.session.dirty,true);h.app[name].busy=false;assert.equal((await h.app.prepareForShutdown()).ok,true);assert.equal((await h.repo.get('song')).midiData.tracks[0].notes.length,1)});
+test('quit waits for the automatic backup check rather than immediately rejecting a saved song',async()=>{
+ const h=await fixture();
+ h.app.state.settings=h.app.defaultSettings();
+ h.app.state.settings.backup.automaticEnabled=true;
+ let release,settled=false;
+ const gate=new Promise(resolve=>{release=resolve});
+ h.repo.listAutoBackups=async()=>{await gate;return []};
+ const backup=h.app.runAutoBackupCheck();
+ const quit=h.app.prepareForShutdown().then(result=>{settled=true;return result});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(settled,false);
+ release();
+ assert.equal((await backup).created,true);
+ assert.equal((await quit).ok,true);
+});
