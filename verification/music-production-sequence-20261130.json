@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-30 JST",
+  "passed": 6,
+  "failed": 0,
+  "acceptedCases": [
+    "Six Japanese production sequences preserve project order and scope through approval, restart and Archive recovery"
+  ],
+  "sourceHashes": {
+    "scripts/music-production-sequence-browser.cjs": "87a9df39389a9d456f6bbbffe933b4e9293b3a665f557e2e9670d1268fd9e723"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "5f116640bf0c97911780b3b1741d147b03f45caa18378db4e7b4f4a23232bbf7",
+    "music-studio.js": "d8ab017295610114bbbd4cc2d705739494a7c3ed81ea57528ed85d055c1a1c4b",
+    "music-studio-editor.js": "fa9ea9fbb59e74fa23ddc1d4d09ca3f054f903d5ddcffce916e08d40026c0e31",
+    "music-studio-ai-assistant-panel.js": "9293bd46978bb9ff7003103c2c89eccceb75f75edc8bd854783a7b68c52e4acb",
+    "music-studio-ai-workflow.js": "b4d0fcc3038c9f6e6a97d69f49c1cde9e76399b57f5b0b7cc020f2c59b91c14f"
+  },
+  "observed": {
+    "passed": 6,
+    "stages": 25,
+    "unapprovedWrites": 0,
+    "changedScopeBlocked": true,
+    "cancelled": true,
+    "rejected": true,
+    "archived": 6
+  }
+}

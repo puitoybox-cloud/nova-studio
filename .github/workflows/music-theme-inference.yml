@@ -1,0 +1,29 @@
+name: Music Studio theme inference
+on:
+  pull_request:
+    paths:
+      - 'scripts/music-theme-inference.py'
+      - 'tools/music-local-generation/compose.py'
+      - '.github/workflows/music-theme-inference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  themes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tools/music-local-generation/requirements.txt
+      - run: python tools/music-local-generation/prepare.py "$RUNNER_TEMP/theme-assets"
+      - run: python scripts/music-theme-inference.py "$RUNNER_TEMP/theme-assets/weights" "$RUNNER_TEMP/music-themes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-studio-themes
+          path: ${{ runner.temp }}/music-themes/
+          if-no-files-found: error
