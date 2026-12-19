@@ -1,0 +1,130 @@
+{
+  "date": "2026-11-29 JST",
+  "passed": 7,
+  "failed": 0,
+  "acceptedCases": [
+    "WAV tempo candidates include known musical pulse without changing project tempo"
+  ],
+  "sourceHashes": {
+    "scripts/music-wav-tempo-browser.cjs": "8f24a26bb3cff5cb51d5c5f718aad09d6b1329db14f71c068c3068a9e5c198c0"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "591b4f8169d580097c4e43bd65f760f3765f74984dda79dab963628a4de4b1f6",
+    "music-studio.js": "a9752328776c1011b1b33e63d538de193f26f854691841f28fa233397aa066ed",
+    "music-studio-ai-composition.js": "ae7872dc20468e87df4905c90ac937de9168e908a7f47ccaca788dedb1073549",
+    "music-studio-ai-assistant-panel.js": "e97682a54ffed5e37fc6fa1c58fc4563364bf1b046b9f119f7be1563811b0cea"
+  },
+  "observed": [
+    {
+      "name": "pulse-72.wav",
+      "bpm": 72,
+      "sha256": "997e8b8a920674766ddf2a9a482d12eaea47925c065b10be5509ecb9a9cc99ed",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 72.1,
+            "score": 1.0047355635652502
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16
+      }
+    },
+    {
+      "name": "pulse-96.wav",
+      "bpm": 96,
+      "sha256": "aefa9f4549ee95eddc41c6c13bd3cf1cb487e0f58548e9028876c9fceed8f2b4",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 96.2,
+            "score": 0.8682260873851937
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16
+      }
+    },
+    {
+      "name": "pulse-132.wav",
+      "bpm": 132,
+      "sha256": "788ec5cbe9c58a01fbf9bb2c965bb9bd40532efb9152d14023c712d9a1f8b9f8",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 65.9,
+            "score": 0.9481133690280571
+          },
+          {
+            "bpm": 132.5,
+            "score": 0.9236177087659979
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16
+      }
+    },
+    {
+      "name": "pulse-158.wav",
+      "bpm": 158,
+      "sha256": "12b214b032dd9aa683e9e33328961031c97fad324525444bb2fd75efbaa42fe8",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 157.7,
+            "score": 1.1217642542990993
+          },
+          {
+            "bpm": 78.9,
+            "score": 0.9563574417156334
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16
+      }
+    },
+    {
+      "name": "silent.wav",
+      "reason": "no-pulse",
+      "sha256": "f24029e05d10c95e43a210695d1539d21b2c07e7df6269ba099ac7f400559874",
+      "result": {
+        "candidates": [],
+        "reason": "no-pulse",
+        "seconds": 10
+      }
+    },
+    {
+      "name": "short.wav",
+      "reason": "short",
+      "sha256": "f68d5da43b0e79ba77682824ace86b88e75d4a8e86da78c9dcb9d18fd669b3ce",
+      "result": {
+        "candidates": [],
+        "reason": "short",
+        "seconds": 4
+      }
+    },
+    {
+      "name": "hikari-fixture.wav",
+      "bpm": 128,
+      "sha256": "7beaccd8ff84be18c8d488ae7e3b6f742c449290ec0f8a5e29f5d685931dc388",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 127.8,
+            "score": 0.6830975812458553
+          },
+          {
+            "bpm": 63.9,
+            "score": 0.6464916121487272
+          },
+          {
+            "bpm": 85.5,
+            "score": 0.46233678966232933
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 75.8
+      }
+    }
+  ]
+}
