@@ -2546,3 +2546,70 @@ test('selected stems resume the verified prefix across three SIGKILL boundaries'
 });
 
 require('./music-special-history.cjs')({standaloneRecoveryServer,recoveryBrowser,snapshot});
+
+test('individual archive restore survives SIGKILL, retaining other songs and settings',{timeout:120000},async()=>{
+ const source=fs.readFileSync('music-studio.js'),server=http.createServer((req,res)=>{
+  res.writeHead(200,{'Content-Type':req.url==='/app.js'?'text/javascript; charset=utf-8':'text/html; charset=utf-8'});
+  res.end(req.url==='/app.js'?source:'<!doctype html><body>Individual recovery</body>');
+ });await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const {dir,open,stop}=recoveryBrowser(server);
+ try{
+  let page=await open();
+  const bytes=await page.evaluate(async()=>{
+   for(const [id,frames] of [['small-song',100],['large-song',150000]]){
+    await repo.put(app.makeProject({projectId:id,projectName:id}));await app.refresh();
+    const b=new ArrayBuffer(44+frames*2),v=new DataView(b),tag=(at,text)=>Array.from(text).forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+    tag(0,'RIFF');v.setUint32(4,b.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,frames*2,true);
+    for(let i=0;i<frames;i++)v.setInt16(44+i*2,i%1000-500,true);
+    app.pcmOpen(id);const file=new Blob([b],{type:'audio/wav'});file.name=id+'.wav';
+    const result=await app.pcmImportLongFile(file,id);if(!result.ok)throw Error(result.error);
+   }
+   await app.refresh();
+   const blob=await app.createLongWavArchive();return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  });
+  const before=await snapshot(page);
+  async function select(page){
+   await page.evaluate(async bytes=>{
+    await app.refresh();
+    Object.defineProperty(navigator.storage,'estimate',{configurable:true,value:async()=>({quota:Math.floor(bytes.length/2),usage:0})});
+    const preview=await app.previewLongWavArchive(new Blob([new Uint8Array(bytes)]));
+    if(!preview.ok||preview.preview.capacity.status!=='insufficient')throw Error(preview.error||'expected full restore too large');
+    if(!app.selectRestoreSong('small-song'))throw Error('missing selected song');
+   },bytes);
+  }
+  await select(page);
+  await page.evaluate(()=>{
+   const add=IDBObjectStore.prototype.add;IDBObjectStore.prototype.add=function(value,...args){
+    const req=add.call(this,value,...args),store=this;
+    if(store.name==='projects')req.addEventListener('success',()=>{const loop=()=>{const q=store.get(value.projectId);q.onsuccess=loop};loop();window.singleHeld=true});
+    return req;
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>window.singleHeld===true);await stop();page=await open();
+  assert.deepEqual(await snapshot(page),before,'selected restore transaction must roll back completely');
+  await select(page);
+  await page.evaluate(()=>{
+   const write=repo.restoreLongArchive;repo.restoreLongArchive=async(...args)=>{
+    await write(...args);window.singleCommitted=args[0][0].projectId;await new Promise(()=>{});
+   };
+   void app.restorePreviewedArchive();
+  });
+  await page.waitForFunction(()=>Boolean(window.singleCommitted));
+  const id=await page.evaluate(()=>window.singleCommitted);
+  await stop();page=await open();
+  const after=await snapshot(page);
+  assert.equal(after.projects.length,before.projects.length+1);
+  assert.equal(after.longWavBinaries.length,before.longWavBinaries.length+1);
+  assert.deepEqual(after.settings,before.settings);
+  for(const p of before.projects)assert.deepEqual(after.projects.find(x=>x.projectId===p.projectId),p);
+  const restored=after.projects.find(p=>p.projectId===id),original=before.projects.find(p=>p.projectId==='small-song');
+  assert.equal(restored.productionHistory.at(-1).sourceProjectId,original.projectId);
+  assert.equal(restored.longWavAssets[0].frames,100);
+  assert.deepEqual(restored.longWavAssets[0].hashes,original.longWavAssets[0].hashes);
+  await select(page);
+  const retry=await page.evaluate(()=>app.restorePreviewedArchive());
+  assert.equal(retry.error,'archive-already-restored');
+  assert.deepEqual(await snapshot(page),after,'retry must not add another song or binary');
+ }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
+});

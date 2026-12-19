@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.285';
+  const ASSET_VERSION='1.4.286';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -2683,12 +2683,12 @@
       }
     };
   }
-  async function archiveCapacity(bytes,guard=()=>{}){
+  async function archiveCapacity(bytes,guard=()=>{},previewOnly=false){
     if(!Number.isSafeInteger(bytes)||bytes<0)throw Error('archive-capacity-invalid');
     const estimate=await root.navigator?.storage?.estimate?.();guard();
     if(!estimate||!Number.isFinite(estimate.quota)||!Number.isFinite(estimate.usage))return{status:'unavailable',requiredBytes:bytes};
     const available=Math.max(0,estimate.quota-estimate.usage),required=Math.ceil(bytes*1.1);
-    if(required>available)throw Error('archive-insufficient-storage');
+    if(required>available){if(previewOnly)return{status:'insufficient',requiredBytes:required,availableBytes:available};throw Error('archive-insufficient-storage');}
     return{status:'estimated',requiredBytes:required,availableBytes:available};
   }
   async function restoreLongWavArchive(file,options={}){
@@ -2717,7 +2717,21 @@
         if(!preserved&&total!==(j.meta.encoding?j.meta.encodedBytes:j.meta.frames))throw Error('archive-journal-frame-mismatch');
         if(total*(j.meta.encoding?1:2)>VOCAL_MAX_BYTES)throw Error('archive-journal-capacity');
       }
-      const capacity=await archiveCapacity(expected.reduce((n,a)=>n+a.size,0)+length+journalBytes,guard);guard();
+      const single=options.sourceProjectId!==undefined;
+      const sourcesToRestore=single?manifest.projects.filter(p=>p.projectId===options.sourceProjectId):manifest.projects;
+      if(single&&sourcesToRestore.length!==1)throw Error('archive-selection-invalid');
+      const belongs=id=>!single||id===options.sourceProjectId;
+      // A preview is read-only. A large archive can contain a small song which fits.
+      // Use the selected song's own assets, history and journals for the write estimate.
+      // Still verify every archived byte, including files outside the selection.
+      const selectedIds=single?new Set(archiveBinaries(sourcesToRestore[0]).map(a=>a.id)):null;
+      const binaryBytes=expected.filter(a=>!single||selectedIds.has(a.id)).reduce((n,a)=>n+a.size,0);
+      const selectedJournals=sourceJournals.filter(j=>belongs(j.meta.owner));
+      const metadataBytes=single?pcmJsonBytes({projects:sourcesToRestore,
+        histories:{exports:sourceHistories.exports.filter(row=>belongs(row.projectId)),imports:sourceHistories.imports.filter(row=>belongs(row.projectId))},
+        journals:selectedJournals}):length;
+      const recordingBytes=single?selectedJournals.reduce((n,j)=>n+j.chunks.reduce((sum,c)=>sum+(c.missing===true?0:c.size),0),0):journalBytes;
+      const capacity=await archiveCapacity(binaryBytes+metadataBytes+recordingBytes,guard,options.previewOnly===true);guard();
       const records=[],mapping=new Map();let offset=12+length;
       for(let i=0;i<expected.length;i++){
         guard();const a=expected[i],entry=manifest.entries[i];
@@ -2729,15 +2743,11 @@
         if(a.format!=='nova-reference-binary-v1'&&(frames!==a.frames||sampleRate!==a.sampleRate||channels!==a.channels))throw Error('archive-wav-metadata-mismatch');
         const id=uuid();mapping.set(a.id,id);records.push({id,blob,hashes:clone(a.hashes)});
       }
-      const single=options.sourceProjectId!==undefined;
-      const sourcesToRestore=single?manifest.projects.filter(p=>p.projectId===options.sourceProjectId):manifest.projects;
-      if(single&&sourcesToRestore.length!==1)throw Error('archive-selection-invalid');
       if(single){
         // Validate all inputs above, but commit only the chosen song and its historical files.
         const wanted=new Set(archiveBinaries(sourcesToRestore[0]).map(a=>mapping.get(a.id)));
         for(let i=records.length-1;i>=0;i--)if(!wanted.has(records[i].id))records.splice(i,1);
       }
-      const belongs=id=>!single||id===options.sourceProjectId;
       const restoredJournals=[];for(const j of sourceJournals){const id=uuid(),chunks=[];for(let i=0;i<j.chunks.length;i++){const c=j.chunks[i];if(j.preservation==='observed-v1'&&c.missing===true)continue;if(offset+c.size>file.size)throw Error('archive-journal-truncated');const bytes=await file.slice(offset,offset+c.size).arrayBuffer();offset+=c.size;if(JSON.stringify(await longWavDigest(new Blob([bytes]),guard))!==JSON.stringify(j.preservation==='observed-v1'?c.observed:c.hash))throw Error('archive-journal-corrupt');chunks.push({id:id+':'+i,bytes,hash:c.hash});}if(belongs(j.meta.owner))restoredJournals.push({meta:{...clone(j.meta),id,closed:true},chunks});}
       if(offset!==file.size)throw Error('archive-trailing-bytes');
       // New identities prevent overwriting songs, even when restoring on the source device.
@@ -2873,7 +2883,8 @@
     const choices=preview.songs.map((song,i)=>`<option value="${h(song.id)}"${preview.sourceProjectId===song.id?' selected':''}>${i+1}. ${h(song.title)}（版${h(song.revision)}）</option>`).join('');
     return `<label>復元する曲<select id="archiveSongChoice" onchange="MusicStudio.selectRestoreSong(this.value)">
         <option value="">全曲を復元</option>${choices}</select></label>
-      ${preview.sourceProjectId!==undefined?'<p>選んだ1曲だけを追加し、現在の設定を保持します。</p>':''}
+      ${preview.capacity?.status==='insufficient'&&preview.sourceProjectId===undefined?'<p>全曲を復元する空き容量が不足しています。個別曲を選ぶか、空き容量を確保してください。</p>':''}
+      ${preview.sourceProjectId!==undefined?'<p>選んだ1曲だけを追加し、現在の設定を保持します。保存前に空き容量を確認します。</p>':''}
       <p>${h(preview.file?.name||'完全バックアップ')} ・ ${h(preview.size)} バイト
       ${preview.modifiedAt?' ・ ファイル更新日時 '+stamp(preview.modifiedAt):''}</p>
       <ul style="max-height:32vh;overflow:auto;overflow-wrap:anywhere">${(preview.songs||[]).filter(s=>preview.sourceProjectId===undefined||s.id===preview.sourceProjectId).map(song=>`<li><b>${h(song.title)}</b>${song.songTitle&&song.songTitle!==song.title?' ／ '+h(song.songTitle):''}

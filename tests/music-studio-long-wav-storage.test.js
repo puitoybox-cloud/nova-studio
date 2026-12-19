@@ -907,3 +907,31 @@ test('per-song restore isolates WAVs, preserves settings and detects duplicates 
  assert.equal((await app.restoreLongWavArchive(blob,{sourceProjectId:'invalid'})).ok,false);
  assert.equal((await repo.list()).length,2);
 });
+
+test('individual restore may fit while the complete archive exceeds quota and checks all archived bytes',async()=>{
+ const f=await setup(),a=f.a;
+ assert.ok((await a.pcmImportLongFile(wav(100),'long-project')).ok);
+ const other=a.makeProject({projectId:'large-song',projectName:'Large'});
+ await f.repo.put(other);a.state.projects.push(other);a.pcmOpen('large-song');
+ assert.ok((await a.pcmImportLongFile(wav(150000),'large-song')).ok);
+ const blob=await a.createLongWavArchive(),dst=fixture(),app=dst.a,repo=app.indexedDbRepository();
+ app.setRepository(repo);
+ const settings=app.defaultSettings();await repo.putSettings(settings);
+ dst.w.navigator={storage:{estimate:async()=>({quota:Math.floor(blob.size/2),usage:0})}};
+ const review=await app.previewLongWavArchive(blob);
+ assert.equal(review.ok,true,review.error);
+ assert.equal(review.preview.capacity.status,'insufficient');
+ assert.equal((await app.restorePreviewedArchive()).error,'archive-insufficient-storage');
+ assert.equal((await repo.list()).length,0);
+ assert.ok(app.selectRestoreSong('long-project'));
+ const restored=await app.restorePreviewedArchive();
+ assert.equal(restored.ok,true,restored.error);
+ assert.equal(restored.projects.length,1);
+ assert.equal(restored.projects[0].longWavAssets[0].frames,100);
+ assert.equal(JSON.stringify(await repo.getSettings()),JSON.stringify(settings));
+ assert.equal(dst.indexedDB.stores.get('longWavBinaries').size,1);
+ const bytes=new Uint8Array(await blob.arrayBuffer());bytes[bytes.length-1]^=1;
+ const broken=await app.restoreLongWavArchive(new Blob([bytes]),{sourceProjectId:'long-project'});
+ assert.equal(broken.error,'archive-binary-corrupt');
+ assert.equal((await repo.list()).length,1);
+});
