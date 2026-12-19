@@ -45,6 +45,20 @@ const server=http.createServer((req,res)=>{const file=path.resolve(root,new URL(
    return{completeSafetyArchive:true,historicalBinaryCount:manifest.entries.length,midiExportCount:manifest.midiHistories.exports.length,midiImportCount:manifest.midiHistories.imports.length,downloadFailureBlocksRestore:true,projectsUnchanged:true};
   }finally{URL.createObjectURL=originalURL}
  });
+ report.singleRestore=await page.evaluate(async()=>{
+   const a=MusicStudio, repo=a.indexedDbRepository();
+   const before=await repo.list(), settings=JSON.stringify(await repo.getSettings());
+   const file=await a.createLongWavArchive();
+   const checked=await a.previewLongWavArchive(file);
+   if(!checked.ok||checked.preview.songs.length<2)throw Error(checked.error||'multiple projects expected');
+   const song=checked.preview.songs.find(s=>s.id==='checkpoint-song');
+   if(!song||!a.selectRestoreSong(song.id))throw Error('restore selection missing');
+   const copy=await a.restorePreviewedArchive();
+   if(!copy.ok||copy.projects.length!==1||copy.projects[0].projectId===song.id||
+      (await repo.list()).length!==before.length+1||JSON.stringify(await repo.getSettings())!==settings)
+     throw Error(copy.error||'individual restore wrote unrelated data');
+   return {source:song.id,added:1,settingsPreserved:true};
+ });
  // Production form range adoption and exact historical binary reselection.
  await page.evaluate(async()=>{const a=MusicStudio,r=a.indexedDbRepository();a.setRepository(r);let p=a.makeProject({projectId:'range-song',projectName:'Range recovery',midiData:{ppq:480,tracks:[{id:'piano',name:'Piano',notes:[{id:'one',pitch:60,velocity:80,startTick:0,durationTicks:480},{id:'two',pitch:64,velocity:80,startTick:1920,durationTicks:480}]},{id:'bass',notes:[{id:'b',pitch:40,velocity:70,startTick:0,durationTicks:480}]}]}});p.lyrics={versions:[{id:'text-only',text:'保持する歌詞'}],activeVersionId:'text-only'};p.chordProgressions=[{id:'harmony',chords:['C','F','G']}];await r.put(p);await a.refresh();let file=new Blob([new Uint8Array([77,84,104,100,1,2,3,4])]);file.name='original.mid';let result=await a.retainReferenceFile(p.projectId,'fileReferences',-1,file);if(!result.ok)throw Error(result.error);result=await a.versionSave(p.projectId,'Range source');if(!result.ok)throw Error(result.error);p=await r.get(p.projectId);window.__recoveryId=p.songVersions.checkpoints[0].snapshot.fileReferences[0].binary.id;p.midiData.tracks[0].notes[0].pitch=72;p.midiData.tracks[0].notes[1].pitch=77;p.revision++;await r.put(p);await a.refresh();a.openProject(p.projectId)});
  for(const width of [1440,1180,820,390]){await page.setViewportSize({width,height:820});await page.locator('.music-song-versions').evaluate(e=>e.open=true);await page.locator('[name=checkpointGroup][value=music]').check();await page.locator('[name=checkpointTrack]').selectOption('piano');await page.locator('[name=checkpointStart]').fill('1');await page.locator('[name=checkpointEnd]').fill('1');await page.locator('.music-song-versions button').filter({hasText:'Compare（'}).click();await page.waitForFunction(()=>MusicStudio.versionPanel.preview?.impact?.startTick===0);assert.equal(await page.locator('.music-song-versions').evaluate(e=>e.scrollWidth>e.clientWidth+2),false);await capturePanel(page.locator('.music-song-versions'),{path:`verification/music-checkpoint-range-${width}.png`})}

@@ -1,12 +1,12 @@
 # Intel Mac 検証版の導入・保存復元確認
-更新日 2026-12-04 JST。対象: Intel Mac / macOS 13以降 / NOVA Testアカウント。
+更新日 2026-12-19 JST。対象: Intel Mac / macOS 13以降 / NOVA Testアカウント。
 
 ## このアプリ
 対象HEADは成果物名と test-app-candidate.json の buildRevision を照合する。
 CI専用JavaScript実行フックを含まない通常ビルドをZIPに保存する。
 Python、ONNX runtime、モデル、Sinsy、辞書、歌唱音声、Web音源と各種noticeを同梱。
 同梱の作曲モデルは SkyTNT MIDI。日本語歌唱は Sinsy 0.92 と日本語辞書・歌唱声庫を使用する。
-Qwen等の日本語文章モデルと採譜・音源分離の別Audio Helperは、Intelアプリの同梱対象外。
+日本語文章モデルはQwen2.5-1.5B。Audio Helperの処理コードを同梱。Macに導入済みの専用環境があり、依存定義が一致し、ポート8766が空いている場合、標準の端末内起動で自動起動を試みます。分離モデル、Basic PitchやDemucsの実行環境は別途必要です。自動インストールは行いません。
 Developer ID署名・公証は未対応。正式配布版ではない。
 依存ライセンスの正式配布要件（NumPy同梱GCC/LGPL等）は未完了。
 CIの自動保存復元試験は別のCIフック有効ビルドで実施し、配布する通常ビルドでは

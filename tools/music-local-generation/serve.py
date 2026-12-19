@@ -832,9 +832,15 @@ if __name__ == '__main__':
         server.tls_context = context
         print('Pairing code (expires when host exits): ' + options.pairing, flush=True)
     print(f'{getattr(options, "origin", None) or f"http://127.0.0.1:{options.port}"}/music-studio.html', flush=True)
+    companion = None
+    if options.packaged_planner and not options.lan_ip and options.port == 8765:
+        import audio_companion
+        companion = audio_companion.start(Path(__file__).resolve().parent, Path.home())
     try: server.serve_forever()
     except KeyboardInterrupt: pass
     finally:
         server.server_close()
+        if companion is not None:
+            audio_companion.stop(companion)
         if options.packaged_planner:
             options.packaged_planner.close()

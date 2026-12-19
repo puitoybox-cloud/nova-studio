@@ -167,6 +167,11 @@ def build(work, output, native_acceptance=False):
     engine = contents / 'Resources/MusicStudioEngine'
     code = engine / 'code'
     shutil.copytree(HERE, code, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    helper = code / 'audio_helper'
+    helper.mkdir()
+    for item in (ROOT / 'tools/music-audio-pipeline').iterdir():
+        if item.name == 'requirements.txt' or (item.suffix == '.py' and not item.name.startswith('test_')):
+            shutil.copy2(item, helper / item.name)
     assets = work / 'assets'
     prepare(assets)
     target = engine / 'assets'

@@ -15,6 +15,37 @@ HERE = Path(__file__).resolve().parent
 
 
 class Startup(unittest.TestCase):
+    def test_audio_companion_only_owns_its_own_process(self):
+        import audio_companion as helper
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.assertIsNone(helper.start(home, home))
+            installed = home / 'Library/Application Support/Nova Music Audio Helper/pipeline'
+            python = installed / '.venv/bin/python'
+            python.parent.mkdir(parents=True)
+            python.symlink_to(sys.executable)
+            bundle = home / 'audio_helper'
+            bundle.mkdir()
+            (bundle / 'server.py').write_text('raise SystemExit')
+            (bundle / 'requirements.txt').write_text('test')
+            (installed / 'requirements.txt').write_text('wrong')
+            self.assertIsNone(helper.start(home, home))
+            (installed / 'requirements.txt').write_text('test')
+            with patch.object(helper.socket, 'socket') as probe, patch.object(helper.subprocess, 'Popen') as start:
+                probe.return_value.__enter__.return_value.bind.side_effect = OSError('occupied')
+                self.assertIsNone(helper.start(home, home))
+                start.assert_not_called()
+                probe.return_value.__enter__.return_value.bind.side_effect = None
+                child = helper.start(home, home)
+                self.assertIs(child, start.return_value)
+                self.assertEqual(start.call_args.args[0][-1], str(bundle / 'server.py'))
+                child.poll.return_value = None
+                helper.stop(child)
+                child.terminate.assert_called_once()
+                child.wait.assert_called_once()
+
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
