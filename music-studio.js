@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.284';
+  const ASSET_VERSION='1.4.285';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -6315,6 +6315,80 @@
        <button type="button" class="music-secondary" popovertarget="novaTrackEdit" popovertargetaction="hide">閉じる</button>
       </form>`;
   }
+  function reorderVisibleTrack(session,from,to){
+    const core=root.MusicStudioEditor,data=session.midiData;
+    const order=core.visibleMidiTracks(data).map(track=>track.id);
+    const start=order.indexOf(from),end=order.indexOf(to);
+    if(start<0||end<0||start===end||new Set(order).size!==order.length)return false;
+    order.splice(start,1);
+    order.splice(end,0,from);
+    const next=core.clone(data);
+    next.editor.trackOrder=order;
+    const result=core.applyAtomicMidiSnapshot(session,data,next);
+    if(!result.applied)throw Error(result.reason);
+    session.generatedCleanupPreview=null;session.songTransposePreview=null;
+    core.updateDirty(session);
+    return true;
+  }
+  function installTrackDrag(doc){
+    let drag=null,highlight=null,openPanel=null;
+    const row=target=>target?.closest?.('.music-part-tab-list .music-part-tab-group[data-track-id]');
+    function reset(){
+      highlight?.style.removeProperty('outline');
+      drag=null;highlight=null;
+    }
+    doc.addEventListener('mousedown',event=>{
+      const button=event.target?.closest?.('button.music-part-tab');
+      openPanel=null;
+      if(button&&row(button)){
+        button.draggable=true;
+        const panel=doc.getElementById('novaTrackEdit');
+        if(panel?.matches(':popover-open'))openPanel={id:panel.dataset.track,scroll:panel.scrollTop};
+      }
+    },true);
+    doc.addEventListener('dragstart',event=>{
+      reset();
+      const source=row(event.target);
+      if(!source||!event.target.matches('button.music-part-tab')||!event.dataTransfer)return;
+      try{
+        const session=instrumentGuard();
+        drag={source,session,data:session.midiData,id:source.dataset.trackId};
+        event.dataTransfer.effectAllowed='move';
+        event.dataTransfer.setData('application/x-nova-track','move');
+      }catch(error){reset();event.preventDefault();notice(error.message,'error')}
+    });
+    doc.addEventListener('dragend',reset,true);
+    doc.addEventListener('dragover',event=>{
+      if(!drag)return;
+      const target=row(event.target);
+      if(highlight!==target){highlight?.style.removeProperty('outline');highlight=null}
+      if(!target||target===drag.source||target.parentElement!==drag.source.parentElement)return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect='move';
+      highlight=target;target.style.outline='2px solid #63d8ff';
+    });
+    doc.addEventListener('drop',event=>{
+      if(!drag)return;
+      const target=row(event.target),move=drag;
+      reset();
+      if(!target||target.parentElement!==move.source.parentElement)return;
+      event.preventDefault();
+      try{
+        const session=instrumentGuard();
+        if(session!==move.session||session.midiData!==move.data||!move.source.isConnected)return;
+        if(!reorderVisibleTrack(session,move.id,target.dataset.trackId))return;
+        editorStopMelody(false,false);
+        state.partialEditSession=null;state.externalTrackAssignmentDraft=null;
+        scheduleMidiEditorSave();repaintEditor();
+        const panel=doc.getElementById('novaTrackEdit');
+        if(openPanel&&panel?.dataset.track===openPanel.id){
+          if(!panel.matches(':popover-open'))panel.showPopover();
+          panel.scrollTop=openPanel.scroll;
+        }
+      }catch(error){notice(error.message,'error')}
+    },true);
+  }
+  if(root.document?.addEventListener)installTrackDrag(root.document);
   function manageEditorTrack(action,form){
     try{
       const session=instrumentGuard(),core=root.MusicStudioEditor,source=core.currentTrack(session);
@@ -6992,7 +7066,7 @@
       ${mode==='midi'?`<div class="music-editor-layout">${editorTimeline(session)}</div>`:`<div class="music-mode-panel" data-music-mode-panel>${controls}</div>`}
       <div class="music-layout-divider"><span class="music-layout-handle" data-resize="dock" title="上下にドラッグして制作画面と下部の高さを調整" aria-label="下部編集領域との境界"></span><button type="button" class="music-secondary" onclick="MusicStudio.resetProductionLayout()">配置を初期化</button></div>
       ${localizedEditorButtons(productionTransport(session))}
-      <nav class="music-part-tabs" aria-label="MIDIパート切替"><button type="button" class="music-secondary" popovertarget="novaTrackEdit" aria-label="楽器・トラックを追加または編集">＋ 楽器</button><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav>${trackTools(session,track)}
+      <nav class="music-part-tabs" aria-label="MIDIパート切替" title="楽器名をドラッグして並べ替え"><button type="button" class="music-secondary" popovertarget="novaTrackEdit" aria-label="楽器・トラックを追加または編集">＋ 楽器</button><div class="music-part-tab-list">${partButtons}</div>${historyControls}</nav>${trackTools(session,track)}
       ${tools}${navigation?workspaceView(true)+navigation.guide:''}
     </main>`;
   }
