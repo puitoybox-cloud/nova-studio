@@ -1116,9 +1116,12 @@
         let beats=profile.beats[styleIndex].slice();
         if(!opening&&j%4===2&&motif.pitch%2===0)beats=profile.beats[(styleIndex+1)%4].slice();
         if(quiet&&beats.length>3)beats.splice(1,1);
+        // Leave room for the answer before the hook returns.
+        if(chorus&&!opening&&!endLine&&j%8===6)beats=[0,3,4];
+        if(role==='intro'&&!endLine)beats=profile.beats[j%2].slice();
         if(endLine)beats=finalBar?[0,2]:pre&&j===size-1?[0,1,3,4]:[0,2,3,5];
         if(expressive&&!endLine&&!opening&&j%4===2&&beats[0]===0&&beats[1]>=1)beats.splice(1,0,.5);
-        const lift=chorus?(tail?3.3:2.1):pre?-4+6*(j+1)/size:quiet?-3:-1;
+        const lift=chorus?(tail?3.3:2.1)+(opening?0:[0,0,1,-1,-2,0,2,1][j%8]):pre?-4+6*(j+1)/size:quiet?-3:-1;
         const row={b,role,chord,chorus,quiet,j,endLine,finalBar,tail};
         rows.push(row);
         const phraseStart=lead.length;
@@ -1153,7 +1156,8 @@
     const notes={melody:lead,piano:[],drums:[],bass:[],guitar:[],strings:[],synth:[]};
     let voicing=[];
     for(const {b,role,chord,chorus,quiet,j,endLine,finalBar,tail} of rows){
-      const at=b*bar,energy=chorus?(tail?12:8):quiet?-9:0;
+      const at=b*bar,build=role==='intro'&&j>=4;
+      const energy=chorus?(tail?12:8):build?1:quiet?-9:0;
       const add=(role,pos,dur,pitch,vel)=>notes[role].push({startTick:at+Math.round(pos*step),
         durationTicks:Math.min(Math.round(step*dur),bar-Math.round(step*pos)),pitch,velocity:Math.max(1,Math.min(124,Math.round(vel+energy)))});
       const inversions=chord.pcs.map((pc,i)=>{
@@ -1163,7 +1167,7 @@
       const travel=v=>v.reduce((s,p,k)=>s+Math.abs(p-(voicing[k]??(52+k*4))),0);
       voicing=inversions.sort((a,b)=>travel(a)-travel(b))[0];
       const bass=register(chord.root,40),approach=register(rows[b+1]?.chord.root??key.pc,bass+2);
-      const pulses=finalBar?[0]:quiet?[0,4,6]:endLine?[0,3,4,6,7]:profile.bass;
+      const pulses=finalBar?[0]:build?profile.bass:quiet?[0,4,6]:endLine?[0,3,4,6,7]:profile.bass;
       for(const [i,pos] of pulses.entries()){
         const end=pulses[i+1]??8;
         const fifth=i%3===2&&pos!==4,octave=chorus&&pos===4&&j%2===1;
@@ -1183,12 +1187,12 @@
         for(const pos of (finalBar?[0]:[0,3,4,7]))add('guitar',pos+i*.045,finalBar?7.4:.72,pitch,65-i*4);
       }
       for(const pos of (finalBar?[0]:[0,2,3,5,6]))add('synth',pos,finalBar?7.7:.88,voicing[(pos+b)%3]+12,62);
-      const kicks=finalBar?[0]:quiet?[0,4]:endLine?[0,3,4]:profile.kick;
+      const kicks=finalBar?[0]:build?profile.kick:quiet?[0,4]:endLine?[0,3,4]:profile.kick;
       for(const pos of kicks)add('drums',pos,.45,36,96-(pos%2)*15);
       if(chorus&&j%8===0||finalBar)add('drums',0,2.5,49,87);
       if(finalBar)continue;
       for(const pos of (quiet&&index===2?[4]:[2,6]))add('drums',pos,.44,38,92);
-      for(let pos=0;pos<8;pos+=quiet?2:1){
+      for(let pos=0;pos<8;pos+=quiet&&!build?2:1){
         if(endLine&&pos>=6)break;
         add('drums',pos,.32,pos===7&&j%2===1?46:tail?51:42,54+(pos%2===0?10:-4)+(j+pos)%4);
       }

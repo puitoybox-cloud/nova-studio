@@ -9,7 +9,7 @@ assert.equal(endpoint.hostname,'127.0.0.1');
 const origin=endpoint.origin;
 let profile;
 const bars=+process.argv[2],variant=process.argv[3];
-const spec={title:'NOVA-'+bars+'-'+variant,bars,variant,preChorus:bars===24,genre:'pop',lyrics:'',brief:'170 BPM、Cメジャー。明るいアニメOP。'+(bars===24?'Bメロ8小節＋サビ16小節':bars===64?'イントロ4小節、Aメロ12小節、Bメロ8小節、サビ16小節、間奏4小節、Cメロ8小節、ラスサビ8小節、アウトロ4小節':'全'+bars+'小節')};
+const spec={title:'NOVA-'+bars+'-'+variant,bars,variant,preChorus:bars===24,genre:'pop',lyrics:'',brief:'170 BPM、Cメジャー。明るいアニメOP。'+(bars===24?'Bメロ8小節＋サビ16小節':bars===64?'TVサイズ、全64小節':'全'+bars+'小節')};
 const target=join(process.env.NOVA_FULL_SONG_OUTPUT,spec.title);
 
 async function open(){
@@ -63,6 +63,7 @@ async function open(){
 
     : !['intro','verse','pre','chorus','outro'].every(id=>sections.some(s=>s.id===id))) || phrases.at(-1).last!==spec.bars)
     throw Error('wrong structure: '+JSON.stringify(sections));
+  if(spec.bars===64&&JSON.stringify(sections.map(s=>[s.id,s.startMeasure,s.endMeasure]))!==JSON.stringify([['intro',1,8],['verse',9,24],['pre',25,32],['chorus',33,56],['outro',57,64]]))throw Error('TV form mismatch');
   for(const t of record.songCandidates){
    if(t.phrases.some(p=>!t.notes.melody.some(n=>n.startTick>=(p.first-1)*1920&&n.startTick<p.last*1920)))throw Error('missing model phrase');
   }

@@ -60,3 +60,13 @@ test('C D C, tempo undo/redo and independent bass transposition',()=>{
  core.selectTrackById(s,'bass');assert.ok(core.previewInstrumentTranspose(s,{fromKey:'C',toKey:'D'}).ok);
  core.applyTranspose(s);assert.equal(core.currentTrack(s).notes[0].pitch,62);
 });
+test('TV form uses one verse and respects contiguous Japanese measure ranges',()=>{
+ const expected=[[1,8],[9,24],[25,32],[33,56],[57,64]];
+ for(const brief of ['TVサイズ 90秒','アニメOP 64小節','イントロ：1～8小節、Aメロ9～24小節、Bメロ25～32小節、サビ33～56小節、アウトロ57～64小節']){
+   const plan=ai.suggestNewSong(input,'170 BPM '+brief,'');
+   assert.deepEqual(plan.sections.map(s=>[s.startMeasure,s.endMeasure]),expected);
+   assert.deepEqual(plan.sections.map(s=>s.id),['intro','verse','pre','chorus','outro']);
+ }
+ assert.throws(()=>ai.songForm(input,'イントロ1〜8小節、サビ8〜64小節',170),/重複/);
+ assert.throws(()=>ai.songForm(input,'イントロ1〜8小節、サビ10〜64小節',170),/抜け/);
+});

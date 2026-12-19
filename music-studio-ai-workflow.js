@@ -40,7 +40,13 @@
   function songForm(input,brief,bpm){
     const names={'イントロ':'intro','Aメロ':'verse','Bメロ':'pre','サビ':'chorus','間奏':'interlude','Cメロ':'bridge','ラスサビ':'final','アウトロ':'outro','2番':'verse2'};
     const spec=text(input.form,1000).normalize('NFKC');
-    const instruction=(spec||brief).replace(/([abc])メロ/gi,(_,x)=>x.toUpperCase()+'メロ');
+    let expectedStart=1;
+    const instruction=(spec||brief).normalize('NFKC').replace(/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*:?\s*(\d+)\s*[~〜–-]\s*(\d+)\s*小節/gi,
+      (_,label,first,last)=>{
+        if(+first!==expectedStart||+last<+first)throw Error('区間の重複・抜け・順序を確認してください。');
+        expectedStart=+last+1;
+        return label+(last-first+1)+'小節';
+      }).replace(/([abc])メロ/gi,(_,x)=>x.toUpperCase()+'メロ');
     const pattern=/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*(?:だけ|のみ)?\s*(?:は|を|で|:|=|\()?\s*(\d{1,5})\s*(?:小節|bars?)\)?/gi;
     const terms=[...instruction.matchAll(pattern)].map(m=>[m[1],Number(m[2])]);
     const residue=instruction.replace(pattern,'');
@@ -50,7 +56,7 @@
       if(count)terms.push(['サビ',Number(count[1]||count[2])]);
     }
     if(spec&&(!terms.length||residue.replace(/[\s→,+/・、。()\-]/g,'')))throw Error('構成は「イントロ4小節、Aメロ8小節」のように全区間の長さを指定してください。');
-    const stated=brief.replace(pattern,'').match(/(?:全体で|全|合計|計|長さは)?\s*(\d{1,5})\s*小節(?!目|から|まで)/);
+    const stated=(spec?brief:instruction).replace(pattern,'').match(/(?:全体で|全|合計|計|長さは)?\s*(\d{1,5})\s*小節(?!目|から|まで)/);
     const seconds=brief.match(/(?:(\d+)\s*分\s*(?:(\d+(?:\.\d+)?)\s*秒)?|(\d+(?:\.\d+)?)\s*秒)/);
     const duration=input.duration?Number(input.duration)*(input.durationUnit==='min'?60:1):
       seconds?Number(seconds[1]||0)*60+Number(seconds[2]||seconds[3]||0):null;
@@ -122,7 +128,12 @@
       .find(value=>!excludedKeys.has(value));
     if(bpm===undefined||key===undefined)throw Error('指定された除外条件に合うテンポまたは調を提案できません。');
     const layout=songForm(input,instruction,bpm),bars=layout.bars;
-    const form=layout.only?[['chorus','サビ',1]]:bars>=32?[
+    const tv=bars>=8&&(/TVサイズ|テレビサイズ/i.test(instruction)||
+      bars===64&&/アニメ|オープニング|\bOP\b/i.test(instruction)&&!/フルサイズ|2番あり/.test(instruction));
+    const form=layout.only?[['chorus','サビ',1]]:tv?[
+      ['intro','イントロ',1/8],['verse','Aメロ',3/8],['pre','Bメロ',1/2],
+      ['chorus','サビ',7/8],['outro','アウトロ',1]
+    ]:bars>=32?[
       ['intro','イントロ',.0625],['verse','Aメロ',.1875],['pre','Bメロ',.25],['chorus','サビ',.375],
       ['verse2','2番',.625],['bridge','間奏',.75],['final','ラスサビ',.9375],['outro','アウトロ',1]
     ]:bars<4?[['verse','Aメロ',1]]:bars<12?[['verse','Aメロ',.5],['chorus','サビ',1]]:[
