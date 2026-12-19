@@ -20,6 +20,17 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
   await page.waitForFunction(()=>!MusicStudio.state.midiEditorSaveInFlight);
   assert.ok(await page.evaluate(()=>document.getElementById('novaTrackEdit').matches(':popover-open')));
   await page.evaluate(()=>document.getElementById('novaTrackEdit').hidePopover());
+  for(const bpm of [170,150,120]){
+   const outcome=await page.evaluate(async bpm=>{
+    const a=MusicStudio;
+    const edit=a.editorSetBpm(bpm,true);
+    const saved=await a.prepareForShutdown();
+    const project=await a.indexedDbRepository().get('wave-test');
+    return [edit.ok,saved.ok,project.midiData.tempo,project.musicalSettings.bpm,!!document.querySelector('#novaTrackEdit')];
+   },bpm);
+   console.log(outcome);
+   assert.deepEqual(outcome,[true,true,bpm,bpm,true]);
+  }
   await page.locator('input[onchange*="importWaveToMix"]').first().setInputFiles(process.argv[2],{timeout:5000});
   await page.waitForFunction(()=>MusicStudio.state.projects[0]?.longWavAssets?.length===1,null,{timeout:15000});
   await page.waitForSelector('[data-saved-wave]',{state:'attached'});
