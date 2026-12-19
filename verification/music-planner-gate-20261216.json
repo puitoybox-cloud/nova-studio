@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-16 JST",
+  "scope": "Chromium and production HTTP host with simulated inference endpoints. No actual model upgrade was qualified.",
+  "passed": 9,
+  "failed": 0,
+  "sourceHashes": {
+    "scripts/music-planner-gate-browser.py": "0b7c4fee60b5716128b63ab4049d2880bc4be1d5c71c70686b6f3c46de9f6da8",
+    "scripts/music-planner-gate-browser.cjs": "57cdf874adf79a746fb085dceeaf51a709714d653a09e6bfc2cb07a3dd07dfdc",
+    "tools/music-local-generation/test_planner_gate.py": "d401f5577c10e4c9a5cc733d57515642254bcaeb49c906cbe488c9abff2341ab",
+    "verification/music-planner-profile-restore-20261201.json": "1e631382406dd5b4be144933c579bfaede045d8347bc9a7ae998854c4fcb5e7d"
+  },
+  "runtimeHashes": {
+    "music-studio.js": "c27f0688d90dc0f2cb31dafc82b28075d3ced537c1e6f40e7e92d0b057669f73",
+    "tools/music-local-generation/serve.py": "ebe3642683c36aa90068ce1c6afb66e2a5832c874b9dda9ed4fc51515bf797c3",
+    "tools/music-local-generation/planner_selection.py": "1da9b8b906e3abca6a1470d895446dbd3f0d5463b774627a6de991881ba4f6ef",
+    "tools/music-local-generation/benchmark_planner.py": "b336dcb15eb99e09fd72d2acfceede1b936efb78242acadadf8129b1698a2f2f"
+  },
+  "observed": [
+    {
+      "action": "create",
+      "initial": "qwen2.5",
+      "result": {},
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "pass"
+    },
+    {
+      "action": "reject",
+      "initial": "qwen2.5",
+      "result": {
+        "error": "planner-lyric-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "recorded"
+    },
+    {
+      "action": "reject",
+      "initial": "qwen2.5",
+      "result": {
+        "error": "planner-settings-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "wrong-plan"
+    },
+    {
+      "action": "reject",
+      "initial": "qwen2.5",
+      "result": {
+        "error": "planner-lyric-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "echo"
+    },
+    {
+      "action": "switch",
+      "initial": "qwen2.5",
+      "result": {
+        "active": "qwen3",
+        "previous": "qwen2.5"
+      },
+      "active": "qwen3",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "pass"
+    },
+    {
+      "action": "reopen",
+      "initial": "qwen3",
+      "result": {},
+      "active": "qwen3",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "pass"
+    },
+    {
+      "action": "restore",
+      "initial": "qwen3",
+      "result": {
+        "active": "qwen2.5",
+        "previous": "qwen3"
+      },
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "pass"
+    },
+    {
+      "action": "reopen",
+      "initial": "qwen2.5",
+      "result": {},
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "pass"
+    },
+    {
+      "action": "reject",
+      "initial": "qwen2.5",
+      "result": {
+        "error": "planner-lyric-fixture-failed"
+      },
+      "active": "qwen2.5",
+      "songSha256": "f04096caed2f06ee8d0b3355643ed4b23310928a577e6959669d2dc3e4d13ae2",
+      "mode": "echo"
+    }
+  ]
+}
