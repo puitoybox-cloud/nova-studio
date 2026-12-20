@@ -10,6 +10,7 @@
   <audio controls hidden></audio>
   <output role="status" id="result">起動中…</output>
   <p>端末内で作曲　Bメロ8小節 ＋ サビ16小節<br>170 BPM・4楽器・ルール方式</p>
+  <label>伴奏の定型指示（任意）<br><input id="direction" maxlength="60" placeholder="Bメロは静かに。サビは豪華に"></label><br>
   <select aria-label="作曲パターン"><option>A　跳ねる八分</option><option>B　裏拍</option><option>C　ロングトーン</option><option>D　四つ打ち</option><option>E　応答</option></select>
   <button class="start" id="compose">新しい曲を作る</button><br>
   <button id="scale">音階で始める</button><button id="backup">バックアップ</button><button id="home">ホームへ</button>`;
@@ -67,10 +68,11 @@
     d.close();MusicStudio.openMidiEditor(p.projectId);
   }
   action('scale',async()=>open(await MusicStudio.createMidiTestProject()));
-  action('compose',async()=>open(await MusicStudio.createAIProject(ipadSketch(el('select').selectedIndex))));
+  action('compose',async()=>open(await MusicStudio.createAIProject(ipadSketch(el('select').selectedIndex,el('#direction').value))));
   try{
     await MusicStudio.ready;
     if(MusicStudio.DB_NAME!=='nova-ipad-trial-01')throw Error('検証用データベースの設定を確認してください');
+    if(MusicStudio.state.persistenceUnavailable)throw Error('一時保存のみです。Safariの通常タブで開き直してください');
     lock(false);say('準備できました。音量を下げてからお試しください');
   }catch(e){say('起動エラー　'+e.message)}
 })();

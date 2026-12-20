@@ -22,6 +22,7 @@ jobs:
           node-version: 22
       - run: |
           node tools/ipad/build.cjs
+          node --test tools/ipad/test.cjs
           npm install --prefix /tmp/ipad-test --no-audit --no-fund playwright@1.56.1
           /tmp/ipad-test/node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
       - run: |

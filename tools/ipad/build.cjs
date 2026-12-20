@@ -11,6 +11,8 @@ for(const f of [...assets,'music-studio-vocal-worklet.js']){
   if(f==='music-studio.js'){
     assert(code.includes("const DB_NAME='music-studio-projects'"));
     code=code.replace("const DB_NAME='music-studio-projects'","const DB_NAME='nova-ipad-trial-01'")
+      .replace('accept=".nova" onchange="MusicStudio.previewLongWavArchive','onchange="MusicStudio.previewLongWavArchive')
+      .replace('music-studio-full-wav_${now().slice(0,10)}.nova','iPad_${uuid()}.nova')
       .replace(/root\.localStorage/g,'root.novaTrialStorage');
   }
   fs.writeFileSync(path.join(out,f),code);
