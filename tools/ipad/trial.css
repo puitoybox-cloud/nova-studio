@@ -1,0 +1,29 @@
+#ipad-check {
+  box-sizing:border-box; width:min(580px,92vw); max-height:90dvh; overflow:auto;
+  background:#102239; color:#eefaff; border:1px solid #578493; border-radius:20px;
+  padding:22px; font:16px/1.5 system-ui; color-scheme:dark;
+}
+#ipad-check::backdrop {background:#061120df}
+#ipad-check h1 {font-size:23px;margin:0 0 6px}
+#ipad-check p {margin:8px 0;color:#c6d9ee}
+#ipad-check button,#ipad-check select {
+  min-height:46px; margin:4px 2px; padding:6px 14px; border:0;border-radius:10px;
+  background:#28496a;color:white;font:bold 16px system-ui;touch-action:manipulation
+}
+#ipad-check button:disabled {opacity:.55}
+#ipad-check .start {background:#63e6c3;color:#082c38}
+#ipad-check output {display:block;min-height:26px;color:#8dfbd9}
+#ipad-pad {border:1px dashed #6998ad; padding:12px; border-radius:10px; touch-action:none;user-select:none}
+#ipad-check audio {width:100%}
+@media (orientation:landscape) {
+  body.music-studio-page .music-production-shell > nav.music-production-navigation {
+    display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr))!important;
+    gap:3px!important;min-height:44px!important; height:auto!important;
+    flex-shrink:0!important;overflow-x:auto!important
+  }
+  body.music-studio-page .music-production-shell > nav.music-production-navigation > button {
+    min-height:44px!important; height:auto!important; padding:2px!important;
+    font-size:clamp(12px,1.45vw,16px)!important;touch-action:manipulation
+  }
+  .music-midi-note,.music-note-resize {touch-action:none}
+}
