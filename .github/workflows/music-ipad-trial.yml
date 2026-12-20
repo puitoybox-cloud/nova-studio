@@ -1,0 +1,31 @@
+name: Music iPad trial
+on:
+  pull_request:
+    paths:
+      - 'tools/ipad/**'
+      - '.github/workflows/music-ipad-trial.yml'
+permissions:
+  contents: read
+jobs:
+  landscape:
+    if: startsWith(github.head_ref, 'ipad/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node tools/ipad/build.cjs
+          node --test tools/ipad/test.cjs
+          npm install --prefix /tmp/ipad-test --no-audit --no-fund playwright@1.56.1
+          /tmp/ipad-test/node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
+      - run: |
+          python3 -m http.server 8133 --directory NOVA-iPad --bind 127.0.0.1 &
+          trap 'kill $!' EXIT
+          NODE_PATH=/tmp/ipad-test/node_modules node tools/ipad/browser.cjs ${{ matrix.browser }}

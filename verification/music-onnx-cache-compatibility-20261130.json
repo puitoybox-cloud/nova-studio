@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-30 JST",
+  "platform": "Linux x86-64 / ONNX Runtime CPUExecutionProvider",
+  "activeRevision": "0f8f265d4330f4e46527ac2313200254c5757f5f",
+  "examinedRevision": "5419134af5520aa2496c2a60b263874ac175139d",
+  "examinedGraphSha256": {
+    "model_base.onnx": "5b0206b2e50d9c71242afdb254ee38a0b52bf053f8ab83a58cdff4ba3b680cfe",
+    "model_token.onnx": "6979721b7f505a9989565dee0ae3de875d5ff1f2456f677ad0120dcb955f9689"
+  },
+  "rejection": "incompatible ONNX base graph: missing decoder inputs or cache",
+  "issuedCandidatesAfterRejection": 3,
+  "seed": 981,
+  "events": 32,
+  "activePairRetained": true,
+  "measuredPeakRssKiB": 2318824,
+  "runtimeHashes": {
+    "tools/music-local-generation/model_runtime.py": "60fc289577aed68b2eeee29bfa0210cc1ecdb5bc5ce13c04d2bd884216dd815f"
+  },
+  "scope": "Compared actual graph interfaces in an isolated test directory using the current configuration to isolate the ONNX contract. The historical directory did not contain a production configuration. The older graph was rejected before activation. Peak RSS is for the test process and is not a per-model comparison."
+}
