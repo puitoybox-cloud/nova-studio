@@ -40,15 +40,18 @@
   function songForm(input,brief,bpm){
     const names={'イントロ':'intro','Aメロ':'verse','Bメロ':'pre','サビ':'chorus','間奏':'interlude','Cメロ':'bridge','ラスサビ':'final','アウトロ':'outro','2番':'verse2'};
     const spec=text(input.form,1000).normalize('NFKC');
+    brief=brief.normalize('NFKC');
+    const instruction=(spec||brief).replace(/([abc])メロ/gi,(_,x)=>x.toUpperCase()+'メロ');
+    // Resolve lengths and absolute ranges together, in score order.
+    const pattern=/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*(?:だけ|のみ)?\s*(?:は|を|で|:|=|\()?\s*(\d+)(?:\s*[~〜–-]\s*(\d+))?\s*(?:小節|bars?)\)?/gi;
+    const terms=[];
     let expectedStart=1;
-    const instruction=(spec||brief).normalize('NFKC').replace(/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*:?\s*(\d+)\s*[~〜–-]\s*(\d+)\s*小節/gi,
-      (_,label,first,last)=>{
-        if(+first!==expectedStart||+last<+first)throw Error('区間の重複・抜け・順序を確認してください。');
-        expectedStart=+last+1;
-        return label+(last-first+1)+'小節';
-      }).replace(/([abc])メロ/gi,(_,x)=>x.toUpperCase()+'メロ');
-    const pattern=/(ラスサビ|イントロ|アウトロ|[ABC]メロ|間奏|サビ|2番)\s*(?:だけ|のみ)?\s*(?:は|を|で|:|=|\()?\s*(\d{1,5})\s*(?:小節|bars?)\)?/gi;
-    const terms=[...instruction.matchAll(pattern)].map(m=>[m[1],Number(m[2])]);
+    for(const [,label,first,last] of instruction.matchAll(pattern)){
+      if(last&&(+first!==expectedStart||+last<+first))throw Error('区間の重複・抜け・順序を確認してください。');
+      const length=last?+last-first+1:+first;
+      terms.push([label,length]);
+      expectedStart+=length;
+    }
     const residue=instruction.replace(pattern,'');
     const only=/(?:サビ|chorus)\s*(?:だけ|のみ|only)|\bonly\s+(?:the\s+)?chorus\b/i.test(instruction);
     if(!terms.length&&only){
@@ -56,22 +59,30 @@
       if(count)terms.push(['サビ',Number(count[1]||count[2])]);
     }
     if(spec&&(!terms.length||residue.replace(/[\s→,+/・、。()\-]/g,'')))throw Error('構成は「イントロ4小節、Aメロ8小節」のように全区間の長さを指定してください。');
-    const stated=(spec?brief:instruction).replace(pattern,'').match(/(?:全体で|全|合計|計|長さは)?\s*(\d{1,5})\s*小節(?!目|から|まで)/);
-    const seconds=brief.match(/(?:(\d+)\s*分\s*(?:(\d+(?:\.\d+)?)\s*秒)?|(\d+(?:\.\d+)?)\s*秒)/);
-    const duration=input.duration?Number(input.duration)*(input.durationUnit==='min'?60:1):
-      seconds?Number(seconds[1]||0)*60+Number(seconds[2]||seconds[3]||0):null;
-    if(duration!==null&&(!Number.isFinite(duration)||duration<=0))throw Error('曲の長さは正の秒数または分数で指定してください。');
+    const affirmative=m=>!/^\s*(?:は|を)?\s*(?:ではなく|じゃなく|でなく|以外|避け|除く)/.test(m.input.slice(m.index+m[0].length));
+    const totals=[...(spec?brief:instruction).replace(pattern,' ').matchAll(/(?<![\d.])(\d+)\s*小節(?!目|から|まで)/g)]
+      .filter(affirmative).map(m=>Number(m[1]));
+    const written=totals[0]??null;
+    if(totals.some(n=>n!==written))throw Error('文章内の小節数が一致しません。曲全体の小節数を一つ指定してください。');
+    // 分 in 8分音符, 16分休符 and 4分の3拍子 is a fraction, not minutes.
+    const timePattern=/(?<![\d.])(?:(\d+(?:\.\d+)?)\s*分(?!\s*(?:音符|休符|刻み|連符|の\s*(?:\d+\s*拍子|フレーズ|リズム|刻み)))(?:\s*(?:(半)|(\d+(?:\.\d+)?)\s*秒))?|(\d+(?:\.\d+)?)\s*秒)/g;
+    const times=[...brief.matchAll(timePattern)].filter(affirmative)
+      .map(([,minutes,half,seconds,standalone])=>Number(minutes||0)*60+(half?30:Number(seconds||standalone||0)));
+    if(input.duration!=null&&String(input.duration).trim())times.push(Number(input.duration)*(input.durationUnit==='min'?60:1));
+    if(times.some(d=>!Number.isFinite(d)||d<=0))throw Error('曲の長さは正の秒数または分数で指定してください。');
+    const duration=times[0]??null;
     const barSeconds=60/bpm*(input.numerator||4)*4/(input.denominator||4);
-    const byTime=duration===null?null:Math.max(1,Math.round(duration/barSeconds));
+    const barsFor=d=>Math.max(1,Math.round(d/barSeconds));
+    const byTime=duration===null?null:barsFor(duration);
+    if(times.some(d=>barsFor(d)!==byTime))throw Error('時間の指定が一致しません。曲全体の長さを一つ指定してください。');
     const total=terms.reduce((s,t)=>s+t[1],0);
-    const written=stated?Number(stated[1]):null;
-    const fixed=input.preserveBars&&!input.duration?Number(input.bars):null;
+    const fixed=input.preserveBars?Number(input.bars):null;
     const bars=fixed??written??(terms.length?total:byTime??Number(input.bars??16));
     if(!Number.isSafeInteger(bars)||bars<1||bars>10000||terms.some(t=>!t[1]))throw Error('小節数は1〜10000の整数で指定してください。');
     if(written!==null&&written!==bars)throw Error('小節数の入力と文章の指定が一致しません。');
     if(terms.length&&total!==bars)throw Error(`指定は${bars}小節、構成の合計は${total}小節です。構成を変更せずに停止しました。`);
     if(byTime&&byTime!==bars)throw Error(`${duration}秒は約${byTime}小節です。指定の${bars}小節と一致しません。`);
-    if(terms.length&&/(?:イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ)\s*(?:→|、|\+|と)\s*(?:イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ)/.test(residue))
+    if(terms.length&&/(?:イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ|2番)\s*(?:→|、|\+|と|$)/.test(residue.trim()))
       throw Error('長さが不明な区間があります。構成欄に各区間の小節数を指定してください。');
     const seen={},sections=[];
     let start=1;
@@ -184,7 +195,7 @@
       if(add[1]&&(Number(add[1])!==measures||Number(add[2])!==measures+1))throw Error('保存する小節数と現在の曲の長さを確認してください。');
       return {action:'insert',first:Number(add[2]),last:Number(add[3]),label:add[4]};
     }
-    const edit=/^(?:歌詞を維持して[、,]?)?(?:(\d+)(?:[〜~–-](\d+))?小節(?:目)?|(イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ))(?:だけ|のみ)?(?:の(メロディー?|旋律|伴奏|ベース|ドラム|ピアノ)(?:だけ|のみ)?)?を(?:盛り上がる(?:旋律|メロディー?)に)?(?:変更|再作曲|再生成|作り直)(?:する|して|す|してください)?$/.exec(line);
+    const edit=/^(?:歌詞を維持して[、,]?)?(?:(\d+)(?:[〜~–-](\d+))?小節(?:目)?|(イントロ|[ABC]メロ|ラスサビ|サビ|間奏|アウトロ))(?:だけ|のみ)?(?:の(メロディー?|主旋律|旋律|伴奏|ベース|ドラム|ピアノ)(?:だけ|のみ)?)?を?(?:盛り上がる(?:旋律|メロディー?)に)?(?:変更|再作曲|再生成|作り直)(?:する|して|す|してください)?$/.exec(line);
     if(!edit)return null;
     const matches=items.filter(s=>(s.label||sectionLabels[s.id])===edit[3]);
     if(edit[3]&&matches.length!==1)throw Error('対象区間を特定できません。部分再作曲の開始・終了小節を指定してください。');
@@ -379,7 +390,9 @@
           for(let i=0;i<16;i+=2)pulse(i,1,i===14&&bar%4===0?46:42,i%4?57:70);
         }else if(bass){
           const base=36+rootPC;
-          for(const step of (variant?[0,3,6,10,14]:[0,4,8,11,14]))pulse(step,step===0?2.75:1.75,step===14?base+7:base,85);
+          // Keep the requested slash bass rather than stacking a fifth on it.
+          const response=base+(!chord?7:chord.bass===undefined?model.fifthInterval(chord):0);
+          for(const step of (variant?[0,3,6,10,14]:[0,4,8,11,14]))pulse(step,step===0?2.75:1.75,step===14?response:base,85);
         }else if(melody){
           const steps=variant?[0,3,6,8,10]:[0,2,6,10,12];
           steps.forEach((step,i)=>pulse(step,(steps[i+1]??15)-step-.2,pitch(66,i),i===0?95:83));
