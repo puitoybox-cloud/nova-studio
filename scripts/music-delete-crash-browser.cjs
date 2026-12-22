@@ -2639,3 +2639,68 @@ test('individual archive restore survives SIGKILL, retaining other songs and set
   assert.deepEqual(await snapshot(page),after,'retry must not add another song or binary');
  }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
 });
+
+test('finished copy and acknowledgement survive both SIGKILL boundaries without extra copies',{timeout:90000},async()=>{
+ const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true});
+ const id='finished-restart';
+ try{
+  let page=await open();
+  const checkpoint=await page.evaluate(async id=>{
+   await repo.put(app.makeProject({projectId:id,projectName:'Finished'}));await app.refresh();
+   const check=async task=>{const r=await task;if(!r.ok)throw Error(r.error);return r};
+   await check(app.productionSessionSave(id,'start','Session'));
+   await check(app.productionDaySave(id,'2026-12-22','Daily'));
+   const song=await check(app.versionSave(id,'Final',{kind:'finished'}));
+   return song.project.songVersions.checkpoints[0].id;
+  },id);
+  const before=await snapshot(page);
+  for(const phase of ['before','after']){
+   await page.evaluate(async({id,checkpoint,phase})=>{
+    await app.refresh();
+    if(phase==='before'){
+     const add=IDBObjectStore.prototype.add;
+     IDBObjectStore.prototype.add=function(row,...args){
+      const request=add.call(this,row,...args);
+      if(this.name==='projects'&&row.songVersions?.fork?.checkpointId===checkpoint){
+       request.addEventListener('success',()=>{
+        const hold=()=>{this.get(row.projectId).onsuccess=hold};
+        hold();window.held=true;
+       });
+      }
+      return request;
+     };
+    }else{
+     const write=repo.compareAndFork;
+     repo.compareAndFork=async(...args)=>{
+      await write(...args);window.held=true;await new Promise(()=>{});
+     };
+    }
+    void app.finishedOpen(id,checkpoint).then(r=>window.unexpected=r.error||'missed boundary');
+   },{id,checkpoint,phase});
+   await page.waitForFunction(()=>window.held||window.unexpected);
+   assert.equal(await page.evaluate(()=>window.held||window.unexpected),true);
+   await stop();page=await open();
+   if(phase==='before')assert.deepEqual(await snapshot(page),before);
+  }
+  const committed=await snapshot(page);
+  assert.equal(committed.projects.length,2);
+  const copy=committed.projects.find(p=>p.projectId!==id);
+  const marker=committed.settings.find(row=>row.kind==='finished-fork');
+  assert.equal(marker.copyId,copy.projectId);
+  assert.equal(marker.entryId,checkpoint);
+  assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
+  assert.ok(copy.songVersions.sessions[0].endedAt);
+  assert.deepEqual(committed.projects.find(p=>p.projectId===id),before.projects[0]);
+  const retry=await page.evaluate(async({id,checkpoint})=>{
+   await app.refresh();return app.finishedOpen(id,checkpoint);
+  },{id,checkpoint});
+  assert.ok(retry.alreadySaved,retry.error);
+  assert.equal(retry.project.projectId,copy.projectId);
+  const after=await snapshot(page);
+  assert.deepEqual(after.projects,committed.projects);
+  assert.deepEqual(after.settings,before.settings);
+ }finally{
+  await stop();fs.rmSync(dir,{recursive:true,force:true});
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+ }
+});
