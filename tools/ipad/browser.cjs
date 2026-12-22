@@ -17,7 +17,15 @@ const pw=require('playwright');
         await p.locator('#ipad-check audio').waitFor({state:'visible',timeout:10000});
         assert(await p.locator('#ipad-check audio').evaluate(async a=>{await a.play();return !a.paused}));
       }
-      await p.locator('#compose').tap();
+      const direction=p.locator('#ipad-check #direction');
+      const compose=p.locator('#ipad-check #compose');
+      await direction.fill('サビは静かに、サビは豪華に');
+      await compose.tap();
+      await p.locator('#ipad-check #result').filter({hasText:'矛盾'}).waitFor({timeout:5000});
+      assert(await direction.isEnabled()&&await compose.isEnabled());
+      assert.equal(await p.evaluate(()=>MusicStudio.state.projects.length),0);
+      await direction.fill('Ｂメロは静かに、サビは豪華に');
+      await compose.tap();
       const nav=p.locator('.music-production-navigation');
       await nav.waitFor({timeout:12000});
       assert.equal(await nav.locator('button').count(),7);
@@ -35,9 +43,9 @@ const pw=require('playwright');
       const archive=await p.evaluate(async()=>{
         const blob=await MusicStudio.createLongWavArchive();
         const test=await MusicStudio.previewLongWavArchive(new File([blob],'ipad.nova'));
-        return {size:blob.size,ok:test.ok,error:test.error};
+        return {size:blob.size,ok:test.ok,error:test.error,songs:test.preview?.songs?.length};
       });
-      console.log(archive);assert(archive.ok);
+      console.log(archive);assert(archive.ok);assert.equal(archive.songs,1);
       assert.deepEqual(errors,[]);
       await p.close();
     }

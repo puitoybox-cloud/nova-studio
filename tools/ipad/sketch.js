@@ -1,4 +1,18 @@
 'use strict';
+function arrangementClauses(instruction){
+  const clauses=instruction.normalize('NFKC').split(/[。、,;\r\n]+/).map(s=>s.trim()).filter(Boolean);
+  const directions=new Map();
+  for(const clause of clauses){
+    const match=/^(Bメロ|サビ)\s*(?:は|を)\s*(静かに|豪華に)$/.exec(clause);
+    if(!match)throw Error('「Bメロは静かに」「サビは豪華に」の形で入力してください');
+    const [,section,direction]=match;
+    if(directions.has(section)&&directions.get(section)!==direction)
+      throw Error(section+'の指示が矛盾しています。「静かに」「豪華に」のどちらかを選んでください');
+    directions.set(section,direction);
+  }
+  if(!directions.size)throw Error('伴奏の指示を確認してください');
+  return Array.from(directions,([name,op])=>name+'は'+op).join('。');
+}
 function ipadSketch(index,instruction=''){
   const signature={numerator:4,denominator:4};
   const plan={signature,key:'C',bars:24,sections:[
@@ -14,11 +28,9 @@ function ipadSketch(index,instruction=''){
     notes:notes[id].map((n,k)=>({...n,id:id+'-'+k}))
   }));
   if(instruction.trim()){
-    const clauses=instruction.split('。').map(s=>s.trim()).filter(Boolean);
-    if(!clauses.length||clauses.some(s=>!/^(Bメロ|サビ)(は|を)(静かに|豪華に)$/.test(s)))
-      throw Error('「Bメロは静かに」「サビは豪華に」の形で入力してください');
+    const normalized=arrangementClauses(instruction);
     const sections=plan.sections.map((range,i)=>({name:i?'chorus':'prechorus',range,roles:['piano','bass','drums']}));
-    const {settings}=MusicStudioAIComposition.japaneseArrangement(instruction,{sectionArrangements:sections});
+    const {settings}=MusicStudioAIComposition.japaneseArrangement(normalized,{sectionArrangements:sections});
     for(const {range,density} of settings){
       if(!density)continue;
       const start=(range.startMeasure-1)*1920,end=range.endMeasure*1920;
