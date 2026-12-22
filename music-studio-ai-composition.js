@@ -893,6 +893,8 @@
       return match[3]?{symbol,root,pcs,bass:NOTE_PCS[match[3]]}:{symbol,root,pcs};
     });
   }
+  // The third entry in every chord formula is its fifth (including dim/aug).
+  const fifthInterval=chord=>(chord.pcs[2]-chord.root+12)%12;
   // Ordered voicings minimize total voice motion without crossing voices.
   // This is deterministic orchestration, not additional model inference.
   function performanceVoicing(pcs,low,high,previous,spread=false,bass=null){
@@ -973,7 +975,7 @@
           // Rich bass alternates chord root and fifth; the downbeat stays on the root.
           let rendered=pitch;
           if(role==='bass'&&chord.bass===undefined&&(density==='rich'||value.variant==='B')&&index%2===1){
-            rendered=pitch+((chord.pcs[2]-chord.root+12)%12);
+            rendered=pitch+fifthInterval(chord);
             if(rendered>55)rendered-=12;
           }
           notes.push({pitch:rendered,startTick:onset-source.range.startTick,durationTicks:Math.max(1,Math.min(Math.round(step*(role==='strings'?1:arpeggio?0.7:0.9)),span.endTick-onset)),velocity:Math.max(1,Math.min(127,velocity))});
@@ -1171,7 +1173,7 @@
       for(const [i,pos] of pulses.entries()){
         const end=pulses[i+1]??8;
         const fifth=i%3===2&&pos!==4,octave=chorus&&pos===4&&j%2===1;
-        const p=pos===7&&endLine?approach:fifth?bass+7:octave?bass+12:bass;
+        const p=pos===7&&endLine?approach:fifth?bass+fifthInterval(chord):octave?bass+12:bass;
         add('bass',pos,(end-pos)*(pos%2?.78:.94),p,87+(pos===0?7:0)-i%3*3);
       }
       const keys=finalBar?[0]:quiet?[0,3,6]:endLine?[0,3,4]:profile.keys;
@@ -1204,5 +1206,5 @@
     for(const part of Object.values(notes))part.sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);
     return {notes,chords,profile:profile.name,sketches};
   }
-  root.MusicStudioAIComposition=Object.freeze({VERSION,themeSketch,analyzeWavKey,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
+  root.MusicStudioAIComposition=Object.freeze({VERSION,fifthInterval,themeSketch,analyzeWavKey,analyzeWavTempo,analyzeWavChords,harmonyFollowPlan,MELODY_SECTIONS:Object.freeze(MELODY_SECTIONS),melodySection,secondsRange,performanceVoicing,drumPerformance,japaneseArrangement,wholeSongPlan,wholeSongCandidate,analyzeChords,ensembleChords,chordEnsembleNotes,analyzeInstrumentRoles,bindEnsemble,remakeNewTrack,remakeSource,remakePrompt,replacementPrompt,scopedGenerationChords,replacementHarmony,fitReplacementHarmony,bindRemake,defaultContext,midiCandidate,generationOptions,keyFromEvent,parseKey,chordsForKey,createContext,candidateValues,sectionTimeline,lyricsTimeline,lyricsTimelineRows,lyricsMelodyReferenceChoices,lyricsMelodyReferencePreview,lyricsMelodyReferenceRows,arrangementTimeline,arrangementTimelineRows,arrangementReferencePreview,arrangementTrackPreview,arrangementDestinationPreview,arrangementReferenceRows,detailLines});
 })(typeof window!=='undefined'?window:globalThis);

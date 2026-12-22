@@ -390,7 +390,9 @@
           for(let i=0;i<16;i+=2)pulse(i,1,i===14&&bar%4===0?46:42,i%4?57:70);
         }else if(bass){
           const base=36+rootPC;
-          for(const step of (variant?[0,3,6,10,14]:[0,4,8,11,14]))pulse(step,step===0?2.75:1.75,step===14?base+7:base,85);
+          // Keep the requested slash bass rather than stacking a fifth on it.
+          const response=base+(!chord?7:chord.bass===undefined?model.fifthInterval(chord):0);
+          for(const step of (variant?[0,3,6,10,14]:[0,4,8,11,14]))pulse(step,step===0?2.75:1.75,step===14?response:base,85);
         }else if(melody){
           const steps=variant?[0,3,6,8,10]:[0,2,6,10,12];
           steps.forEach((step,i)=>pulse(step,(steps[i+1]??15)-step-.2,pitch(66,i),i===0?95:83));
