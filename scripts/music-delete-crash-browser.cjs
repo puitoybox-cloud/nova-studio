@@ -2565,6 +2565,12 @@ test('individual archive restore survives SIGKILL, retaining other songs and set
     const result=await app.pcmImportLongFile(file,id);if(!result.ok)throw Error(result.error);
    }
    await app.refresh();
+   const id='small-song',assetId=(await repo.get(id)).longWavAssets[0].id;
+   const check=async task=>{const r=await task;if(!r.ok)throw Error(r.error);return r};
+   await check(app.productionSessionSave(id,'start','Material session'));
+   await check(app.productionDaySave(id,'2026-12-22','Hook'));
+   await check(app.materialCaptureAudio(id,{assetId,name:'Hook',startFrame:5,endFrame:65}));
+   await check(app.versionSave(id,'After cut'));
    const blob=await app.createLongWavArchive();return Array.from(new Uint8Array(await blob.arrayBuffer()));
   });
   const before=await snapshot(page);
@@ -2600,13 +2606,33 @@ test('individual archive restore survives SIGKILL, retaining other songs and set
   await stop();page=await open();
   const after=await snapshot(page);
   assert.equal(after.projects.length,before.projects.length+1);
-  assert.equal(after.longWavBinaries.length,before.longWavBinaries.length+1);
+  assert.equal(after.longWavBinaries.length,before.longWavBinaries.length+2);
   assert.deepEqual(after.settings,before.settings);
   for(const p of before.projects)assert.deepEqual(after.projects.find(x=>x.projectId===p.projectId),p);
   const restored=after.projects.find(p=>p.projectId===id),original=before.projects.find(p=>p.projectId==='small-song');
   assert.equal(restored.productionHistory.at(-1).sourceProjectId,original.projectId);
   assert.equal(restored.longWavAssets[0].frames,100);
   assert.deepEqual(restored.longWavAssets[0].hashes,original.longWavAssets[0].hashes);
+  for(const k of ['sessions','edits','days'])assert.deepEqual(restored.songVersions[k],original.songVersions[k]);
+  assert.equal(restored.songVersions.days[0].sessionId,restored.songVersions.sessions[0].id);
+  assert.equal(restored.songVersions.edits.at(-1).sessionId,restored.songVersions.sessions[0].id);
+  const [source,cut]=restored.longWavAssets;
+  assert.equal(cut.frames,60);
+  for(const song of [restored,restored.songVersions.checkpoints.at(-1).snapshot]){
+   const event=song.productionHistory.find(e=>e.type==='audio-material-capture');
+   assert.equal(event.assetId,cut.id);
+   assert.equal(event.sourceAssetId,source.id);
+   assert.equal(event.originalSourceAssetId,original.longWavAssets[0].id);
+  }
+  const samples=await page.evaluate(async id=>{
+   const p=await repo.get(id),result=[];
+   for(const a of p.longWavAssets){
+    const blob=await app.pcmLoadLongWav(id,a.id);
+    result.push(Array.from(new Int16Array(await blob.slice(44).arrayBuffer())));
+   }
+   return result;
+  },id);
+  assert.deepEqual(samples[1],samples[0].slice(5,65));
   await select(page);
   const retry=await page.evaluate(()=>app.restorePreviewedArchive());
   assert.equal(retry.error,'archive-already-restored');
