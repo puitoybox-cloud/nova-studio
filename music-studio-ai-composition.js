@@ -801,17 +801,34 @@
       return left&&right?product/Math.sqrt(left*right):0;
     };
     const min=Math.floor(60*hopsPerSecond/200),max=Math.ceil(60*hopsPerSecond/55);
-    const scores=Array.from({length:max*2+2},(_,lag)=>lag<min-1?0:scoreAt(lag));
+    const scores=[];
+    const correlation=lag=>scores[lag]??(scores[lag]=scoreAt(lag));
     const peaks=[];
     for(let lag=min;lag<=max;lag++){
-      const [left,score,right]=scores.slice(lag-1,lag+2);
+      const [left,score,right]=[lag-1,lag,lag+1].map(correlation);
       if(score<.12||score<left||score<=right)continue;
       const offset=.5*(left-right)/(left-2*score+right);
-      const bpm=Number((60*hopsPerSecond/(lag+offset)).toFixed(1));
+      // Pool evidence over 1–4 beats before truncating the candidate list.
+      // A single 10 ms hop is coarse at fast tempi; longer lags refine the period.
+      const period=lag+offset;
+      let support=0,total=0,weight=0;
+      for(let beat=1;beat<=4;beat++){
+        const center=Math.round(beat*period);
+        let k=center;
+        for(let j=center-1;j<=center+1;j++)if(correlation(j)>correlation(k))k=j;
+        const peak=correlation(k),before=correlation(k-1),after=correlation(k+1);
+        support+=peak;
+        const curvature=2*peak-before-after;
+        if(curvature<=0||peak<before||peak<after)continue;
+        const fine=k+.5*(after-before)/curvature;
+        total+=fine*beat*peak;
+        weight+=beat*beat*peak;
+      }
+      const bpm=Number((60*hopsPerSecond/(weight?total/weight:period)).toFixed(1));
       if(bpm<55||bpm>200)continue;
       // Beat subdivisions can yield a second plausible tempo. Leave the
       // choice to the listener when multiple periodicities are present.
-      peaks.push({bpm,score:score+.28*Math.max(...scores.slice(lag*2-1,lag*2+2))});
+      peaks.push({bpm,score:(support+score)/5});
     }
     peaks.sort((a,b)=>b.score-a.score||b.bpm-a.bpm);
     const candidates=[];
