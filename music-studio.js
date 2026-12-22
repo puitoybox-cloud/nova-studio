@@ -416,6 +416,25 @@
     return hashes.join('');
   }
 
+  // Only unresolved copies get a device-local marker. Archive copies retain
+  // the historical receipt, but never inherit a pending action on this device.
+  async function finishedCopyRecovery(target,source,checkpointId,guard){
+    if(!tracksPendingEdits(target)||!target.acknowledgeFork||target.kind!=='indexeddb')return null;
+    const editId='finished-fork:'+await editSignature([source,checkpointId],guard);
+    const pending=await target.pendingEdit(editId);guard();
+    if(!pending)return {editId};
+    if(pending.kind!=='finished-fork'||pending.editId!==editId||pending.ownerId!==source.projectId||
+       pending.entryId!==checkpointId||pending.copyId===source.projectId)throw Error('finished-copy-marker-invalid');
+    const copy=await target.get(pending.copyId);guard();
+    if(!copy||copy.revision>pending.revision){
+      // A later edit or explicit deletion supersedes this pending open.
+      await target.acknowledgeFork(editId,pending.copyId);guard();
+      return {editId};
+    }
+    if(await editSignature(copy,guard)!==pending.resultKey)
+      throw Error('保存済みの編集用コピーを照合できません。元の曲とコピーを確認してください。');
+    return {editId,copy};
+  }
   async function versionCommit(id,change,options={}){
     if(versionPanel.busy)return{ok:false,error:'checkpoint-busy'};
     const target=repository,p=state.projects.find(p=>p.projectId===id),baseline=JSON.stringify(p),token=versionPanel.generation;
@@ -431,12 +450,14 @@
       const alreadySaved=logic?.recovered||retryEntry&&p.specialSaveReceipts?.some(receipt=>
         receipt.sourceProjectId===id&&receipt.action===options.receiptAction&&
         receipt.entryId===retryEntry.id&&receipt.sessionId===openSession(p)?.id);
-      const next=alreadySaved?p:logic?logic.project:change(p);guard();
+      const recovery=options.receiptAction==='finished-fork'&&options.checkpointId?
+        await finishedCopyRecovery(target,p,options.checkpointId,guard):null;
+      const next=recovery?.copy||(alreadySaved?p:logic?logic.project:change(p));guard();
       // Only the named Checkpoint/Session/Day commands create these receipts.
       // Other callers also use versionCommit for Logic/Demucs forks, whose
       // destination revisions may begin at 1 and are not special-save actions.
       let receipt=logic?.edit;
-      if(options.receiptAction&&!alreadySaved){
+      if(options.receiptAction&&!alreadySaved&&!recovery?.copy){
         const linkedSession=openSession(next)||openSession(p);
         const action=options.receiptAction,v=next.songVersions;
         const entryId=action==='daily-save'?v?.days?.at(-1)?.id:
@@ -457,6 +478,16 @@
       editorStopMelody(false);pcmStop();longMixStop();vocalPlaybackStop();
       const binaries=[...new Map(archiveBinaries(next).map(a=>[a.id,a])).values()];
       for(const a of binaries){if(!target.getLongWav)throw Error('checkpoint-dependency-storage-required');const r=(options.binaryRecords||[]).find(r=>r.id===a.id)||await target.getLongWav(a.id);guard();if(!r?.blob||r.blob.size!==a.size||JSON.stringify(r.hashes)!==JSON.stringify(a.hashes)||JSON.stringify(await longWavDigest(r.blob,guard))!==JSON.stringify(a.hashes))throw Error('checkpoint-dependency-missing-or-corrupt: '+a.id)}
+      if(recovery?.copy){
+        const source=await target.get(id),copy=await target.get(next.projectId);guard();
+        const shown=state.projects.find(row=>row.projectId===next.projectId);
+        if(JSON.stringify(source)!==baseline||JSON.stringify(copy)!==JSON.stringify(next)||
+           (shown&&JSON.stringify(shown)!==JSON.stringify(next)))throw Error('finished-copy-changed');
+        if(!shown)state.projects=[...state.projects,next];
+        versionPanel.preview=null;finalInvalidate();
+        versionPanel.message='保存済みの編集用コピーを開きます。';
+        return {ok:true,alreadySaved:true,committed:true,project:next,pendingFork:recovery.editId};
+      }
       if(alreadySaved){
         const current=await target.get(id);guard();
         if(JSON.stringify(current)!==baseline)throw Error('checkpoint-unsaved-busy-or-stale');
@@ -464,16 +495,19 @@
         return await acknowledgeProductionEdit(target,logic?.marker,{ok:true,committed:true,alreadySaved:true,project:p});
       }
       await archiveCapacity(pcmJsonBytes(next),guard);guard();
+      const pendingFork=recovery?{kind:'finished-fork',editId:recovery.editId,ownerId:id,
+        entryId:receipt.entryId,copyId:next.projectId,revision:next.revision,resultKey:await editSignature(next,guard)}:null;
       const committed=await confirmProjectWrite(target,next,()=>{
         if(!options.fork)return target.compareAndPut(next,baseline,guard,logic?.marker);
         if(!target.compareAndFork||next.projectId===id)throw Error('finished-fork-atomic-storage-required');
-        return target.compareAndFork(next,id,baseline,guard,options.binaryRecords||[]);
+        return target.compareAndFork(next,id,baseline,guard,options.binaryRecords||[],pendingFork);
       },receipt);
       if(JSON.stringify(committed)!==JSON.stringify(next))return{ok:true,committed:true,refreshPending:true,project:committed};
       // The transaction is durable; a replacement view must keep its own state.
       if(options.signal?.aborted||options.reason?.()||repository!==target||token!==versionPanel.generation||state.dirty||midiEditorHasPendingChanges()||JSON.stringify(state.projects.find(p=>p.projectId===id))!==baseline)return{ok:true,committed:true,refreshPending:true,project:next};
       state.projects=options.fork?[...state.projects,next]:state.projects.map(p=>p.projectId===id?next:p);if(state.midiEditor?.projectId===id){state.midiEditor=null;cancelScheduledSave()}
       versionPanel.preview=null;finalInvalidate();versionPanel.message='Checkpoint（保存しました。元データと履歴は保持しています）';
+      if(pendingFork)return {ok:true,project:next,pendingFork:pendingFork.editId};
       return await acknowledgeProductionEdit(target,logic?.marker,{ok:true,project:next});
     }catch(e){versionPanel.message='Checkpoint：'+e.message;return{ok:false,error:e.message}}finally{options.signal?.removeEventListener?.('abort',cancel);versionPanel.busy=false;versionPanel.abort=null;requestPaint()}
   }
@@ -497,7 +531,20 @@
     for(const e of next.songVersions.sessions||[])if(!e.endedAt){e.endedAt=new Date(Math.max(Date.now(),Date.parse(e.startedAt))).toISOString();e.endRevision=p.revision}
     versionRebind(next);versionTouch(next);versionValidate(next);return next;
   }
-  async function finishedOpen(id,checkpointId,options={}){const r=await versionCommit(id,p=>finishedFork(p,checkpointId),{...options,fork:true,receiptAction:'finished-fork'});if(r.ok&&!r.refreshPending){setLastProject(r.project.projectId);routeTo(`${EDIT_ROUTE}/${encodeURIComponent(r.project.projectId)}`)}return r}
+  async function finishedOpen(id,checkpointId,options={}){
+    const target=repository;
+    const {pendingFork,...result}=await versionCommit(id,p=>finishedFork(p,checkpointId),
+      {...options,fork:true,checkpointId,receiptAction:'finished-fork'});
+    if(!result.ok||result.refreshPending)return result;
+    if(repository!==target)return {...result,refreshPending:true};
+    setLastProject(result.project.projectId);
+    routeTo(`${EDIT_ROUTE}/${encodeURIComponent(result.project.projectId)}`);
+    if(pendingFork){
+      try{await target.acknowledgeFork(pendingFork,result.project.projectId)}
+      catch{return {...result,acknowledgementPending:true}}
+    }
+    return result;
+  }
   function finishedOpenSubmit(event,id){event.preventDefault();return finishedOpen(id,event.currentTarget.elements.finishedId.value)}
   function productionSessionChange(p,action,note=''){
     if(!['start','finish'].includes(action)||typeof note!=='string'||note.length>2000)throw Error('production-session-input-invalid');
@@ -777,11 +824,20 @@
         }
         const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
     }))}
-    async function compareAndFork(item,sourceId,baseline,guard,records=[]){const value=clone(item),encoded=[];for(const record of records){encoded.push(await encodeLongBinary(record,guard));guard?.()}return database.then(db=>new Promise((resolve,reject)=>{
-      const tx=db.transaction(encoded.length?[STORE_NAME,'longWavBinaries']:STORE_NAME,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE_NAME);let failure;
+    async function compareAndFork(item,sourceId,baseline,guard,records=[],pendingFork){const value=clone(item),encoded=[];for(const record of records){encoded.push(await encodeLongBinary(record,guard));guard?.()}return database.then(db=>new Promise((resolve,reject)=>{
+      const stores=[STORE_NAME];
+      if(encoded.length)stores.push('longWavBinaries');
+      if(pendingFork)stores.push(SETTINGS_STORE_NAME);
+      const tx=db.transaction(stores,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE_NAME);let failure;
       const abort=e=>{failure=failure||e;try{tx.abort()}catch(_){reject(failure)}};
       guard?.registerAbort?.(abort);tx.onabort=()=>{guard?.clearAbort?.();reject(failure||tx.error||Error('finished-fork-aborted'))};tx.onerror=()=>abort(tx.error||Error('finished-fork-failed'));tx.oncomplete=()=>{guard?.clearAbort?.();resolve(clone(value))};
-      const source=store.get(sourceId);source.onerror=()=>abort(source.error);source.onsuccess=()=>{try{guard?.();if(value.projectId===sourceId||JSON.stringify(source.result)!==baseline)throw Error('finished-fork-storage-conflict');for(const record of encoded){const binary=tx.objectStore('longWavBinaries').add(record);binary.onerror=()=>abort(binary.error);binary.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}const add=store.add(value);add.onerror=()=>abort(add.error);add.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
+      const source=store.get(sourceId);source.onerror=()=>abort(source.error);source.onsuccess=()=>{try{guard?.();if(value.projectId===sourceId||JSON.stringify(source.result)!==baseline)throw Error('finished-fork-storage-conflict');
+        if(pendingFork){
+          const mark=tx.objectStore(SETTINGS_STORE_NAME).add({...pendingFork,id:'pending-edit:'+pendingFork.editId});
+          mark.onerror=()=>abort(mark.error);
+          mark.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}};
+        }
+        for(const record of encoded){const binary=tx.objectStore('longWavBinaries').add(record);binary.onerror=()=>abort(binary.error);binary.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}const add=store.add(value);add.onerror=()=>abort(add.error);add.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
     }))}
     // Store bounded, detached Blob nodes in IndexedDB. Reopening these nodes uses
     // the database's durable backing rather than retransferring a WAV of raw bytes
@@ -911,6 +967,21 @@
       getVocalJournal: id=>request('vocalJournals','readonly',store=>store.get(id)),
       getVocalJournalChunk: id=>request('vocalJournalChunks','readonly',store=>store.get(id)),
       closeVocalJournal: id=>journalWrite(id,(m,meta,chunks,abort)=>{if(m){const r=(m.frames||m.encodedBytes)?meta.put({...m,closed:true}):meta.delete(m.id);r.onerror=()=>abort(r.error)}}),
+      // A delayed acknowledgement may only clear its own destination.
+      async acknowledgeFork(editId,copyId){
+        const db=await database;
+        return new Promise((resolve,reject)=>{
+          const tx=openTransaction(db,SETTINGS_STORE_NAME,'readwrite');
+          tx.oncomplete=()=>resolve();
+          tx.onabort=()=>reject(tx.error||Error('finished-fork-ack-aborted'));
+          const store=tx.objectStore(SETTINGS_STORE_NAME),key='pending-edit:'+editId;
+          const row=store.get(key);
+          row.onerror=()=>tx.abort();
+          row.onsuccess=()=>{
+            if(row.result?.kind==='finished-fork'&&row.result.copyId===copyId)store.delete(key);
+          };
+        });
+      },
       pendingEdit:id=>request(SETTINGS_STORE_NAME,'readonly',store=>store.get('pending-edit:'+id)),
       acknowledgeEdit:id=>request(SETTINGS_STORE_NAME,'readwrite',store=>store.delete('pending-edit:'+id)),
       pendingInstruments:()=>pendingMarkers('pending-instrument:'),
