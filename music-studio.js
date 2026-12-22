@@ -123,7 +123,7 @@
       fileReferences:Array.isArray(input.fileReferences)?clone(input.fileReferences):[],integrations:{dreamArchitect:[],novaStudio:[],logicPro:[]},
       legacy:{sourceFormat:null,sourceVersion:null,extensions:{}},createdAt:input.createdAt||timestamp,updatedAt:input.updatedAt||timestamp
     };
-    const preserve=['sections','chordProgressions','melodies','instruments','midiAssets','audioAssets','lyrics','syllableAssignments','soundSelections','plugins','mixNotes','masteringNotes','productionHistory','specialSaveReceipts','integrations','legacy','midiData','importSource','aiWorkspace','pcmMix','finalExportPlan','finalExportHistory','finalExportDeliveries','vocalWorkspace','longWavAssets','longMasterWorkspace','vocalInputProfiles','instrumentLibrary','logicInstruments','songVersions','vocalReplacement','vocalComp','materialLibrary'];
+    const preserve=['sections','chordProgressions','melodies','instruments','midiAssets','audioAssets','lyrics','syllableAssignments','soundSelections','plugins','mixNotes','masteringNotes','productionHistory','specialSaveReceipts','integrations','legacy','midiData','importSource','aiWorkspace','pcmMix','finalExportPlan','finalExportHistory','finalExportDeliveries','vocalWorkspace','longWavAssets','longMasterWorkspace','vocalInputProfiles','instrumentLibrary','logicInstruments','songVersions','vocalReplacement','vocalComp','materialLibrary','audioSeparationHistory'];
     preserve.forEach(key=>{if(input[key]!=null)project[key]=clone(input[key])});
     return project;
   }
@@ -2756,8 +2756,16 @@
       const projects=sourcesToRestore.map(source=>{const p=clone(source);p.projectId=projectMapping.get(source.projectId);p.projectName+='（復元）';p.updatedAt=now();
         versionRebind(p,'（復元）');const restored=p;for(const p of [restored,...versionSnapshots(restored)]){p.projectId=restored.projectId;
         p.longWavAssets=(p.longWavAssets||[]).map(a=>({...a,id:mapping.get(a.id)}));
-        if(p.productionHistory)p.productionHistory=p.productionHistory.map(event=>
-          event.type==='audio-material-capture'&&mapping.has(event.assetId)?{...event,assetId:mapping.get(event.assetId)}:event);
+        if(p.productionHistory)p.productionHistory=p.productionHistory.map(event=>{
+          if(event.type!=='audio-material-capture'||!mapping.has(event.assetId))return event;
+          // Keep original provenance while linking both ends to this restored WAV set.
+          // An inline PCM source keeps its ID. Never link a different song's asset.
+          const sourceId=mapping.get(event.sourceAssetId);
+          const local=sourceId&&p.longWavAssets.some(a=>a.id===sourceId);
+          return {...event,assetId:mapping.get(event.assetId),...(local?{
+            originalSourceAssetId:event.originalSourceAssetId??event.sourceAssetId,sourceAssetId:sourceId
+          }:{})};
+        });
         if(p.audioSeparationHistory)p.audioSeparationHistory=p.audioSeparationHistory.map(row=>({...row,assetIds:row.assetIds.map(id=>mapping.get(id))}));
         const remapPlan=plan=>plan?{...plan,routes:plan.routes.map(r=>({...r,key:r.key.startsWith('wav:')?'wav:'+(mapping.get(r.key.slice(4))||r.key.slice(4)):r.key}))}:plan;
         p.finalExportPlan=remapPlan(p.finalExportPlan);
@@ -8049,8 +8057,11 @@
     let latest=backups[0];
     if(!current())return{ok:false,created:false,reason:'backup-state-conflict'};
     const notDue=latest&&Number.isFinite(nowMs)&&nowMs-Date.parse(latest.createdAt)<intervalMs;
-    // Missing or truncated archive data is cheap to detect even between backups.
-    if(!verifyRecentArchive&&notDue&&backups.length<=keep&&(!latest.archiveHashes||autoBackupArchiveHasExpectedSize(latest)))
+    // A damaged audio record must never pass as a metadata-only backup.
+    // Older archives without digests remain readable but cannot authorize pruning.
+    if(latest&&(latest.archiveFormat===LONG_ARCHIVE_FORMAT||latest.archive)&&
+        (!Array.isArray(latest.archiveHashes)||!latest.archiveHashes.length))latest=null;
+    if(latest&&!verifyRecentArchive&&notDue&&backups.length<=keep&&(!latest.archiveHashes||autoBackupArchiveHasExpectedSize(latest)))
       return{ok:true,created:false,reason:'not-due'};
     if(latest?.archiveHashes){
       try{await verifyAutoBackupArchive(latest,guard)}

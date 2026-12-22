@@ -935,3 +935,72 @@ test('individual restore may fit while the complete archive exceeds quota and ch
  assert.equal(broken.error,'archive-binary-corrupt');
  assert.equal((await repo.list()).length,1);
 });
+
+for(const selection of ['all','single'])test('restored audio material keeps its source, checkpoint and session after lost reply: '+selection,async()=>{
+ const src=await setup(),{a,p,repo}=src,id=p.projectId;
+ a.state.loaded=true;
+ assert.ok((await a.productionSessionSave(id,'start','WAV cut')).ok);
+ assert.ok((await a.productionDaySave(id,'2026-12-22','Material')).ok);
+ const original=await a.pcmImportLongFile(wav(100),id);
+ assert.ok(original.ok,original.error);
+ const params={assetId:original.assetId,name:'Hook',startFrame:5,endFrame:65};
+ const clip=await a.materialCaptureAudio(id,params);
+ assert.ok(clip.ok,clip.error);
+ assert.ok((await a.materialCaptureAudio(id,params)).alreadySaved);
+ const source=a.versionCapture(await repo.get(id),'Hook');
+ await repo.put(source);a.state.projects=[source];
+ const file=await a.createLongWavArchive(),dst=await setup();
+ const write=dst.repo.restoreLongArchive;
+ dst.repo.restoreLongArchive=async(...args)=>{await write(...args);throw Error('lost reply')};
+ const review=async app=>{
+  assert.ok((await app.previewLongWavArchive(file)).ok);
+  if(selection==='single')assert.ok(app.selectRestoreSong(id));
+ };
+ await review(dst.a);
+ const result=await dst.a.restorePreviewedArchive();
+ assert.ok(result.committed,result.error);
+ await dst.repo.close();
+ const fresh=fixture(dst.indexedDB).a,target=fresh.indexedDbRepository();
+ fresh.setRepository(target);
+ const copy=await target.get(result.projects[0].projectId);
+ for(const song of [copy,...fresh.versionSnapshots(copy)]){
+  const event=song.productionHistory.find(e=>e.type==='audio-material-capture');
+  assert.equal(event.sourceAssetId,song.longWavAssets[0].id);
+  assert.equal(event.assetId,song.longWavAssets[1].id);
+  assert.equal(event.originalSourceAssetId,original.assetId);
+  assert.equal(event.sourceProjectId,id);
+  assert.notEqual(event.assetId,clip.assetId);
+  assert.equal(event.endFrame-event.startFrame,60);
+ }
+ for(const key of ['days','sessions','edits'])assert.deepEqual(copy.songVersions[key],source.songVersions[key]);
+ assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
+ for(const asset of copy.longWavAssets)assert.equal((await fresh.pcmLoadLongWav(copy.projectId,asset.id)).size,asset.size);
+ await review(fresh);
+ assert.equal((await fresh.restorePreviewedArchive()).error,'archive-already-restored');
+ assert.equal((await target.list()).length,2);
+ assert.equal(dst.indexedDB.stores.get('longWavBinaries').size,2);
+ assert.deepEqual(await repo.get(id),structuredClone(source));
+});
+
+test('project normalization preserves independent separation provenance',async()=>{
+ const {a,p}=await setup();
+ p.audioSeparationHistory=[{model:'local',assetIds:['bass','keys'],opaque:{keep:true}}];
+ const copy=a.makeProject(p);
+ assert.deepEqual(structuredClone(copy.audioSeparationHistory),p.audioSeparationHistory);
+ copy.audioSeparationHistory[0].assetIds.pop();
+ assert.equal(p.audioSeparationHistory[0].assetIds.length,2);
+});
+
+for(const damage of ['archive and hashes','hashes only'])test('automatic backup repairs missing '+damage+' even inside the interval',async()=>{
+ const src=await automaticSource(true),{a,repo}=src;
+ const first=await a.runAutoBackupCheck(backupDay(1));
+ assert.ok(first.created);
+ const broken=await repo.getAutoBackup(first.backup.backupId);
+ delete broken.archiveHashes;
+ if(damage==='archive and hashes')delete broken.archive;
+ await repo.putAutoBackup(broken);
+ const repair=await a.runAutoBackupCheck('2026-11-01T00:05:00.000Z');
+ assert.equal(repair.created,true,repair.reason);
+ assert.deepEqual(repair.backup.archiveHashes,first.backup.archiveHashes);
+ assert.equal((await repo.listAutoBackups()).length,1);
+});
