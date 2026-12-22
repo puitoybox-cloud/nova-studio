@@ -16,14 +16,14 @@
   <button id="scale">音階で始める</button><button id="backup">バックアップ</button><button id="home">ホームへ</button>`;
   document.body.append(d);
   const el=s=>d.querySelector(s),say=t=>el('#result').textContent=t;
-  const lock=v=>d.querySelectorAll('button,select').forEach(b=>b.disabled=v);
+  const lock=v=>d.querySelectorAll('button,select,input').forEach(b=>b.disabled=v);
   let url,ctx;
   function clear(){
     const a=el('audio');a.pause();a.hidden=true;a.removeAttribute('src');
     if(url)URL.revokeObjectURL(url);
     url=null;
   }
-  d.addEventListener('close',clear);
+  d.addEventListener('close',()=>{clear();ctx?.close().catch(()=>{})});
   d.oncancel=e=>{if(el('#mic').disabled)e.preventDefault()};
   d.showModal();lock(true);
   const info=()=>el('#info').textContent=innerWidth+' × '+innerHeight+'　'+
@@ -45,8 +45,15 @@
     osc.start();osc.stop(ctx.currentTime+.6);say('短い音が聞こえたか確認してください');
   });
   action('mic',async()=>{
-    clear();say('マイクの許可を待っています');
-    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)
+      throw Error('録音には対応ブラウザで localhost または HTTPS 接続が必要です');
+    el('audio').pause();say('マイクの許可を待っています');
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+    catch(e){
+      if(e.name==='NotAllowedError')throw Error('マイクの使用が許可されていません。サイトのマイク設定を確認してから再試行してください');
+      throw e;
+    }
     try{
       const rec=new MediaRecorder(stream),chunks=[];
       await new Promise((resolve,reject)=>{
@@ -54,10 +61,12 @@
         rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
         rec.onstop=()=>{clearTimeout(timer);resolve()};
         rec.onerror=e=>{clearTimeout(timer);reject(e.error||Error('録音エラー'))};
-        rec.start();say('録音中… 3秒で停止します');
+        try{rec.start()}catch(e){clearTimeout(timer);reject(e);return}
+        say('録音中… 3秒で停止します');
       });
       if(!chunks.length)throw Error('音声データなし');
-      url=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||chunks[0].type}));
+      const next=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||chunks[0].type}));
+      clear();url=next;
       el('audio').src=url;el('audio').hidden=false;say('▶ で確認できます。画面を閉じると破棄します');
     }finally{stream.getTracks().forEach(t=>t.stop())}
   });

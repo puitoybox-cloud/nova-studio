@@ -9,7 +9,8 @@ permissions:
 jobs:
   landscape:
     if: startsWith(github.head_ref, 'ipad/')
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 cannot install its browsers on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -20,12 +21,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: |
-          node tools/ipad/build.cjs
-          node --test tools/ipad/test.cjs
+      - name: Build isolated iPad package
+        run: node tools/ipad/build.cjs
+      - name: Test package and archive compatibility
+        run: node --test tools/ipad/test.cjs
+      - name: Install Playwright and browser
+        run: |
           npm install --prefix /tmp/ipad-test --no-audit --no-fund playwright@1.56.1
           /tmp/ipad-test/node_modules/.bin/playwright install --with-deps ${{ matrix.browser }}
-      - run: |
+      - name: Test landscape interactions
+        run: |
           python3 -m http.server 8133 --directory NOVA-iPad --bind 127.0.0.1 &
-          trap 'kill $!' EXIT
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8133/index.html -o /dev/null
+          kill -0 "$server"
           NODE_PATH=/tmp/ipad-test/node_modules node tools/ipad/browser.cjs ${{ matrix.browser }}

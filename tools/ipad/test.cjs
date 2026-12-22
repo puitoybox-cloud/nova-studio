@@ -1,7 +1,14 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict');
+const {test,after}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
-const base=process.cwd()+'/NOVA-iPad/';
+const path=require('node:path'),os=require('node:os');
+const {execFileSync}=require('node:child_process');
+// node --test also discovers this file on fresh Mac CI checkouts. Never
+// require or overwrite a developer's existing NOVA-iPad build.
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'nova-ipad-test-'));
+after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+const base=path.join(tmp,'NOVA-iPad')+path.sep;
+execFileSync(process.execPath,[path.join(__dirname,'build.cjs'),base],{cwd:tmp});
 for(const f of ['music-studio-midi','music-studio-midi-parser','music-studio-ai-composition','music-studio'])require(base+f+'.js');
 const sketch=require(base+'sketch.js');
 test('package assets and separate database',()=>{
@@ -92,6 +99,23 @@ test('Japanese arrangement preserves lead and rejects ambiguity',()=>{
   assert(b[1].notes.at(-1).velocity>a[1].notes.at(-1).velocity);
   assert.throws(()=>sketch(1,'いい感じに'));
 });
+test('Japanese full-width B, punctuation and repetition preserve all five results',()=>{
+  for(let i=0;i<5;i++){
+    const expected=sketch(i,'Bメロは静かに。サビは豪華に');
+    assert.deepEqual(sketch(i,'Ｂメロ を 静かに、サビは豪華に。\nサビを豪華に'),expected);
+    const before=sketch(i).midiData.tracks,only=sketch(i,'サビは静かに').midiData.tracks;
+    assert.deepEqual(before[0],only[0]);
+    const pre=tracks=>tracks.map(t=>t.notes.filter(n=>n.startTick<8*1920));
+    assert.deepEqual(pre(before),pre(only));
+    assert(only[3].notes.length<before[3].notes.length);
+  }
+});
+test('conflicting section requests are rejected before the next valid attempt',()=>{
+  assert.throws(()=>sketch(1,'サビは豪華に、サビを静かに'),/サビの指示が矛盾/);
+  assert.throws(()=>sketch(1,'Ｂメロは静かに。Bメロを豪華に'),/Bメロの指示が矛盾/);
+  assert.throws(()=>sketch(1,'、。'));
+  assert.equal(sketch(1,'サビは豪華に').midiData.tracks.length,4);
+});
 test('vocal worklet captures 3s of synthetic input; pause excludes samples',()=>{
   const messages=[];let Processor;
   vm.runInNewContext(fs.readFileSync(base+'music-studio-vocal-worklet.js','utf8'),{
@@ -103,4 +127,51 @@ test('vocal worklet captures 3s of synthetic input; pause excludes samples',()=>
   for(let i=1;i<1125;i++)w.process(input);
   send('stop');assert.equal(messages.at(-1).frames,144000);
   assert.equal(messages.filter(m=>m.type==='pcm').reduce((n,m)=>n+m.samples.length,0),144000);
+});
+test('failed microphone retry preserves the last recording and releases tracks',async()=>{
+  const el=new Map(),events={},revoked=[];
+  let stopped=0,capture=0;
+  const get=key=>{
+    if(!el.has(key))el.set(key,{pause(){},removeAttribute(attr){delete this[attr]}});
+    return el.get(key);
+  };
+  const dialog={
+    querySelector:get,querySelectorAll:()=>[get('#mic'),get('#direction')],
+    showModal(){},addEventListener:(type,handler)=>events[type]=handler
+  };
+  const stream={getTracks:()=>[{stop(){stopped++}}]};
+  class MediaRecorder{
+    start(){
+      if(capture===3)throw Error('start failed');
+      this.ondataavailable({data:new Blob(['trial'])});
+      this.onstop();
+    }
+  }
+  const globals={
+    Blob,window:{addEventListener(){},MediaRecorder},MediaRecorder,
+    URL:{createObjectURL:()=>'blob:'+capture,revokeObjectURL:url=>revoked.push(url)},
+    setTimeout,clearTimeout,document:{createElement:()=>dialog,body:{append(){}}},
+    MusicStudio:{DB_NAME:'nova-ipad-trial-01',state:{}},
+    innerWidth:1024,innerHeight:680,isSecureContext:true,navigator:{mediaDevices:{
+      async getUserMedia(){
+        if(++capture===2)throw Object.assign(Error(),{name:'NotAllowedError'});
+        return stream;
+      }
+    }}
+  };
+  await vm.runInNewContext(fs.readFileSync(base+'trial.js','utf8'),globals);
+  const mic=get('#mic'),audio=get('audio');
+  await mic.onclick();
+  assert.equal(audio.src,'blob:1');
+  await mic.onclick();
+  assert.match(get('#result').textContent,/マイクの使用/);
+  assert.equal(mic.disabled,false);
+  await mic.onclick();
+  assert.equal(audio.src,'blob:1');assert.equal(audio.hidden,false);
+  assert.deepEqual(revoked,[]);assert.equal(stopped,2);
+  await mic.onclick();
+  assert.equal(audio.src,'blob:4');assert.equal(stopped,3);
+  assert.deepEqual(revoked,['blob:1']);
+  events.close();
+  assert.deepEqual(revoked,['blob:1','blob:4']);assert.equal(audio.hidden,true);
 });
