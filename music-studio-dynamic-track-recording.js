@@ -20,7 +20,8 @@
 
   function shortcutTargetBlocked(event){
     const raw=event?.target,target=raw?.nodeType===3?raw.parentElement:raw;
-    return Boolean(target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))
+    const blocked=node=>node?.isContentEditable||node?.closest?.('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])');
+    return Boolean(event?.defaultPrevented||blocked(target)||blocked(root.document?.activeElement)||event?.composedPath?.().some(blocked))
   }
 
   function transportShortcut(event){

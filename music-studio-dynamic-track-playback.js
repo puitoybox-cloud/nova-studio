@@ -64,6 +64,8 @@
 
   function setPlayhead(session,tick){
     if(!session)return;session.playheadTick=Math.max(0,Number(tick)||0);
+    const position=root.document?.querySelector?.('[data-music-transport-position]');
+    if(position)position.textContent=Math.round(session.playheadTick)+' tick';
     const line=root.document?.querySelector?.('.music-playhead'),total=timelineTicks(session);
     if(line&&total>0)line.style.left=`${Math.min(100,session.playheadTick/total*100)}%`
   }
@@ -120,7 +122,11 @@
       audio.playing=result.ok&&result.noteCount>0;audio.transport={...transport,playing:audio.playing,currentTick:startTick,playbackStartOrigin:result.playbackStart,activePlaybackTrackIds:activeIds};audio.status=audio.playing?(looping?(activeIds.length>1?'External Tracksループ再生中':'External Trackループ再生中'):(activeIds.length>1?'External Tracks再生中':'External Track再生中')):'この範囲に再生できるノートがありません';enhancePlaybackUi(api);
       if(!audio.playing)return result;
       const duration=looping?(result.timelineDurationSeconds??Math.max(1,endTick-startTick)*(result.secondsPerTick||0))*1000:result.durationMs;
-      audio.playbackTimer=root.setTimeout?.(()=>{if(request!==audio.playRequest)return;if(loop.enabled)schedule(loop.start,loop.end,true);else stopExternalPlayback(api)},Math.max(1,Number(duration)||1))??null;
+      audio.playbackTimer=root.setTimeout?.(()=>{if(request!==audio.playRequest)return;if(loop.enabled&&session===api.state.midiEditor){
+        if(audio.playbackFrame!=null)root.cancelAnimationFrame?.(audio.playbackFrame);
+        setPlayhead(session,loop.start);
+        schedule(loop.start,loop.end,true);
+      }else stopExternalPlayback(api)},Math.max(1,Number(duration)||1))??null;
       startPlayhead(session,result,request,audio);return result
     };
     return schedule(initial,Math.min(loop.enabled?loop.end:total,total),false)
@@ -141,7 +147,11 @@
       return playExternalTrack(api,core)
     };
     if(typeof originalShortcut==='function')api.editorHandleShortcut=function(event,...args){
-      if(currentExternalSelection(api)&&(event?.key===' '||event?.key==='Spacebar')){event?.preventDefault?.();api.editorToggleMelodyPlayback();return true}
+      if(event?.key==='Escape')return originalShortcut.call(this,event,...args);
+      const blocked=node=>node?.isContentEditable||node?.closest?.('input,textarea,select,[role="textbox"],[contenteditable]:not([contenteditable="false"])');
+      if(event?.defaultPrevented||event?.isComposing||event?.repeat||blocked(event?.target)||blocked(root.document?.activeElement)||event?.composedPath?.().some(blocked))return false;
+      if(event?.target?.closest?.('button,summary,a[href]')&&[' ','Spacebar'].includes(event?.key))return false;
+      if(event&&currentExternalSelection(api)&&!event.metaKey&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&(event?.key===' '||event?.key==='Spacebar')){event?.preventDefault?.();api.editorToggleMelodyPlayback();return true}
       return originalShortcut.call(this,event,...args)
     };
     const run=()=>enhancePlaybackUi(api);run();
