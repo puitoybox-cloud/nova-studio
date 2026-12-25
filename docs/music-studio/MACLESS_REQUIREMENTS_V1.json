@@ -27,7 +27,8 @@
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
       "86227181fce006dd370f62ad443636a5ffb4c80c",
-      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3"
+      "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "music-studio-auto-finish.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -41,7 +42,10 @@
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
     ],
-    "music-studio-midi-parser.js": "c4485e8c5477810703072b5da0aa092ef476e510",
+    "music-studio-midi-parser.js": [
+      "c4485e8c5477810703072b5da0aa092ef476e510",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
+    ],
     "music-studio-midi.js": "8871933c41a63a68c2f9035475480b25424ea255",
     "music-studio.html": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -64,7 +68,8 @@
       "0071ed518e5706dd20f2016938bb6726aa5f7a6b",
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
       "5c4613e8e89f35278c13265648657381955359cd",
-      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266"
+      "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -94,13 +99,15 @@
       "0e9ebfb8ce64ee1489a15246ef4f9ead7c962799",
       "5c4613e8e89f35278c13265648657381955359cd",
       "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
-      "d6176c79f7f872819a36248f61f4fc0b664e3fde"
+      "d6176c79f7f872819a36248f61f4fc0b664e3fde",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
       "5723a400ef9c7bd3fa1d4ce549ba1c8c5d0cc94f",
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
-      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
+      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "music-studio-ai-assistant-panel.js": [
       "26faf61600c2fcb0fd58b96edbbeeee7ce62e315",
@@ -116,7 +123,8 @@
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
       "557dfa660e3d1099c0a4c921734507ac5fae4a88",
       "f3e9546692bc4adf66c67999138c8d9e62f7a9dd",
-      "d6176c79f7f872819a36248f61f4fc0b664e3fde"
+      "d6176c79f7f872819a36248f61f4fc0b664e3fde",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "music-studio-ai-candidate-preview.js": [
       "02a9f411c26c4b0719f65b56c0e33a6010dd4eef",
@@ -140,7 +148,8 @@
       "5723a400ef9c7bd3fa1d4ce549ba1c8c5d0cc94f",
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "fb9a6d21341bd417d5b0252b51455512d925e5f8"
+      "fb9a6d21341bd417d5b0252b51455512d925e5f8",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "scripts/music-final-export-browser.js": [
       "fb7d426e74f5e9fb946503b511a8c04a8d7b0507",
@@ -167,7 +176,8 @@
     ],
     "tests/music-studio-pcm-mix.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
     "tests/music-studio-logic-pro.test.js": [
-      "6b4a463fbf2944f0969986b12d63df2445bc670a"
+      "6b4a463fbf2944f0969986b12d63df2445bc670a",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "tests/music-studio-score-vocal-return.test.js": [
       "6b4a463fbf2944f0969986b12d63df2445bc670a",
@@ -196,15 +206,18 @@
     ],
     "tests/music-studio-external-song-import.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "fb9a6d21341bd417d5b0252b51455512d925e5f8"
+      "fb9a6d21341bd417d5b0252b51455512d925e5f8",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "tests/music-studio-home.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "fb9a6d21341bd417d5b0252b51455512d925e5f8"
+      "fb9a6d21341bd417d5b0252b51455512d925e5f8",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "tests/music-studio-ipad-touch.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "fb9a6d21341bd417d5b0252b51455512d925e5f8"
+      "fb9a6d21341bd417d5b0252b51455512d925e5f8",
+      "a8e240b1d513221df00e9578b47aaed1f779456c"
     ],
     "tools/music-audio-pipeline/server.py": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
@@ -288,7 +301,11 @@
     "scripts/music-conditional-keyboard-browser.js": [
       "b375e8bad18f9aacf141ddaec8855cc83cefa4c2"
     ],
-    "tools/music-local-generation/planner_selection.py": "0a8ac719906012c50590149dfb0db934326f0d6c"
+    "tools/music-local-generation/planner_selection.py": "0a8ac719906012c50590149dfb0db934326f0d6c",
+    "music-studio-dynamic-track-playback.js": "a8e240b1d513221df00e9578b47aaed1f779456c",
+    "music-studio-dynamic-track-recording.js": "a8e240b1d513221df00e9578b47aaed1f779456c",
+    "tests/music-ai-landscape-focus.test.js": "a8e240b1d513221df00e9578b47aaed1f779456c",
+    "tests/music-studio-dynamic-track-playback.test.js": "a8e240b1d513221df00e9578b47aaed1f779456c"
   },
   "requirements": [
     {
