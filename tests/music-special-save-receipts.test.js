@@ -182,3 +182,33 @@ test('checkpoint adoption after a lost commit acknowledgement records one operat
  assert.equal(saved.specialSaveReceipts.at(-1).entryId,saved.songVersions.operations[0].id);
  assert.equal(new Set(saved.specialSaveReceipts.map(x=>x.id)).size,2);
 });
+
+
+test('finished copy retains receipts for the full copied ledger, including its checkpoint and later session/day entries',async()=>{
+ const {app,repo}=fixture();
+ const id='receipts-song';
+ await assertSaved(await app.productionSessionSave(id,'start','Session'),repo);
+ const finished=await assertSaved(await app.versionSave(id,'Finished',{kind:'finished'}),repo);
+ const checkpoint=finished.songVersions.checkpoints.at(-1);
+ await assertSaved(await app.productionDaySave(id,'2026-12-26','After finished version'),repo);
+ const source=await assertSaved(await app.productionSessionSave(id,'finish','End'),repo);
+ const original=JSON.stringify(source);
+ const result=await app.finishedOpen(id,checkpoint.id);
+ assert.equal(result.ok,true,result.error);
+ const copy=await repo.get(result.project.projectId);
+ assert.deepEqual(receipts(copy).slice(0,-1),receipts(source),'every retained source ledger entry must retain its original receipt');
+ assert.equal(copy.specialSaveReceipts.at(-1).entryId,checkpoint.id);
+ assert.equal(copy.specialSaveReceipts.at(-1).action,'finished-fork');
+ assert.deepEqual(plain(copy.songVersions.days),plain(source.songVersions.days));
+ assert.deepEqual(plain(copy.songVersions.sessions),plain(source.songVersions.sessions));
+ assert.equal(JSON.stringify(await repo.get(id)),original);
+ assert.equal(app.validateProject(copy).valid,true);
+ const restarted=runtime();restarted.setRepository(repo);restarted.state.projects=await repo.list();
+ assert.deepEqual(receipts(restarted.state.projects.find(p=>p.projectId===copy.projectId)),receipts(copy));
+ const destination=runtime();destination.setRepository(destination.memoryRepository());
+ const restore=await destination.restoreBackup(restarted.backupObject(),{settings:false});
+ assert.equal(restore.ok,true,restore.message);
+ const restored=destination.state.projects.find(p=>p.songVersions?.fork?.checkpointId===checkpoint.id);
+ assert.ok(restored);
+ assert.deepEqual(receipts(restored),receipts(copy));
+});

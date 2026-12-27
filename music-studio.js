@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.287';
+  const ASSET_VERSION='1.4.288';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -525,6 +525,10 @@
   function finishedFork(p,checkpointId){
     const c=finishedVersions(p).find(c=>c.id===checkpointId);if(!c)throw Error('finished-version-not-found');
     const next={...clone(c.snapshot),songVersions:versionLedger(p),projectId:uuid(),projectName:(c.snapshot.projectName+'（完成版から編集）').slice(0,200),createdAt:now(),updatedAt:now(),revision:p.revision};
+    // The fork inherits the current production ledger, not just the old
+    // checkpoint's content. Keep matching receipt IDs, including the finished
+    // checkpoint receipt (created after its immutable snapshot) and later days.
+    if(p.specialSaveReceipts!==undefined)next.specialSaveReceipts=clone(p.specialSaveReceipts);
     next.songVersions.fork={sourceProjectId:p.projectId,checkpointId:c.id,createdAt:now()};
     // Sessions belong to the source work. Retain its records, closing the copied
     // active record at the fork without changing the source's open session.

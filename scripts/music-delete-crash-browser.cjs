@@ -2650,7 +2650,11 @@ test('finished copy and acknowledgement survive both SIGKILL boundaries without 
    const check=async task=>{const r=await task;if(!r.ok)throw Error(r.error);return r};
    await check(app.productionSessionSave(id,'start','Session'));
    await check(app.productionDaySave(id,'2026-12-22','Daily'));
+   app.pcmOpen(id);
+   const wav=new File([app.vocalWav([Float32Array.from({length:800},(_,i)=>(i%19-9)/100)],8000).blob],'finished-fixture.wav',{type:'audio/wav'});
+   await check(app.pcmImportLongFile(wav,id));
    const song=await check(app.versionSave(id,'Final',{kind:'finished'}));
+   await check(app.productionDaySave(id,'2026-12-26','After final'));
    return song.project.songVersions.checkpoints[0].id;
   },id);
   const before=await snapshot(page);
@@ -2691,6 +2695,10 @@ test('finished copy and acknowledgement survive both SIGKILL boundaries without 
   assert.equal(copy.songVersions.days[0].sessionId,copy.songVersions.sessions[0].id);
   assert.ok(copy.songVersions.sessions[0].endedAt);
   assert.deepEqual(committed.projects.find(p=>p.projectId===id),before.projects[0]);
+  assert.deepEqual(copy.specialSaveReceipts.slice(0,-1),before.projects[0].specialSaveReceipts);
+  assert.equal(copy.specialSaveReceipts.at(-1).action,'finished-fork');
+  assert.equal(copy.specialSaveReceipts.at(-1).entryId,checkpoint);
+  assert.deepEqual(copy.songVersions.days,before.projects[0].songVersions.days);
   const retry=await page.evaluate(async({id,checkpoint})=>{
    await app.refresh();return app.finishedOpen(id,checkpoint);
   },{id,checkpoint});
@@ -2699,6 +2707,36 @@ test('finished copy and acknowledgement survive both SIGKILL boundaries without 
   const after=await snapshot(page);
   assert.deepEqual(after.projects,committed.projects);
   assert.deepEqual(after.settings,before.settings);
+  // After acknowledging, another intentional open must create a new copy;
+  // the first copy's history and audio must remain intact.
+  const again=await page.evaluate(async({id,checkpoint})=>{
+   await app.refresh();return app.finishedOpen(id,checkpoint);
+  },{id,checkpoint});
+  assert.equal(again.ok,true,again.error);
+  assert.notEqual(again.project.projectId,copy.projectId);
+  const beforeArchive=await snapshot(page);
+  assert.equal(beforeArchive.projects.length,3);
+  assert.deepEqual(beforeArchive.projects.find(p=>p.projectId===copy.projectId),copy);
+  assert.deepEqual(beforeArchive.projects.find(p=>p.projectId===id),before.projects[0]);
+  const archive=await page.evaluate(async({id,copyId})=>{
+   await app.refresh();
+   const source=await repo.get(id),copy=await repo.get(copyId);
+   const receipt=copy.specialSaveReceipts.at(-1).id;
+   const restored=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+   if(!restored.ok)throw Error(restored.error);
+   const recovered=restored.projects.find(p=>p.specialSaveReceipts?.at(-1)?.id===receipt);
+   if(!recovered)throw Error('finished copy receipt missing after Archive restore');
+   const hash=async p=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await (await app.pcmLoadLongWav(p.projectId,p.longWavAssets[0].id)).arrayBuffer())));
+   return {source:await hash(source),copy:await hash(copy),restored:await hash(recovered),receipts:recovered.specialSaveReceipts,days:recovered.songVersions.days,sessions:recovered.songVersions.sessions,different:recovered.projectId!==copyId,restoreReceipt:recovered.productionHistory.at(-1)};
+  },{id,copyId:copy.projectId});
+  assert.deepEqual(archive.source,archive.copy);
+  assert.deepEqual(archive.copy,archive.restored);
+  assert.deepEqual(archive.receipts,copy.specialSaveReceipts);
+  assert.deepEqual(archive.days,copy.songVersions.days);
+  assert.deepEqual(archive.sessions,copy.songVersions.sessions);
+  assert.ok(archive.different);
+  assert.equal(archive.restoreReceipt.type,'archive-restore');
+  assert.equal(archive.restoreReceipt.sourceProjectId,copy.projectId);
  }finally{
   await stop();fs.rmSync(dir,{recursive:true,force:true});
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
