@@ -33,6 +33,7 @@ async function exercise({id,action,phase}){
    return app['pcmUndoRedo'+(kind==='Gain'?'':kind)](id,direction==='undo'?-1:1);
   }
   switch(action){
+   case 'checkpoint-undo':case 'checkpoint-redo':return app.versionUndoRedo(id,action==='checkpoint-undo'?-1:1);
    case 'reference-add':case 'reference-replace':
     return app.retainReferenceFile(id,'fileReferences',action==='reference-add'?-1:0,
      new File(['歌詞の原稿'],'lyrics.txt',{type:'text/plain'}));
@@ -87,7 +88,7 @@ async function exercise({id,action,phase}){
 module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
  const histories=['Gain','Eq','Spatial','Compressor'].flatMap(kind=>['undo','redo'].map(d=>'pcm-history-'+kind+'-'+d));
  for(const action of ['pcm-recipe','pcm-version','pcm-long-version','pcm-long-undo','pcm-long-redo',...histories,'pcm-import','material-capture','material-import','comp-add','comp-remove','comp-move','comp-fade','comp-undo','comp-redo',
-  'take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
+  'checkpoint-undo','checkpoint-redo','take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
   test('special history '+action+' keeps one edit through both SIGKILL boundaries and Archive',{timeout:90000},async()=>{
    const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='history';
    try{
@@ -134,6 +135,20 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
        if(direction==='redo')song=app[prefix+'History'](song,asset,-1);
        await repo.put(song);await app.refresh();
       }
+      if(action.startsWith('checkpoint-')){
+       await check(app.versionSave(id,'A'));
+       for(const note of ['B','C']){
+        const song=await repo.get(id);song.productionNotes=note;song.revision++;
+        await repo.put(song);await app.refresh();
+        if(note==='B')await check(app.versionSave(id,'B'));
+       }
+       const checkpoints=(await repo.get(id)).songVersions.checkpoints;
+       for(const c of [...checkpoints].reverse()){
+        await check(app.versionPreview(id,c.id,['notes']));
+        await check(app.versionApply(id));
+       }
+       if(action==='checkpoint-redo')for(let i=0;i<2;i++)await check(app.versionUndoRedo(id,-1));
+      }
       if(action==='material-import')await check(app.materialCapture(id,{name:'Lead',startTick:0,endTick:240}));
       if(action==='comp-redo')await check(app.vocalCompEdit(id,null,-1));
       if(action==='take-redo')await check(app.vocalEdit(id,first.id,null,-1));
@@ -153,10 +168,16 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
     const stored=await read(),v=stored.songVersions,edit=v.edits.at(-1);
     assert.equal(stored.revision,original.revision+1);
     assert.equal(v.edits.length,original.songVersions.edits.length+1);
+    if(action.startsWith('checkpoint-')){
+     assert.equal(original.songVersions.path.length,2);assert.equal(v.cursor,1);
+     assert.equal(stored.productionNotes,'B');
+     assert.deepEqual(v.operations,original.songVersions.operations);
+     assert.equal(stored.specialSaveReceipts.filter(r=>r.action===action).length,1);
+    }
     assert.deepEqual(v.edits.slice(0,-1),original.songVersions.edits);
     assert.equal(edit.sessionId,v.sessions[0].id);
     if(action.startsWith('material'))assert.equal(stored.productionHistory.at(-1).editId,edit.id);
-    assert.equal(edit.source,action.startsWith('material')?'material-library':(action.startsWith('reference')||action.startsWith('pcm'))?'audio-editor':'vocal-editor');
+    assert.equal(edit.source,action.startsWith('checkpoint-')?'checkpoint-history':action.startsWith('material')?'material-library':(action.startsWith('reference')||action.startsWith('pcm'))?'audio-editor':'vocal-editor');
     assert.deepEqual(v.days,original.songVersions.days);
     assert.deepEqual(v.sessions,original.songVersions.sessions);
     const durable=await snapshot(page);
@@ -174,7 +195,23 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
       const wavs=[];
       for(const a of p.longWavAssets)wavs.push(Array.from(new Uint8Array(await (await app.pcmLoadLongWav(p.projectId,a.id)).arrayBuffer())));
       const original=p.fileReferences?.length?await (await app.loadReferenceFile(p.projectId,'fileReferences',0)).blob.text():null;
-      return {wavs,original,pcm:p.pcmMix,materials:p.materialLibrary,versions:p.songVersions,comp:p.vocalComp,profiles:p.vocalInputProfiles,
+      // Restoring a complete Archive deliberately assigns new project and WAV IDs.
+      // Compare the checkpoint ledger and relevant content independently of those IDs,
+      // and explicitly verify that every snapshot is rebound to the restored owner.
+      const snapshotContent=s=>{
+       if(s.projectId!==p.projectId||s.projectName!==p.projectName)throw Error('checkpoint-snapshot-owner-not-rebound');
+       const assets=(s.longWavAssets||[]).map(({id,...asset})=>{
+        const index=p.longWavAssets.findIndex(a=>a.id===id);
+        if(index<0||JSON.stringify(p.longWavAssets[index].hashes)!==JSON.stringify(asset.hashes))throw Error('checkpoint-snapshot-wav-not-rebound');
+        return {index,...asset};
+       });
+       return {revision:s.revision,notes:s.productionNotes,midi:s.midiData,lyrics:s.syllableAssignments,assets,
+        selected:(s.longWavAssets||[]).findIndex(a=>a.id===s.vocalWorkspace?.selectedAssetId),receipts:s.specialSaveReceipts};
+      };
+      const v=p.songVersions,versions={...v,
+       checkpoints:v.checkpoints.map(({snapshot,...c})=>({...c,snapshot:snapshotContent(snapshot)})),
+       operations:v.operations.map(({before,after,...o})=>({...o,before:snapshotContent(before),after:snapshotContent(after)}))};
+      return {wavs,original,pcm:p.pcmMix,materials:p.materialLibrary,versions,receipts:p.specialSaveReceipts,comp:p.vocalComp,profiles:p.vocalInputProfiles,
        takes:p.longWavAssets.map(a=>[a.name,a.vocalTake,a.mixVersions,a.mixHistory]),selection:p.longWavAssets.findIndex(a=>a.id===p.vocalWorkspace.selectedAssetId)};
      };
      return {different:source.projectId!==copy.projectId,a:await inspect(source),b:await inspect(copy)};
