@@ -153,3 +153,53 @@ test('finished snapshots cannot be rewritten or removed through repository write
  await f.repo.compareAndPut(next,baseline);assert.equal((await f.repo.get('song')).productionNotes,next.productionNotes);
  assert.deepEqual(plain((await f.repo.get('song')).songVersions.checkpoints),plain(original.songVersions.checkpoints));
 });
+
+test('a durable but unacknowledged checkpoint Undo/Redo retries exactly once across restart, with adjacent history entries',async()=>{
+ const f=fixture(),{repo}=f;let {a}=f;
+ const pending=new Map(),put=repo.compareAndPut.bind(repo);let loseReply=false,stale=false;
+ repo.pendingEdit=async id=>pending.get(id);
+ repo.acknowledgeEdit=async id=>pending.delete(id);
+ repo.compareAndPut=async(item,baseline,guard,marker)=>{
+   const result=await put(item,baseline,guard);
+   if(marker)pending.set(marker.editId,plain(marker));
+   if(loseReply){stale=true;loseReply=false}
+   return result;
+ };
+ assert.equal((await a.productionSessionSave('song','start','Session')).ok,true);
+ assert.equal((await a.versionSave('song','A')).ok,true);
+ await edit(f,p=>p.productionNotes='B');
+ assert.equal((await a.versionSave('song','B')).ok,true);
+ await edit(f,p=>p.productionNotes='C');
+ let p=await repo.get('song');
+ for(const checkpoint of [...p.songVersions.checkpoints].reverse()){
+   assert.equal(a.versionPreview('song',checkpoint.id,['notes']).ok,true);
+   assert.equal((await a.versionApply('song')).ok,true);
+ }
+ assert.equal((await repo.get('song')).songVersions.cursor,2);
+ async function restart(){
+   a=fixture().a;a.setRepository(repo);a.state.projects=await repo.list();a.state.loaded=true;
+   stale=false;
+ }
+ async function round(direction,expectedCursor,expectedNotes){
+   loseReply=true;
+   const interrupted=await a.versionUndoRedo('song',direction,{reason:()=>stale});
+   assert.equal(interrupted.ok,true,interrupted.error);assert.equal(interrupted.refreshPending,true);
+   const saved=await repo.get('song');
+   assert.equal(saved.songVersions.cursor,expectedCursor);assert.equal(saved.productionNotes,expectedNotes);
+   assert.equal(pending.size,1);
+   await restart();
+   const retried=await a.versionUndoRedo('song',direction);
+   assert.equal(retried.ok,true,retried.error);assert.equal(retried.alreadySaved,true);
+   assert.deepEqual(plain(await repo.get('song')),plain(saved));assert.equal(pending.size,0);
+   const intended=await a.versionUndoRedo('song',direction);
+   assert.equal(intended.ok,true,intended.error);
+   assert.equal((await repo.get('song')).songVersions.cursor,expectedCursor+direction);
+   assert.equal(pending.size,0);
+ }
+ await round(-1,1,'B');
+ await round(1,1,'B');
+ p=await repo.get('song');assert.equal(p.productionNotes,'before');assert.equal(p.songVersions.cursor,2);
+ assert.equal(p.specialSaveReceipts.filter(r=>r.action==='checkpoint-undo').length,2);
+ assert.equal(p.specialSaveReceipts.filter(r=>r.action==='checkpoint-redo').length,2);
+ assert.equal(a.validateProject(p).valid,true);
+});

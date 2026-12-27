@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.288';
+  const ASSET_VERSION='1.4.289';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -416,6 +416,30 @@
     return hashes.join('');
   }
 
+  // Undo/redo is relative to the current cursor, so blindly repeating a
+  // durable operation after a lost acknowledgement can move a second entry.
+  // Bind the pending acknowledgement to the exact operation and result.
+  async function prepareCheckpointStep(target,p,direction,guard){
+    if(![-1,1].includes(direction))throw Error('checkpoint-history-direction');
+    const action=direction<0?'checkpoint-undo':'checkpoint-redo';
+    if(!tracksPendingEdits(target))return {project:versionStep(p,direction)};
+    const marker=await pendingProductionEdit(target,p,'checkpoint-history',action,guard);
+    const resultProof=async project=>{
+      const v=project.songVersions,operationId=v.path[v.cursor-(direction>0?1:0)];
+      return {cursor:v.cursor,operationId,resultKey:await editSignature([versionContent(project),v.cursor,operationId],guard)};
+    };
+    if(marker){
+      const proof=await resultProof(p);
+      const receipt=p.specialSaveReceipts?.findLast(r=>r.action===action&&r.entryId===marker.operationId);
+      const edit=p.songVersions.edits?.find(e=>e.id===marker.editId);
+      if(!receipt||!edit||receipt.revision!==edit.revision||marker.cursor!==proof.cursor||
+         marker.operationId!==proof.operationId||marker.resultKey!==proof.resultKey)throw Error('checkpoint-history-pending-conflict');
+      return {recovered:true,marker};
+    }
+    const project=versionStep(p,direction);
+    return {project,marker:productionEditReceipt(project,action,await resultProof(project))};
+  }
+
   // Only unresolved copies get a device-local marker. Archive copies retain
   // the historical receipt, but never inherit a pending action on this device.
   async function finishedCopyRecovery(target,source,checkpointId,guard){
@@ -445,7 +469,7 @@
       guard();if(!p||!target.compareAndPut)throw Error('checkpoint-atomic-storage-required');
       const openSession=entry=>entry.songVersions?.sessions?.find(session=>!session.endedAt);
       const retryEntry=options.retryEntry?.(p);
-      const logic=options.logicAction?await prepareLogicInstrumentChange(target,p,change,options,guard):null;
+      const logic=options.logicAction?await prepareLogicInstrumentChange(target,p,change,options,guard):options.checkpointDirection!==undefined?await prepareCheckpointStep(target,p,options.checkpointDirection,guard):null;
       guard();
       const alreadySaved=logic?.recovered||retryEntry&&p.specialSaveReceipts?.some(receipt=>
         receipt.sourceProjectId===id&&receipt.action===options.receiptAction&&
@@ -654,7 +678,7 @@
     finally{versionPanel.busy=false;requestPaint()}
   }
   async function versionApply(id,options){const preview=versionPanel.preview,proof=preview&&versionProof.get(preview);return versionCommit(id,p=>{if(!proof||preview.projectId!==id||proof.baseline!==JSON.stringify(p)||proof.proof!==JSON.stringify(preview))throw Error('checkpoint-preview-stale');return clone(proof.next)},{...options,receiptAction:'checkpoint-adopt'})}
-  async function versionUndoRedo(id,direction,options){return versionCommit(id,p=>versionStep(p,direction),{...options,receiptAction:direction<0?'checkpoint-undo':'checkpoint-redo'})}
+  async function versionUndoRedo(id,direction,options){return versionCommit(id,p=>versionStep(p,direction),{...options,checkpointDirection:direction,receiptAction:direction<0?'checkpoint-undo':'checkpoint-redo'})}
   function versionCaptureChanged(event,id){const f=event.currentTarget;return versionPanel.captureDraft={projectId:id,name:f.elements.checkpointName.value,kind:f.elements.checkpointKind?.value||'working'}}
   async function versionSubmit(event,id){event.preventDefault();const draft=versionCaptureChanged(event,id),result=await versionSave(id,draft.name,{kind:draft.kind});if(result.ok&&!result.refreshPending&&versionPanel.captureDraft===draft){versionPanel.captureDraft=null;requestPaint()}return result}
   function versionScopeForm(f){return f.elements.checkpointTrack?.value?{trackId:f.elements.checkpointTrack.value,startMeasure:Number(f.elements.checkpointStart.value),endMeasure:Number(f.elements.checkpointEnd.value)}:null}
