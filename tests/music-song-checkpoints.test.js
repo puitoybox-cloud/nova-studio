@@ -203,3 +203,33 @@ test('a durable but unacknowledged checkpoint Undo/Redo retries exactly once acr
  assert.equal(p.specialSaveReceipts.filter(r=>r.action==='checkpoint-redo').length,2);
  assert.equal(a.validateProject(p).valid,true);
 });
+
+test('an audio checkpoint adoption can confirm its exact durable receipt after restart without advancing history',async()=>{
+ const f=fixture(),{repo}=f;let {a}=f;
+ const samples=Array.from({length:2400},(_,i)=>.15*Math.sin(i*.1));
+ const imported=a.pcmImport(f.p,{sampleRate:48000,channels:[samples]},'Original audio');
+ await repo.put(imported);a.state.projects=[imported];
+ assert.equal((await a.productionSessionSave('song','start','Session')).ok,true);
+ assert.equal((await a.productionDaySave('song','2026-12-28','Audio adoption')).ok,true);
+ assert.equal((await a.versionSave('song','Original audio')).ok,true);
+ const before=await repo.get('song'),id=before.songVersions.checkpoints[0].id;
+ const modified=await edit(f,p=>{p.pcmMix.assets[0].original.channels[0]=samples.map(x=>x*.5);p.midiData.tracks[0].notes[0].pitch=65});
+ const hash=async p=>Buffer.from(await webcrypto.subtle.digest('SHA-256',a.pcmEncodeWav(a.pcmRenderAsset(p.pcmMix.assets[0])))).toString('hex');
+ const originalHash=await hash(before),differentHash=await hash(modified);assert.notEqual(originalHash,differentHash);
+ assert.equal(a.versionPreview('song',id,['music','audio']).ok,true);
+ const put=repo.compareAndPut.bind(repo);let stale=false;
+ repo.compareAndPut=async(...args)=>{const r=await put(...args);stale=true;return r};
+ const committed=await a.versionApply('song',{reason:()=>stale});assert.equal(committed.ok,true,committed.error);assert.equal(committed.refreshPending,true);repo.compareAndPut=put;
+ const saved=await repo.get('song');assert.equal(await hash(saved),originalHash);assert.equal(saved.midiData.tracks[0].notes[0].pitch,60);
+ a=fixture().a;a.setRepository(repo);a.state.projects=await repo.list();a.state.loaded=true;
+ assert.equal(a.versionPreview('song',id,['music','audio']).ok,true);
+ a.versionPanel.preview.groups=['notes'];const stalePreview=await a.versionApply('song');assert.equal(stalePreview.ok,false);assert.match(stalePreview.error,/checkpoint-preview-stale/);assert.deepEqual(plain(await repo.get('song')),plain(saved));
+ assert.equal(a.versionPreview('song',id,['music','audio']).ok,true);
+ const retried=await a.versionApply('song');assert.equal(retried.ok,true,retried.error);assert.equal(retried.alreadySaved,true);
+ assert.deepEqual(plain(await repo.get('song')),plain(saved));assert.equal(await hash(await repo.get('song')),originalHash);
+ assert.equal(saved.specialSaveReceipts.filter(r=>r.action==='checkpoint-adopt').length,1);
+ assert.equal(a.versionPreview('song',id,['notes']).ok,false,'different no-change selection is not a saved adoption');
+ assert.equal((await a.versionUndoRedo('song',-1)).ok,true);assert.equal(await hash(await repo.get('song')),differentHash);
+ assert.equal((await a.versionUndoRedo('song',1)).ok,true);assert.equal(await hash(await repo.get('song')),originalHash);
+ assert.equal(a.versionPreview('song',id,['music','audio']).ok,false,'later redo is not the original adoption');
+});

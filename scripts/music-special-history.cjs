@@ -33,6 +33,11 @@ async function exercise({id,action,phase}){
    return app['pcmUndoRedo'+(kind==='Gain'?'':kind)](id,direction==='undo'?-1:1);
   }
   switch(action){
+   case 'checkpoint-adopt':{
+    const c=p.songVersions.checkpoints.at(-1),preview=app.versionPreview(id,c.id,['music','audio']);
+    if(!preview.ok)return preview;
+    return app.versionApply(id);
+   }
    case 'checkpoint-undo':case 'checkpoint-redo':return app.versionUndoRedo(id,action==='checkpoint-undo'?-1:1);
    case 'reference-add':case 'reference-replace':
     return app.retainReferenceFile(id,'fileReferences',action==='reference-add'?-1:0,
@@ -82,13 +87,13 @@ async function exercise({id,action,phase}){
  }
  const result=await submit();
  repo[method]=write;
- return {ok:result.ok,error:result.error,binaryId:result.binaryId};
+ return {ok:result.ok,error:result.error,binaryId:result.binaryId,alreadySaved:result.alreadySaved};
 }
 
 module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
  const histories=['Gain','Eq','Spatial','Compressor'].flatMap(kind=>['undo','redo'].map(d=>'pcm-history-'+kind+'-'+d));
  for(const action of ['pcm-recipe','pcm-version','pcm-long-version','pcm-long-undo','pcm-long-redo',...histories,'pcm-import','material-capture','material-import','comp-add','comp-remove','comp-move','comp-fade','comp-undo','comp-redo',
-  'checkpoint-undo','checkpoint-redo','take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
+  'checkpoint-adopt','checkpoint-undo','checkpoint-redo','take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
   test('special history '+action+' keeps one edit through both SIGKILL boundaries and Archive',{timeout:90000},async()=>{
    const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='history';
    try{
@@ -135,7 +140,15 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
        if(direction==='redo')song=app[prefix+'History'](song,asset,-1);
        await repo.put(song);await app.refresh();
       }
-      if(action.startsWith('checkpoint-')){
+      if(action==='checkpoint-adopt'){
+       const wave=app.vocalWav([Float32Array.from({length:2400},(_,i)=>.15*Math.sin(i*.1))],48000).blob;
+       const pcm=app.pcmDecodeWav(await wave.arrayBuffer());
+       await repo.put(app.pcmImport(await repo.get(id),pcm,'Checkpoint audio.wav'));await app.refresh();
+       await check(app.versionSave(id,'Original audio'));
+       const song=await repo.get(id);
+       song.pcmMix.assets[0].original.channels[0]=song.pcmMix.assets[0].original.channels[0].map(x=>x*.5);
+       song.revision++;await repo.put(song);await app.refresh();
+      }else if(action.startsWith('checkpoint-')){
        await check(app.versionSave(id,'A'));
        for(const note of ['B','C']){
         const song=await repo.get(id);song.productionNotes=note;song.revision++;
@@ -168,7 +181,14 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
     const stored=await read(),v=stored.songVersions,edit=v.edits.at(-1);
     assert.equal(stored.revision,original.revision+1);
     assert.equal(v.edits.length,original.songVersions.edits.length+1);
-    if(action.startsWith('checkpoint-')){
+    if(action==='checkpoint-adopt'){
+     const checkpoint=original.songVersions.checkpoints.at(-1);
+     assert.notDeepEqual(original.pcmMix,checkpoint.snapshot.pcmMix);
+     assert.deepEqual(stored.pcmMix,checkpoint.snapshot.pcmMix);
+     assert.equal(v.cursor,1);
+     assert.equal(stored.specialSaveReceipts.filter(r=>r.action===action).length,1);
+     assert.equal(stored.specialSaveReceipts.find(r=>r.action===action).entryId,v.path[0]);
+    }else if(action.startsWith('checkpoint-')){
      assert.equal(original.songVersions.path.length,2);assert.equal(v.cursor,1);
      assert.equal(stored.productionNotes,'B');
      assert.deepEqual(v.operations,original.songVersions.operations);
@@ -183,6 +203,7 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
     const durable=await snapshot(page);
     const retry=await page.evaluate(exercise,{id,action,phase:'retry'});
     assert.equal(retry.ok,true,retry.error);
+    if(action==='checkpoint-adopt')assert.equal(retry.alreadySaved,true);
     assert.equal((await read()).revision,stored.revision);
     assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
     if(action.startsWith('reference'))assert.equal(retry.binaryId,stored.fileReferences[0].binary.id);
@@ -205,7 +226,7 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
         if(index<0||JSON.stringify(p.longWavAssets[index].hashes)!==JSON.stringify(asset.hashes))throw Error('checkpoint-snapshot-wav-not-rebound');
         return {index,...asset};
        });
-       return {revision:s.revision,notes:s.productionNotes,midi:s.midiData,lyrics:s.syllableAssignments,assets,
+       return {revision:s.revision,notes:s.productionNotes,midi:s.midiData,lyrics:s.syllableAssignments,pcm:s.pcmMix,assets,
         selected:(s.longWavAssets||[]).findIndex(a=>a.id===s.vocalWorkspace?.selectedAssetId),receipts:s.specialSaveReceipts};
       };
       const v=p.songVersions,versions={...v,

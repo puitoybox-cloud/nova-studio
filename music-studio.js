@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.289';
+  const ASSET_VERSION='1.4.290';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -606,8 +606,24 @@
     const restorationHistory=receipts.length?`<h4>復元履歴</h4><ol>${receipts.map(event=>`<li><time>${h(event.createdAt)}</time> · ${event.type==='archive-restore'?'Full WAV Archive':'JSON'} · 復元元 ${h(event.sourceProjectId)} · r${h(event.sourceRevision)}</li>`).join('')}</ol>`:'';
     return `<section class="music-production-history" style="background:#12283a;color:#eef6ff;border:1px solid #5f7f9f;border-radius:12px;padding:12px"><h3>Production history（制作履歴・完成版）</h3><form oninput="${h(`MusicStudio.productionDraftChange(event,${id})`)}" onsubmit="${h(`MusicStudio.productionSessionSubmit(event,${id})`)}"><input type="hidden" name="sessionAction" value="${active?'finish':'start'}"><label style="color:#eef6ff">Session note（作業記録）<textarea name="sessionNote" maxlength="2000"${busy}>${h(draft.sessionNote??(active?.note||''))}</textarea></label><button${busy}>${active?'Finish session（作業を終了して記録）':'Start session（作業を開始して記録）'}</button></form><p>作業セッションは明示的に開始・終了します。終了していない記録は再Open後も保持します。日付はUTCです。</p><form onsubmit="event.preventDefault();MusicStudio.versionPanel.finishedQuery=this.elements.finishedQuery.value;MusicStudio.repaint()"><label style="color:#eef6ff">Find finished（完成曲検索）<input name="finishedQuery" maxlength="120" value="${h(versionPanel.finishedQuery||'')}"></label><button>Search（検索）</button></form><ul>${finishedVersions(p,versionPanel.finishedQuery).map(c=>`<li>${h(c.name)} · ${h(c.snapshot.songTitle||c.snapshot.projectName)} · ${h(c.createdAt)} · r${c.sourceRevision}</li>`).join('')}</ul>${finishedVersions(p).length?`<form onsubmit="${h(`MusicStudio.finishedOpenSubmit(event,${id})`)}"><label style="color:#eef6ff">Finished version（編集元の完成版）<select name="finishedId"${busy}>${finishedVersions(p).map(c=>`<option value="${h(c.id)}">${h(c.name)} · ${h(c.createdAt)}</option>`).join('')}</select></label><button${busy}>Open copy（元を保護して別曲として編集）</button></form>`:''}<ol>${(v.sessions||[]).map(e=>`<li><time>${h(e.startedAt.slice(0,10))}</time> · ${h(e.startedAt)} → ${h(e.endedAt||'Open（継続中）')} · r${e.startRevision}${e.endRevision===undefined?'':'–'+e.endRevision}<p>${h(e.note)}</p>${e.endNote?`<p>Finish（終了記録）: ${h(e.endNote)}</p>`:''}</li>`).join('')}</ol><form oninput="${h(`MusicStudio.productionDraftChange(event,${id})`)}" onsubmit="${h(`MusicStudio.productionDaySubmit(event,${id})`)}"><label style="color:#eef6ff">Day（日付）<input type="date" name="productionDay" value="${h(draft.day||'')}" required${busy}></label><label style="color:#eef6ff">Daily record（日次記録）<textarea name="productionDayNote" maxlength="2000" required${busy}>${h(draft.note||'')}</textarea></label><button${busy}>Add daily record（日次記録を追加）</button></form><ol>${(v.days||[]).slice().sort((a,b)=>a.day.localeCompare(b.day)||a.createdAt.localeCompare(b.createdAt)).map(d=>`<li><time>${h(d.day)}</time> · r${d.revision}<p>${h(d.note)}</p></li>`).join('')}</ol>${restorationHistory}</section>`;
   }
+  // An adoption that is already the exact current content is not a new
+  // operation. Recover its saved receipt only for the original selection,
+  // current history position and session, not a later Undo/Redo or other copy.
+  function savedCheckpointAdoption(p,checkpointId,groups,scope){
+    const v=p.songVersions,op=v?.operations?.find(row=>row.id===v.path[v.cursor-1]);
+    if(!op||op.checkpointId!==checkpointId||!Array.isArray(groups)||
+       JSON.stringify([...groups].sort())!==JSON.stringify([...op.groups].sort())||
+       JSON.stringify(scope||null)!==JSON.stringify(op.scope||null)||
+       versionContent(p)!==versionContent(op.after))return;
+    const session=v.sessions?.find(row=>!row.endedAt)?.id;
+    const receipt=p.specialSaveReceipts?.findLast(row=>row.action==='checkpoint-adopt'&&
+      row.entryId===op.id&&row.sourceProjectId===p.projectId&&row.sessionId===session);
+    const edit=v.edits?.findLast(row=>row.source==='checkpoint-history');
+    if(receipt&&receipt.sourceRevision===op.before.revision&&receipt.revision===op.before.revision+1&&
+       edit?.revision===receipt.revision&&edit.sessionId===session)return op;
+  }
   function versionPreview(id,checkpointId,groups,scope){
-    try{const p=state.projects.find(p=>p.projectId===id);if(!p)throw Error('checkpoint-project-missing');const next=versionCompose(p,checkpointId,groups,scope),preview={projectId:id,checkpointId,groups:clone(groups),...(scope?{scope:clone(scope),impact:versionRangeCompose(p,p.songVersions.checkpoints.find(c=>c.id===checkpointId).snapshot,scope).impact}:{}),comparison:versionCompare(p,checkpointId)};versionPanel.draft={projectId:id,checkpointId,groups:clone(groups),scope:scope?clone(scope):null};versionProof.set(preview,{baseline:JSON.stringify(p),next,proof:JSON.stringify(preview)});versionPanel.preview=preview;versionPanel.message='Compare（変更範囲を確認して採用してください）';requestPaint();return{ok:true,preview}}
+    try{const p=state.projects.find(p=>p.projectId===id);if(!p)throw Error('checkpoint-project-missing');let next,recovered;try{next=versionCompose(p,checkpointId,groups,scope)}catch(e){if(e.message!=='checkpoint-no-changes'||!(recovered=savedCheckpointAdoption(p,checkpointId,groups,scope)))throw e;next=p}const preview={projectId:id,checkpointId,groups:clone(groups),...(scope?{scope:clone(scope),impact:versionRangeCompose(p,p.songVersions.checkpoints.find(c=>c.id===checkpointId).snapshot,scope).impact}:{}),comparison:versionCompare(p,checkpointId)};versionPanel.draft={projectId:id,checkpointId,groups:clone(groups),scope:scope?clone(scope):null};versionProof.set(preview,{baseline:JSON.stringify(p),next,proof:JSON.stringify(preview),recoveredId:recovered?.id});versionPanel.preview=preview;versionPanel.message=recovered?'Compare（同じ採用の保存記録があります。採用操作で履歴と音源を照合します）':'Compare（変更範囲を確認して採用してください）';requestPaint();return{ok:true,preview}}
     catch(e){versionPanel.preview=null;versionPanel.message=e.message;requestPaint();return{ok:false,error:e.message}}
   }
   // Render the authenticated comparison snapshots without publishing audio or edits.
@@ -677,7 +693,18 @@
     }catch(e){if(finalExport.audio===audio)finalStop();versionPanel.message=e.message;return{ok:false,error:e.message}}
     finally{versionPanel.busy=false;requestPaint()}
   }
-  async function versionApply(id,options){const preview=versionPanel.preview,proof=preview&&versionProof.get(preview);return versionCommit(id,p=>{if(!proof||preview.projectId!==id||proof.baseline!==JSON.stringify(p)||proof.proof!==JSON.stringify(preview))throw Error('checkpoint-preview-stale');return clone(proof.next)},{...options,receiptAction:'checkpoint-adopt'})}
+  async function versionApply(id,options){
+    const preview=versionPanel.preview,proof=preview&&versionProof.get(preview);
+    const confirm=p=>{if(!proof||preview.projectId!==id||proof.baseline!==JSON.stringify(p)||proof.proof!==JSON.stringify(preview))throw Error('checkpoint-preview-stale')};
+    return versionCommit(id,p=>{confirm(p);if(proof.recoveredId)throw Error('checkpoint-receipt-stale');return clone(proof.next)},{
+      ...options,receiptAction:'checkpoint-adopt',retryEntry(p){
+        confirm(p);if(!proof.recoveredId)return;
+        const saved=savedCheckpointAdoption(p,preview.checkpointId,preview.groups,preview.scope);
+        if(saved?.id!==proof.recoveredId)throw Error('checkpoint-receipt-stale');
+        return saved;
+      }
+    });
+  }
   async function versionUndoRedo(id,direction,options){return versionCommit(id,p=>versionStep(p,direction),{...options,checkpointDirection:direction,receiptAction:direction<0?'checkpoint-undo':'checkpoint-redo'})}
   function versionCaptureChanged(event,id){const f=event.currentTarget;return versionPanel.captureDraft={projectId:id,name:f.elements.checkpointName.value,kind:f.elements.checkpointKind?.value||'working'}}
   async function versionSubmit(event,id){event.preventDefault();const draft=versionCaptureChanged(event,id),result=await versionSave(id,draft.name,{kind:draft.kind});if(result.ok&&!result.refreshPending&&versionPanel.captureDraft===draft){versionPanel.captureDraft=null;requestPaint()}return result}
