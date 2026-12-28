@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.291';
+  const ASSET_VERSION='1.4.292';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -1033,7 +1033,7 @@
           const row=store.get(key);
           row.onerror=()=>tx.abort();
           row.onsuccess=()=>{
-            if(row.result?.kind==='finished-fork'&&row.result.copyId===copyId)store.delete(key);
+            if(['finished-fork','material-fork'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
           };
         });
       },
@@ -2124,12 +2124,25 @@
       const reading=preview.assignments.filter(row=>row.token!=='~').map(row=>row.token).join('');
       if(required.some(term=>!preview.text.includes(term)||!reading.includes(term)))
         throw Error('指定した必須の読みが変更されています。');
-      const project=await target.get(id);guard();const updated=adoptLyricsAssignment(project,preview);automaticEditRecord(project,updated,'lyrics-editor');
+      const project=await target.get(id);guard();
+      if(JSON.stringify(project)!==preview.baseline)throw Error('stale-lyrics-assignment-preview');
+      const verified=lyricsAssignmentPreview(project,preview.input);
+      if(JSON.stringify(verified)!==JSON.stringify(preview))throw Error('modified-lyrics-assignment-preview');
+      const retry=await pendingMutation(target,project,'lyrics-editor','lyrics-assignment',
+        [preview.trackId,preview.text,preview.reading,preview.assignments],
+        x=>[x.syllableAssignments,x.productionHistory.filter(event=>event.type==='lyrics-assignment-reconcile')],guard);
+      if(retry.recovered){
+        lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;
+        lyricsEditor.message='前回の歌詞割付の保存を確認しました。';return retry.recovered;
+      }
+      const updated=adoptLyricsAssignment(project,preview);automaticEditRecord(project,updated,'lyrics-editor');
       if(typeof target.compareAndPut!=='function')throw Error('lyrics-atomic-save-unavailable');
-      const edit=updated.songVersions?.edits?.at(-1);
-      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,preview.baseline,guard),edit?.revision===updated.revision?edit:null);
+      const edit=updated.songVersions?.edits?.at(-1),marker=await retry.receipt?.(updated);
+      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,preview.baseline,guard,marker),edit?.revision===updated.revision?edit:null);
       try{guard()}catch(error){return{ok:true,committed:true,refreshPending:true,project:saved}}
-      state.projects=state.projects.map(p=>p.projectId===id?saved:p);lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;lyricsEditor.message='歌詞の音符割付を保存しました。';return{ok:true,project:saved};
+      state.projects=state.projects.map(p=>p.projectId===id?saved:p);lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;lyricsEditor.message='歌詞の音符割付を保存しました。';
+      if(saved!==updated)return{ok:true,committed:true,refreshPending:true,project:saved};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:saved});
     }catch(e){lyricsEditor.message='保存できません：'+e.message;return{ok:false,error:e.message}}
     finally{lyricsEditor.busy=false;requestPaint()}
   }
@@ -9017,9 +9030,8 @@
     const target=repository,p=state.projects.find(project=>project.projectId===id),baseline=JSON.stringify(p);
     if(!p||!target.compareAndPut||workspaceBusy()||state.dirty||midiEditorHasPendingChanges()||shutdownPromise)
       return {ok:false,error:'WAV編曲履歴を操作する前に作業内容を保存してください。'};
-    const updated=clone(p),history=arrangementWavHistory(updated);
-    const asset=direction===-1?history.undo:direction===1?history.redo:null;
-    if(!asset||asset.id!==expectedAssetId)return {ok:false,error:'WAV編曲履歴が変わりました。'};
+    if(![-1,1].includes(direction)||typeof expectedAssetId!=='string'||!expectedAssetId)
+      return {ok:false,error:'WAV編曲履歴が変わりました。'};
     const guard=()=>{
       if(target!==repository||state.dirty||midiEditorHasPendingChanges()||shutdownPromise||archiveTransfer.busy||
         JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
@@ -9028,18 +9040,27 @@
     pcmEditor.busy=true;
     try{
       guard();
+      const request=[direction,expectedAssetId],select=x=>x.longWavAssets.filter(a=>a.arrangementSource).map(a=>[a.id,a.hashes,a.arrangementSource]);
+      if(!p.longWavAssets.some(a=>a.id===expectedAssetId&&a.arrangementSource))throw Error('WAV編曲履歴が変わりました。');
+      // The selected WAV must still exist and match its authenticated bytes,
+      // including when it has just become an inactive history entry.
+      await pcmLoadLongWav(id,expectedAssetId,guard);
+      const retry=await pendingMutation(target,p,'audio-editor','arrangement-wav-step',request,select,guard);
+      if(retry.recovered)return retry.recovered;
+      const updated=clone(p),history=arrangementWavHistory(updated),asset=direction===-1?history.undo:history.redo;
+      if(!asset||asset.id!==expectedAssetId)throw Error('WAV編曲履歴が変わりました。');
       asset.arrangementSource.historyState=direction===-1?'undone':'active';
       updated.revision++;updated.updatedAt=now();
       if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);
       automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('arrangement-wav-history-invalid');
-      const receipt=updated.songVersions?.edits?.findLast(edit=>edit.revision===updated.revision);
-      const committed=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
+      const receipt=updated.songVersions?.edits?.findLast(edit=>edit.revision===updated.revision),marker=await retry.receipt?.(updated);
+      const committed=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),receipt);
       if(target!==repository||committed!==updated||state.dirty||midiEditorHasPendingChanges()||
           JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
         return {ok:true,committed:true,refreshPending:true,project:committed};
       state.projects=state.projects.map(project=>project.projectId===id?updated:project);finalInvalidate();
-      return {ok:true,project:committed};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:committed});
     }catch(error){return {ok:false,error:error.message};}
     finally{pcmEditor.busy=false;requestPaint();}
   }
@@ -9933,6 +9954,9 @@
       const hashes=await longWavDigest(blob,guard);
       guard();
       const fileName=safeFileName(name.replace(/\.wav$/i,''))+'.wav';
+      const request=[input.assetId,long?.hashes||null,fileName,description,start,end,p.musicalSettings.bpm,p.musicalSettings.key];
+      const retry=await prepareRenderedEdit(target,p,'audio-material-capture',request,hashes,guard);
+      if(retry.recovered)return retry.recovered;
       const prior=p.productionHistory?.at(-1);
       if(prior?.type==='audio-material-capture'&&prior.sourceProjectId===id&&prior.sourceRevision===p.revision-1&&
         prior.sourceAssetId===input.assetId&&prior.description===description&&prior.startFrame===start&&prior.endFrame===end){
@@ -9950,13 +9974,14 @@
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
         sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,description,
-        startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key});
+        startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key,editId:next.songVersions.edits.at(-1).id});
       if(!validateProject(next).valid)throw Error('material-project-invalid');
-      const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard);
+      const marker=await renderedEditReceipt(next,'audio-material-capture',retry.requestKey,guard);
+      const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard,marker);
       if(repository!==target||saved!==next||JSON.stringify(state.projects.find(item=>item.projectId===id))!==baseline)
         return{ok:true,assetId,committed:true,refreshPending:true};
       state.projects=state.projects.map(item=>item.projectId===id?next:item);
-      return{ok:true,assetId,committed:true};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,assetId,committed:true});
     }catch(error){return{ok:false,error:error.message}}
     finally{materialSaving=false;requestPaint()}
   }
@@ -10040,10 +10065,39 @@
         delete midi.keySignatureMap;
         delete midi.keySignature;
       }
-      const out=makeProject({projectName:m.name+' — 素材から作成',bpm,key:targetKey??(shift?null:m.key),timeSignature:`${midi.timeSignature?.numerator||4}/${midi.timeSignature?.denominator||4}`,midiData:midi});out.productionHistory.push({id:uuid(),type:'material-create',createdAt:now(),sourceProjectId:owner,materialId,sourceRevision:m.sourceRevision,semitones:shift,bpm,...(targetKey?{targetKey}:{})});if(!validateProject(out).valid||validateRestoredMidi(out).errors.length)throw Error('material-project-invalid');
-      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();const {committed,refreshPending}=await publishMaterialProject(target,out,()=>target.compareAndFork(out,owner,baseline,guard),guard);
+      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();
+      const editId=target.kind==='indexeddb'&&tracksPendingEdits(target)&&target.acknowledgeFork?
+        'material-fork:'+await editSignature([p,materialId,bpm,shift,targetKey],guard):null;
+      if(editId){
+        const pending=await target.pendingEdit(editId);guard();
+        if(pending){
+          if(pending.kind!=='material-fork'||pending.editId!==editId||pending.ownerId!==owner||pending.entryId!==materialId||pending.copyId===owner)
+            throw Error('material-copy-marker-invalid');
+          const copy=await target.get(pending.copyId);guard();
+          if(!copy||copy.revision>pending.revision){await target.acknowledgeFork(editId,pending.copyId);guard()}
+          else{
+            const storedSource=await target.get(owner),shown=state.projects.find(row=>row.projectId===pending.copyId);guard();
+            if(JSON.stringify(storedSource)!==baseline||await editSignature(copy,guard)!==pending.resultKey||
+               (shown&&JSON.stringify(shown)!==JSON.stringify(copy)))throw Error('material-copy-content-conflict');
+            if(!shown)state.projects=[...state.projects,copy];
+            const result={ok:true,committed:true,alreadySaved:true,project:copy};
+            try{await target.acknowledgeFork(editId,copy.projectId)}catch{return {...result,acknowledgementPending:true}}
+            return result;
+          }
+        }
+      }
+      const out=makeProject({projectName:m.name+' — 素材から作成',bpm,key:targetKey??(shift?null:m.key),timeSignature:`${midi.timeSignature?.numerator||4}/${midi.timeSignature?.denominator||4}`,midiData:midi});
+      const session=p.songVersions?.sessions?.find(s=>!s.endedAt),day=session&&p.songVersions?.days?.findLast(d=>d.sessionId===session.id);
+      out.productionHistory.push({id:uuid(),type:'material-create',createdAt:now(),sourceProjectId:owner,materialId,sourceRevision:m.sourceRevision,sourceProjectRevision:p.revision,
+        ...(session?{sourceSessionId:session.id}:{}),...(day?{sourceDayId:day.id}:{}),semitones:shift,bpm,...(targetKey?{targetKey}:{})});
+      if(!validateProject(out).valid||validateRestoredMidi(out).errors.length)throw Error('material-project-invalid');
+      const marker=editId?{kind:'material-fork',editId,ownerId:owner,entryId:materialId,copyId:out.projectId,revision:out.revision,resultKey:await editSignature(out,guard)}:null;
+      const {committed,refreshPending}=await publishMaterialProject(target,out,()=>target.compareAndFork(out,owner,baseline,guard,[],marker),guard);
       if(refreshPending)return{ok:true,committed:true,refreshPending:true,project:committed};
-      state.projects.push(out);return{ok:true,committed:true,project:out};
+      state.projects.push(out);
+      const result={ok:true,committed:true,project:out};
+      if(marker)try{await target.acknowledgeFork(editId,out.projectId)}catch{return {...result,acknowledgementPending:true}}
+      return result;
     }catch(e){return{ok:false,error:e.message}}finally{materialSaving=false;requestPaint()}
   }
   let performanceDisplayReduced=false;

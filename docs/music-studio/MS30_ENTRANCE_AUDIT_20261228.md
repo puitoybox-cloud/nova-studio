@@ -37,3 +37,21 @@
 - `scripts/music-special-history.cjs`: 原音初回保存と既存原音を再利用する整理操作それぞれで、commit前・後のSIGKILL、再送、履歴ID/Session/Day、Archiveの原WAVのSHA-256とMIDI、次の意図的保存とlost replyを確認するケースを追加。実ChromiumはCIで確認する必要がある。
 
 この表で「確認済み」とするのは記載した証拠のみ。MS30-A02は全公開入口の対応表と未照合入口の証拠がそろうまで未合格を維持し、変更後の全CI成功を確認する。Mac実機必須の正式項目は別管理。
+
+## 追加監査（2026-12-28 JST、起点 d3fec2984d343d65f424787d32e48dd672dc0aec）
+
+起点の正式台帳CI [52309682053](https://github.com/puitoybox-cloud/nova-studio/actions/runs/52309682053) は Node 3,148/3,148 成功、失敗0。採譜整理の追加2試験を含む。起点の実Chromium SIGKILL CI [52309682021](https://github.com/puitoybox-cloud/nova-studio/actions/runs/52309682021) は23:08 JST時点で成功。強制終了試験98/98（transcription-first/existingを含む）、persistence 6/6・MIDI atomic 1/1・export 1/1・追加history契約21/21。
+
+| 入口 | 修正前の再現 | 対応 |
+|---|---|---|
+| saveLyricsAssignment | 確定後の画面失効、再起動、同じ歌詞・音符に再送すると別編集を生成 | 入力の音符ID/音高/時間/読み・保存状態・履歴をpending receiptで照合。異なる次の編集は独立 |
+| stepArrangementWav Undo | 確定後再起動すると同じ対象WAVの再試行を拒否 | 明示対象WAV、方向、実バイト、履歴カーソルに相当する状態を照合 |
+| stepArrangementWav Redo | 同様に保存された対象の再試行が拒否される | Undoと同じ仕組み。別対象の操作は別編集 |
+| materialCaptureAudio | 確定後の画面失効から再起動し、別の歌詞編集を挟んで再送すると同じWAVを重複生成 | 元音声・指定範囲・名前・説明と実WAVをpending receiptに結合。別の名前等の新素材は別ID、同じ入力の連続保存は既存の重複防止仕様を維持。制作履歴にeditId追加 |
+| materialCreate | commit後の再起動で同じMIDI素材の新曲が二重作成された | sourceの完全な状態・素材ID・BPM・移調条件・コピーの保存状態をprivate markerで照合。元曲は変更せず、コピーの制作履歴にsource Session/DayのIDを付記 |
+
+`tests/music-special-entrance-recovery.test.js`: 修正前に上記5件の再現試験が失敗、修正後5/5。さらに改変された歌詞の結果署名、改変WAV、同一revisionの改変コピーを拒否する3試験を追加し、計8/8成功（障害注入付きメモリリポジトリ。実Chromiumとは区別）。`scripts/music-special-history.cjs` に5件の実Chromium試験を追加し、確定前/後SIGKILL、再試行、保存内容、Session/Day、履歴およびArchive復元を検査する。編曲Undo/Redoの試験は同一の明示対象IDを再送するAPI経路であり、再起動後の画面上の案内までを認定するものではない。起点のCIは新コミット成功の証拠ではない。
+
+未合格のMS30-A02について、ここに含めていない録音・設定・AI新規等の入口、実ブラウザ結果の一対一照合が残る。台帳と受入条件を変更しない。物理機材・契約を必要とする別の受入項目は未検証。
+
+既存のLong WAV Storageスイートで連続した同一素材保存の重複防止に2件の回帰を検出。既存契約を維持する修正を行い、対象2件の再実行は2/2成功。新しい素材試験は別歌詞編集を挟んだ再試行で起点実装の失敗を再現し、修正後は8/8成功。
