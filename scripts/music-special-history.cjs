@@ -5,7 +5,7 @@ async function exercise({id,action,phase}){
  await app.refresh();
  const p=await repo.get(id),first=p.longWavAssets[0],second=p.longWavAssets[1];
  const reference=action.startsWith('reference');
- const method=reference?'putLongWav':'compareAndPut',write=repo[method].bind(repo);
+ const method=reference||action==='transcription-first'?'putLongWav':'compareAndPut',write=repo[method].bind(repo);
  async function submit(){
   const event={currentTarget:{elements:{versionName:{value:'Mix A'}}}};
   if(action.startsWith('pcm-long-')){
@@ -33,6 +33,12 @@ async function exercise({id,action,phase}){
    return app['pcmUndoRedo'+(kind==='Gain'?'':kind)](id,direction==='undo'?-1:1);
   }
   switch(action){
+   case 'transcription-first':case 'transcription-existing':{
+    const file=new File([app.vocalWav([new Float32Array(2400).fill(.1)],48000).blob],'original.wav',{type:'audio/wav'});
+    app.state.midiEditor=MusicStudioEditor.createSession(p);
+    const preview=app.previewTranscriptionCleanup(id,'raw','8');
+    return app.approveTranscriptionCleanup(preview.token,file);
+   }
    case 'checkpoint-adopt':{
     const c=p.songVersions.checkpoints.at(-1),preview=app.versionPreview(id,c.id,['music','audio']);
     if(!preview.ok)return preview;
@@ -87,13 +93,13 @@ async function exercise({id,action,phase}){
  }
  const result=await submit();
  repo[method]=write;
- return {ok:result.ok,error:result.error,binaryId:result.binaryId,alreadySaved:result.alreadySaved};
+ return {ok:result.ok,error:result.error,binaryId:result.binaryId,alreadySaved:result.alreadySaved,trackId:result.trackId};
 }
 
 module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
  const histories=['Gain','Eq','Spatial','Compressor'].flatMap(kind=>['undo','redo'].map(d=>'pcm-history-'+kind+'-'+d));
  for(const action of ['pcm-recipe','pcm-version','pcm-long-version','pcm-long-undo','pcm-long-redo',...histories,'pcm-import','material-capture','material-import','comp-add','comp-remove','comp-move','comp-fade','comp-undo','comp-redo',
-  'checkpoint-adopt','checkpoint-undo','checkpoint-redo','take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace']){
+  'checkpoint-adopt','checkpoint-undo','checkpoint-redo','take-rename','take-select','take-undo','take-redo','profile-save','profile-remove','reference-add','reference-replace','transcription-first','transcription-existing']){
   test('special history '+action+' keeps one edit through both SIGKILL boundaries and Archive',{timeout:90000},async()=>{
    const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='history';
    try{
@@ -114,6 +120,20 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
        const r=await check(app.importScoreVocal(file,id,song.syllableAssignments[0].id,'score-zero',{gainDb:-3}));
        app.vocalSelectRange(id,r.assetId,0,400);
        await check(app.vocalCompAdd(id,r.assetId));
+      }
+      if(action.startsWith('transcription-')){
+       const file=new File([app.vocalWav([new Float32Array(2400).fill(.1)],48000).blob],'original.wav',{type:'audio/wav'});
+       const raw={id:'raw',name:'Source',channel:1,program:0,notes:[{id:'n-raw',trackId:'raw',pitch:60,startTick:113,durationTicks:240,endTick:353,velocity:80,transcriptionScore:.4}]};
+       const song=await repo.get(id);
+       song.midiData.tracks.push(raw);
+       song.midiData.totalTick=Math.max(song.midiData.totalTick||0,1920);
+       song.importSource={transcription:{model:'basic-pitch',sourceSha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join(''),rawTracks:[structuredClone(raw)],detection:{noteCount:1}}};
+       song.revision++;await repo.put(song);await app.refresh();
+       if(action==='transcription-existing'){
+        app.state.midiEditor=MusicStudioEditor.createSession(await repo.get(id));
+        const preview=app.previewTranscriptionCleanup(id,'raw','16');
+        await check(app.approveTranscriptionCleanup(preview.token,file));
+       }
       }
       const first=(await repo.get(id)).longWavAssets[0];
       if(action==='pcm-version'||action==='pcm-recipe'){
@@ -194,16 +214,26 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
      assert.deepEqual(v.operations,original.songVersions.operations);
      assert.equal(stored.specialSaveReceipts.filter(r=>r.action===action).length,1);
     }
+    if(action.startsWith('transcription-')){
+     const t=stored.importSource.transcription,old=original.importSource.transcription;
+     assert.deepEqual(t.rawTracks,old.rawTracks);
+     assert.equal(t.cleanup.length,(old.cleanup||[]).length+1);
+     assert.equal(stored.midiData.tracks.length,original.midiData.tracks.length+1);
+     assert.equal(t.cleanup.at(-1).grid,'8');
+     assert.equal(stored.fileReferences.length,1);
+     assert.equal(stored.midiData.tracks.at(-1).id,t.cleanup.at(-1).trackId);
+    }
     assert.deepEqual(v.edits.slice(0,-1),original.songVersions.edits);
     assert.equal(edit.sessionId,v.sessions[0].id);
     if(action.startsWith('material'))assert.equal(stored.productionHistory.at(-1).editId,edit.id);
-    assert.equal(edit.source,action.startsWith('checkpoint-')?'checkpoint-history':action.startsWith('material')?'material-library':(action.startsWith('reference')||action.startsWith('pcm'))?'audio-editor':'vocal-editor');
+    assert.equal(edit.source,action.startsWith('checkpoint-')?'checkpoint-history':action.startsWith('transcription-')?'midi-editor':action.startsWith('material')?'material-library':(action.startsWith('reference')||action.startsWith('pcm'))?'audio-editor':'vocal-editor');
     assert.deepEqual(v.days,original.songVersions.days);
     assert.deepEqual(v.sessions,original.songVersions.sessions);
     const durable=await snapshot(page);
     const retry=await page.evaluate(exercise,{id,action,phase:'retry'});
     assert.equal(retry.ok,true,retry.error);
-    if(action==='checkpoint-adopt')assert.equal(retry.alreadySaved,true);
+    if(action==='checkpoint-adopt'||action.startsWith('transcription-'))assert.equal(retry.alreadySaved,true);
+    if(action.startsWith('transcription-'))assert.equal(retry.trackId,stored.importSource.transcription.cleanup.at(-1).trackId);
     assert.equal((await read()).revision,stored.revision);
     assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
     if(action.startsWith('reference'))assert.equal(retry.binaryId,stored.fileReferences[0].binary.id);
@@ -232,7 +262,15 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
       const v=p.songVersions,versions={...v,
        checkpoints:v.checkpoints.map(({snapshot,...c})=>({...c,snapshot:snapshotContent(snapshot)})),
        operations:v.operations.map(({before,after,...o})=>({...o,before:snapshotContent(before),after:snapshotContent(after)}))};
-      return {wavs,original,pcm:p.pcmMix,materials:p.materialLibrary,versions,receipts:p.specialSaveReceipts,comp:p.vocalComp,profiles:p.vocalInputProfiles,
+      let transcription=null;
+      if(p.importSource?.transcription){
+       const reference=await app.loadReferenceFile(p.projectId,'fileReferences',0);
+       const bytes=await reference.blob.arrayBuffer();
+       const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+       if(digest!==p.importSource.transcription.sourceSha256)throw Error('transcription-original-hash-mismatch');
+       transcription={metadata:p.importSource.transcription,midi:p.midiData,bytes:Array.from(new Uint8Array(bytes))};
+      }
+      return {wavs,original,transcription,pcm:p.pcmMix,materials:p.materialLibrary,versions,receipts:p.specialSaveReceipts,comp:p.vocalComp,profiles:p.vocalInputProfiles,
        takes:p.longWavAssets.map(a=>[a.name,a.vocalTake,a.mixVersions,a.mixHistory]),selection:p.longWavAssets.findIndex(a=>a.id===p.vocalWorkspace.selectedAssetId)};
      };
      return {different:source.projectId!==copy.projectId,a:await inspect(source),b:await inspect(copy)};
@@ -241,6 +279,16 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
     if(action.startsWith('reference'))assert.equal(result.a.original,'歌詞の原稿');
     // Use a separate operation after acknowledgement. Losing only the reply must
     // still publish the exact durable state once.
+    // In the transcription cases, lose the acknowledgement for the SAME entry
+    // after a deliberate new save; the production path must reconcile its commit.
+    if(action.startsWith('transcription-')){
+     const again=await page.evaluate(exercise,{id,action:action==='transcription-first'?'transcription-existing':action,phase:'lost'});
+     assert.equal(again.ok,true,again.error);
+     assert.notEqual(again.trackId,retry.trackId);
+     assert.equal((await read()).revision,stored.revision+1);
+     assert.equal((await read()).importSource.transcription.cleanup.length,stored.importSource.transcription.cleanup.length+1);
+     return;
+    }
     const another=action==='comp-add'?'reference-add':'comp-add';
     const lost=await page.evaluate(exercise,{id,action:another,phase:'lost'});
     assert.equal(lost.ok,true,lost.error);

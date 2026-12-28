@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.290';
+  const ASSET_VERSION='1.4.291';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -6945,6 +6945,30 @@
         throw Error('照合済みの元音声と永続ストレージが必要です。');
       const artifact=await pipeline.hashBrowserArtifact(file,{check:guard});
       if(artifact.digest!==source.sourceSha256)throw Error('元音声が採譜の原本と一致しません。');
+      const requestKey=tracksPendingEdits(target)?await editSignature([source.sourceSha256,track,grid],guard):null;
+      const resultProof=async(p,trackId)=>{
+        const metadata=p.importSource.transcription;
+        const edit=metadata.cleanup?.find(row=>row.trackId===trackId&&row.rawTrackId===track.id&&row.grid===grid);
+        const adjusted=p.midiData.tracks.find(row=>row.id===trackId);
+        const ref=p.fileReferences?.find(row=>row.id===metadata.referenceId&&row.binary);
+        if(!edit||!adjusted||!ref)throw Error('保存済みの採譜整理を照合できません。');
+        return editSignature([metadata.sourceSha256,edit,adjusted,ref],guard);
+      };
+      if(requestKey){
+        const pending=await pendingProductionEdit(target,project,'midi-editor','transcription-cleanup',guard);
+        if(pending?.requestKey===requestKey){
+          if(await resultProof(project,pending.trackId)!==pending.resultKey)
+            throw Error('保存済みの採譜整理が変更されています。');
+          const index=project.fileReferences.findIndex(ref=>ref.id===source.referenceId&&ref.binary);
+          const stored=await loadReferenceFile(id,'fileReferences',index);
+          if((await pipeline.hashBrowserArtifact(stored.blob,{check:guard})).digest!==source.sourceSha256)
+            throw Error('保存済みの元音声を照合できません。');
+          if(JSON.stringify(await target.get(id))!==baseline)throw Error('採譜が変更されました。差分を確認し直してください。');
+          guard();transcriptionCleanupPreviews.delete(token);
+          root.MusicStudioEditor.selectTrackById(session,pending.trackId);requestPaint();
+          return await acknowledgeProductionEdit(target,pending,{ok:true,committed:true,alreadySaved:true,trackId:pending.trackId});
+        }
+      }
       const updated=versionTouch(clone(project)),newTrackId=uuid();
       const adjusted={...clone(track),id:newTrackId,name:`${String(track.name||'採譜').slice(0,90)} · 整理 1/${grid}`,
         roleAssignment:'unassigned',muted:true,notes:notes.map(({transcriptionScore,...note})=>({
@@ -6971,17 +6995,20 @@
       if(!validateProject(updated).valid||validateRestoredMidi(updated).errors.length)
         throw Error('整理済みMIDIを保存できません。');
       const receipt=updated.songVersions.edits.at(-1);
-      const saved=record?await confirmAudioWrite(target,updated,record,baseline,guard):
-        await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
+      const marker=requestKey?productionEditReceipt(updated,'transcription-cleanup',{
+        requestKey,trackId:newTrackId,resultKey:await resultProof(updated,newTrackId)
+      }):undefined;
+      const saved=record?await confirmAudioWrite(target,updated,record,baseline,guard,marker):
+        await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),receipt);
       transcriptionCleanupPreviews.delete(token);
-      if(repository===target&&editorProject(id)===project&&state.midiEditor===session&&saved===updated){
-        state.projects=state.projects.map(item=>item===project?updated:item);
-        state.midiEditor=null;
-        ensureEditor(id);
-        root.MusicStudioEditor.selectTrackById(state.midiEditor,newTrackId);
-        requestPaint();
-      }
-      return {ok:true,trackId:newTrackId};
+      if(repository!==target||editorProject(id)!==project||state.midiEditor!==session||saved!==updated)
+        return {ok:true,committed:true,refreshPending:true,trackId:newTrackId};
+      state.projects=state.projects.map(item=>item===project?updated:item);
+      state.midiEditor=null;
+      ensureEditor(id);
+      root.MusicStudioEditor.selectTrackById(state.midiEditor,newTrackId);
+      requestPaint();
+      return await acknowledgeProductionEdit(target,marker,{ok:true,trackId:newTrackId});
     }catch(error){return {ok:false,error:error.message};}
     finally{transcriptionCleanupSaving=false;}
   }
