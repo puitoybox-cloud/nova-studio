@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.292';
+  const ASSET_VERSION='1.4.293';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -871,10 +871,10 @@
         // Local receipts and their project commit together. They never travel
         // in an Archive, which can be opened as a separate project.
         if(pendingWrite){
-          const key=pendingWrite.kind==='production-edit'?'pending-edit:'+pendingWrite.editId:
+          const key=['production-edit','new-project'].includes(pendingWrite.kind)?'pending-edit:'+pendingWrite.editId:
             pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
             'pending-export:'+pendingWrite.deliveryId;
-          const marker=tx.objectStore(SETTINGS_STORE_NAME).put({...pendingWrite,id:key});
+          const marker=tx.objectStore(SETTINGS_STORE_NAME)[pendingWrite.kind==='new-project'?'add':'put']({...pendingWrite,id:key});
           marker.onerror=()=>abort(marker.error);
         }
         const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
@@ -1033,7 +1033,7 @@
           const row=store.get(key);
           row.onerror=()=>tx.abort();
           row.onsuccess=()=>{
-            if(['finished-fork','material-fork'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
+            if(['finished-fork','material-fork','new-project','project-duplicate'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
           };
         });
       },
@@ -5747,7 +5747,7 @@
   function historyHtml(){return state.midiExportHistory.length?`<div class="music-history-list">${state.midiExportHistory.map(item=>`<details><summary>${escapeHtml(item.filename)} · ${formatDate(item.createdAt)}</summary><p>${escapeHtml(item.projectName)} / Type ${item.midiType} / ${item.trackCount}トラック / ${item.noteCount}ノート / ${byteLabel(item.fileSize)}</p><p>内部検査：${item.inspectionOk?'成功':'失敗'}。ファイル本体は保存していません。</p></details>`).join('')}</div>`:'<p class="music-empty">書き出し履歴はまだありません。履歴にはメタ情報だけを保存し、MIDI本体は保持しません。</p>'}
   function requestMidiExport(){state.midiExportPreview=midiExportSummary(selectedMidiProject());if(!state.midiExportPreview.validation.ok)notice(`MIDIを書き出せません：${state.midiExportPreview.validation.errors.join(' ')}`,'error');else requestPaint();return state.midiExportPreview}
   function cancelMidiExport(){state.midiExportPreview=null;state.midiExporting=false;notice('MIDI書き出しをキャンセルしました。入力データは変更していません。','info')}
-  async function createMidiTestProject(){const midi=root.MusicStudioMidi;if(!midi)return notice('MIDI生成モジュールを読み込めません。','error');const target=repository,timestamp=now(),project=makeProject({projectName:'MS-05 MIDI書き出しテスト',songTitle:'Cメジャー音階',midiData:midi.createTestMidiData()},timestamp);try{const saved=await publishNewProject(project,'midi-test',target);if(repository!==target)return saved;state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);notice('既存プロジェクトを変更せず、テスト用MIDIプロジェクトを作成しました。','success');return saved}catch(error){console.warn(error);notice('テスト用プロジェクトを保存できませんでした。既存データは変更していません。','error')}return project}
+  async function createMidiTestProject(){const midi=root.MusicStudioMidi;if(!midi)return notice('MIDI生成モジュールを読み込めません。','error');const target=repository,view=state.projects,route=currentRoute(),timestamp=now(),project=makeProject({projectName:'MS-05 MIDI書き出しテスト',songTitle:'Cメジャー音階',midiData:midi.createTestMidiData()},timestamp);try{const current=()=>repository===target&&state.projects===view&&currentRoute()===route;const publication=await publishNewProject(project,'midi-test',target,{request:'test-midi-v1',guard:()=>{if(!current())throw Error('project-create-view-changed')}}),saved=publication.project;if(!current())return saved;state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);notice('既存プロジェクトを変更せず、テスト用MIDIプロジェクトを作成しました。','success');await acknowledgeProjectPublication(target,publication);return saved}catch(error){console.warn(error);notice('テスト用プロジェクトを保存できませんでした。既存データは変更していません。','error')}return project}
   async function loadMidiHistory(){try{state.midiExportHistory=((await repository.listMidiHistory?.())||[]).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));return state.midiExportHistory}catch(error){console.warn('Music Studio MIDI history could not be read',error);state.midiExportHistory=[];return[]}}
   function requestBrowserDownload(blob,filename){
     if(!root.document||!root.URL?.createObjectURL)throw Error('このブラウザではダウンロードURLを作成できません。');
@@ -6199,10 +6199,13 @@
       }
       const name=root.MusicStudioMidiParser.projectNameFromFile(file.name),project=makeProject({projectName:name,songTitle:name,bpm:prepared.midiData.tempo,timeSignature:`${prepared.midiData.timeSignature.numerator}/${prepared.midiData.timeSignature.denominator}`,key:null,midiData:prepared.midiData,importSource},timestamp),validation=validateProject(project);
       if(!validation.valid)throw Error(validation.errors.join(' '));
-      const saved=await publishNewProject(project,'external-song-import',target,{signal:options.signal,guard});if(repository!==target||invalid()){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:true,committed:true,refreshPending:true,project:saved,prepared}}
-      state.projects=[saved,...state.projects.filter(item=>item.projectId!==project.projectId)];setLastProject(project.projectId);state.midiEditor=null;state.externalSongImport={status:'success',summary:clone(s),projectId:project.projectId};
-      notice(`${project.projectName}を外部楽曲として取り込みました。Trackは未割当です。`,'success');routeTo(`${MIDI_EDITOR_ROUTE}/${encodeURIComponent(project.projectId)}`);
-      return{ok:true,project:saved,prepared}
+      const request=tracksPendingEdits(target)&&target.kind==='indexeddb'?[file.name,file.size,file.type||'',await longWavDigest(new Blob([bytes]),guard),options.transcription||null]:undefined;
+      const publication=await publishNewProject(project,'external-song-import',target,{signal:options.signal,guard,request}),saved=publication.project;
+      if(repository!==target||invalid()){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:true,committed:true,refreshPending:true,project:saved,prepared}}
+      state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);state.midiEditor=null;state.externalSongImport={status:'success',summary:clone(s),projectId:saved.projectId};
+      notice(`${saved.projectName}を外部楽曲として取り込みました。Trackは未割当です。`,'success');routeTo(`${MIDI_EDITOR_ROUTE}/${encodeURIComponent(saved.projectId)}`);
+      const acknowledged=await acknowledgeProjectPublication(target,publication);
+      return{ok:true,project:saved,prepared,...(publication.alreadySaved?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})}
     }catch(error){
       if(invalid()||repository!==target){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:false,cancelled:true}}
       console.warn('Music Studio external song import rejected',error);state.externalSongImport={status:'error',fileName:String(file.name||''),message:`${error.message} 既存projectは変更していません。`};notice('外部楽曲を取り込めませんでした。既存projectは変更していません。','error');return{ok:false,error}
@@ -7797,6 +7800,35 @@
     if(repository!==target)return{ok:true,committed:true,stale:true,refreshPending:true,project:updated};
     if(state.midiEditor===session)setLastProject(updated.projectId);state.projects=state.projects.map(item=>item.projectId===updated.projectId?updated:item);root.MusicStudioEditor.markSongHarmonySaved?.(session,harmony);root.MusicStudioEditor.markSaved(session,updated.midiData);root.MusicStudioEditor.markProjectSectionsSaved?.(session,sectionSnapshot);root.MusicStudioAIAssistantPanel?.markSaved?.(updated,aiWorkspace);if(!options.silent)notice(session.dirty?'保存中に新しい変更が加わりました。もう一度保存してください。':'MIDI編集をプロジェクトへ保存しました。',session.dirty?'info':'success');return{ok:true,project:updated,stale:session.dirty||root.MusicStudioEditor?.projectSectionsPending?.(session)||root.MusicStudioAIAssistantPanel?.hasPending?.(session.projectId)===true}}catch(error){console.error(error);if(session)session.dirty=true;notice(error.code==='stale-midi-tempo'?error.message:'MIDI編集を保存できませんでした。ノートは画面に保持されています。','error');return{ok:false,error}}}
   // New projects must never overwrite an existing ID, even after a racing write.
+  // A private receipt identifies only a still-unacknowledged creation or fork.
+  async function pendingProjectPublication(target,kind,request,guard){
+    if(target.kind!=='indexeddb'||!tracksPendingEdits(target)||!target.acknowledgeFork||request===undefined)return {};
+    const editId=kind+':'+await editSignature(request,guard),pending=await target.pendingEdit(editId);guard();
+    if(!pending)return {editId};
+    if(pending.kind!==kind||pending.editId!==editId||!pending.copyId||!pending.receipt)
+      throw Error('project-publication-marker-invalid');
+    const copy=await target.get(pending.copyId);guard();
+    if(!copy){await target.acknowledgeFork(editId,pending.copyId);guard();return {editId}}
+    const receipt=copy.productionHistory?.find(row=>row.id===pending.receipt.id);
+    if(JSON.stringify(receipt)!==JSON.stringify(pending.receipt)||copy.revision<pending.revision||
+       (copy.revision===pending.revision&&await editSignature(copy,guard)!==pending.resultKey))
+      throw Error('project-publication-content-conflict');
+    const shown=state.projects.find(row=>row.projectId===copy.projectId);
+    if(shown&&JSON.stringify(shown)!==JSON.stringify(copy))throw Error('project-publication-view-conflict');
+    return {editId,copy};
+  }
+  async function projectPublicationMarker(project,kind,editId,guard){
+    if(!editId)return null;
+    return {kind,editId,copyId:project.projectId,revision:project.revision,receipt:project.productionHistory.at(-1),resultKey:await editSignature(project,guard)};
+  }
+  async function acknowledgeProjectPublication(target,publication){
+    if(publication.editId&&repository!==target)return false;
+    if(publication.editId){
+      try{await target.acknowledgeFork(publication.editId,publication.project.projectId)}
+      catch{return false}
+    }
+    return true;
+  }
   async function publishNewProject(project,source,target=repository,options={}){
     const guard=()=>{if(repository!==target)throw Error('project-create-repository-changed');options.guard?.()};
     let abortTransaction;
@@ -7804,13 +7836,27 @@
     guard.registerAbort=abort=>{abortTransaction=abort};
     guard.clearAbort=()=>{abortTransaction=null};
     guard();if(typeof target.compareAndPut!=='function')throw Error('atomic-project-create-required');
+    const request=options.request===undefined?undefined:[source,options.request,project.projectName,project.songTitle,project.purpose,
+      project.status,project.musicalSettings,project.productionNotes];
+    const recovery=await pendingProjectPublication(target,'new-project',request,guard);
+    if(recovery.copy)return {project:recovery.copy,editId:recovery.editId,alreadySaved:true};
     project.productionHistory.push({id:uuid(),type:'project-create',source,createdAt:project.createdAt});
     if(!validateProject(project).valid)throw Error('project-create-invalid');
+    const marker=await projectPublicationMarker(project,'new-project',recovery.editId,guard);
     options.signal?.addEventListener('abort',cancel,{once:true});
-    try{return await confirmProjectWrite(target,project,()=>target.compareAndPut(project,undefined,guard),project.productionHistory.at(-1))}
+    try{guard();return {project:await confirmProjectWrite(target,project,()=>target.compareAndPut(project,undefined,guard,marker),project.productionHistory.at(-1)),editId:recovery.editId}}
     finally{options.signal?.removeEventListener('abort',cancel)}
   }
-  async function createAIProject(input){const target=repository,timestamp=now(),project=makeProject({...input.projectInput,midiData:input.midiData,projectId:input.projectInput?.projectId||uuid()},timestamp),checked=validateProject(project);if(!checked.valid)throw Error(checked.errors.join(' '));const saved=await publishNewProject(project,'ai-new-song',target);if(repository!==target)return clone(saved);state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);return clone(saved)}
+  async function createAIProject(input){
+    const target=repository,view=state.projects,route=currentRoute(),timestamp=now(),project=makeProject({...input.projectInput,midiData:input.midiData,projectId:input.projectInput?.projectId||uuid()},timestamp),checked=validateProject(project);
+    if(!checked.valid)throw Error(checked.errors.join(' '));
+    const current=()=>repository===target&&state.projects===view&&currentRoute()===route;
+    const publication=await publishNewProject(project,'ai-new-song',target,{request:[input.projectInput||{},input.midiData??null],guard:()=>{if(!current())throw Error('project-create-view-changed')}});
+    const saved=publication.project;
+    if(!current())return clone(saved);
+    state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);
+    await acknowledgeProjectPublication(target,publication);return clone(saved);
+  }
   const saveMidiEditorWithoutTempoMap=saveMidiEditor;
   saveMidiEditor=async function(options={}){const session=state.midiEditor;if(session?.midiData)session.midiData.tempoMap=normalizeProjectTempoMap(session.midiData.tempoMap,session.midiData.tempo);return saveMidiEditorWithoutTempoMap(options)};
   // An acknowledged native close must not interrupt a separate writer.
@@ -7952,10 +7998,19 @@
     return output.replace(/<\/main>$/,navigation.tabs+workspaceView()+navigation.guide+'</main>');
   }
   function formValue(){const form=root.document?.querySelector('#musicProjectForm');if(!form)throw Error('フォームが見つかりません。');const get=name=>form.elements[name]?.value??'';return{projectName:get('projectName'),songTitle:get('songTitle'),purpose:get('purpose'),bpm:get('bpm'),timeSignature:get('timeSignature'),key:get('key'),status:get('status'),productionNotes:get('productionNotes')}}
-  async function submitCreate(event){event?.preventDefault?.();try{const target=repository,project=makeProject(formValue());
+  async function submitCreate(event){event?.preventDefault?.();try{const target=repository,route=currentRoute(),input=formValue(),project=makeProject(input);
     const editor=root.MusicStudioEditor;
     if(editor?.normalizeMidiData)project.midiData=editor.normalizeMidiData({},project);
-    const checked=validateProject(project);if(!checked.valid){notice(checked.errors.join(' '),'error');return}const saved=await publishNewProject(project,'project-form',target);if(repository!==target)return{ok:true,committed:true,refreshPending:true,project:saved};setLastProject(project.projectId);state.dirty=false;await refresh();if(repository!==target)return{ok:true,committed:true,refreshPending:true,project};notice('新しい音楽プロジェクトを保存しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(project.projectId)}`)}catch(error){console.error(error);notice('保存できませんでした。既存データは変更されていません。','error')}}
+    const checked=validateProject(project);if(!checked.valid){notice(checked.errors.join(' '),'error');return}
+    const current=()=>repository===target&&currentRoute()===route&&JSON.stringify(formValue())===JSON.stringify(input);
+    const publication=await publishNewProject(project,'project-form',target,{request:input,guard:()=>{if(!current())throw Error('project-create-form-changed')}}),saved=publication.project;
+    if(!current())return{ok:true,committed:true,refreshPending:true,project:saved};
+    setLastProject(saved.projectId);state.dirty=false;await refresh();
+    if(repository!==target||currentRoute()!==route||state.dirty)return{ok:true,committed:true,refreshPending:true,project:saved};
+    notice('新しい音楽プロジェクトを保存しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(saved.projectId)}`);
+    const acknowledged=await acknowledgeProjectPublication(target,publication);
+    return{ok:true,committed:true,project:saved,...(publication.alreadySaved?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})}
+  }catch(error){console.error(error);notice('保存できませんでした。既存データは変更されていません。','error')}}
   async function submitEdit(event,id){event?.preventDefault?.();cancelScheduledSave();const result=await saveCurrentProject(id,true);if(result.refreshPending)return result;if(result.ok){await refresh();notice('変更を保存しました。','success')}else notice(result.message||'保存できませんでした。入力内容は維持しています。','error')}
   async function flushProjectForTransfer(id){
     if(state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||pcmEditor.busy)return{ok:false,reason:'transport-or-save-busy'};
@@ -7980,15 +8035,24 @@
     try{
       const source=await target.get(id);if(!source)throw Error('duplicate-source-missing');
       const baseline=JSON.stringify(source),guard=()=>{if(!contextCurrent())throw Error('duplicate-source-changed')};guard();
-      const timestamp=now(),projectId=uuid(),duplicate={...clone(source),projectId,projectName:`${source.projectName}（コピー）`,revision:1,createdAt:timestamp,updatedAt:timestamp,...(source.aiWorkspace?{aiWorkspace:rebindAIWorkspace(source.aiWorkspace,projectId,1)}:{})};
-      versionRebind(duplicate,'（コピー）');duplicate.productionHistory.push({id:uuid(),type:'project-duplicate',createdAt:timestamp,sourceProjectId:id,sourceRevision:source.revision});
-      if(!validateProject(duplicate).valid)throw Error('duplicate-checkpoint-invalid');if(typeof target.compareAndFork!=='function')throw Error('atomic-project-duplicate-required');
-      await confirmProjectWrite(target,duplicate,()=>target.compareAndFork(duplicate,id,baseline,guard));committed=duplicate;
+      const recovery=await pendingProjectPublication(target,'project-duplicate',[source],guard);
+      let duplicate=recovery.copy;
+      if(!duplicate){
+        const timestamp=now(),projectId=uuid();
+        duplicate={...clone(source),projectId,projectName:`${source.projectName}（コピー）`,revision:1,createdAt:timestamp,updatedAt:timestamp,...(source.aiWorkspace?{aiWorkspace:rebindAIWorkspace(source.aiWorkspace,projectId,1)}:{})};
+        versionRebind(duplicate,'（コピー）');duplicate.productionHistory.push({id:uuid(),type:'project-duplicate',createdAt:timestamp,sourceProjectId:id,sourceRevision:source.revision});
+        if(!validateProject(duplicate).valid)throw Error('duplicate-checkpoint-invalid');if(typeof target.compareAndFork!=='function')throw Error('atomic-project-duplicate-required');
+        const marker=await projectPublicationMarker(duplicate,'project-duplicate',recovery.editId,guard);
+        duplicate=await confirmProjectWrite(target,duplicate,()=>target.compareAndFork(duplicate,id,baseline,guard,[],marker),duplicate.productionHistory.at(-1));
+      }
+      committed=duplicate;
       const deferred=()=>({ok:true,committed:true,refreshPending:true,project:duplicate});
       if(!contextCurrent())return deferred();
       const projects=await target.list();if(!contextCurrent())return deferred();
       state.projects=projects.sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));state.loaded=true;
-      setLastProject(duplicate.projectId);notice('元のプロジェクトを変更せず複製しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(duplicate.projectId)}`);return{ok:true,committed:true,project:duplicate};
+      setLastProject(duplicate.projectId);notice('元のプロジェクトを変更せず複製しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(duplicate.projectId)}`);
+      const acknowledged=await acknowledgeProjectPublication(target,{project:duplicate,editId:recovery.editId});
+      return{ok:true,committed:true,project:duplicate,...(recovery.copy?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})};
     }catch(error){
       // A failed read or repaint cannot turn a durable fork into a failed write.
       if(committed)return{ok:true,committed:true,refreshPending:true,project:committed};

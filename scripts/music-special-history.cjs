@@ -427,4 +427,84 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
   }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
  });
 
+ for(const kind of ['ai','test','external','duplicate','form'])test('project creation '+kind+' retries exact durable destination through SIGKILL and Archive',{timeout:90000},async()=>{
+  const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='creation-source';
+  try{
+   let page=await open();
+   await page.evaluate(async id=>{
+    const check=async task=>{const result=await task;if(!result.ok)throw Error(result.error);return result};
+    const song=app.makeProject({projectId:id,projectName:'Creation source',midiData:{version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},totalTick:1920,
+     tracks:[{id:'lead',part:'melody',channel:1,notes:[{id:'n',pitch:60,startTick:0,durationTicks:240,velocity:80}]}]}});
+    await repo.put(song);await app.refresh();
+    await check(app.productionSessionSave(id,'start','Source session'));
+    await check(app.productionDaySave(id,'2026-12-28','Source day'));
+    app.pcmOpen(id);await check(app.pcmImportLongFile(new File([app.vocalWav([new Float32Array(800).fill(.1)],8000).blob],'original.wav',{type:'audio/wav'}),id));
+   },id);
+   const before=await snapshot(page),source=await page.evaluate(id=>repo.get(id),id);
+   const submit=async({id,kind,phase})=>{
+    await app.refresh();
+    const src=await repo.get(id),entryType=kind==='duplicate'?'project-duplicate':'project-create';
+    if(phase==='before'){
+     const method=kind==='duplicate'?'add':'put',write=IDBObjectStore.prototype[method];
+     IDBObjectStore.prototype[method]=function(value){
+      const r=write.apply(this,arguments);
+      if(value.projectId&&value.projectId!==id&&value.productionHistory?.at(-1)?.type===entryType){
+       const hold=()=>{this.get(value.projectId).onsuccess=hold};
+       r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
+      }
+      return r;
+     };
+    }else if(phase==='after'||phase==='lost'){
+     const method=kind==='duplicate'?'compareAndFork':'compareAndPut',write=repo[method].bind(repo);
+     repo[method]=async(...args)=>{await write(...args);if(phase==='lost')throw Error('lost reply');window.held=true;await new Promise(()=>{})};
+    }
+    const run=async()=>{
+     if(kind==='ai')return app.createAIProject({projectInput:{projectName:'AI song'},midiData:src.midiData});
+     if(kind==='test')return app.createMidiTestProject();
+     if(kind==='external')return (await app.importExternalSongFile(new File([MusicStudioMidi.createMidiFile(src.midiData).bytes],'original.mid',{type:'audio/midi'}))).project;
+     if(kind==='duplicate')return (await app.duplicateProject(id)).project;
+     const form=document.createElement('form');form.id='musicProjectForm';
+     for(const [name,value] of Object.entries({projectName:'Form song',songTitle:'New',purpose:'',bpm:'120',timeSignature:'4/4',key:'',status:'draft',productionNotes:''})){
+      const field=document.createElement('input');field.name=name;field.value=value;form.append(field);
+     }
+     document.body.append(form);
+     try{return (await app.submitCreate())?.project}finally{form.remove()}
+    };
+    if(phase==='before'||phase==='after'){void run().then(r=>window.unexpected=r?.projectId||'not interrupted',e=>window.unexpected=e.message);return}
+    return run();
+   };
+   for(const phase of ['before','after']){
+    await page.evaluate(submit,{id,kind,phase});await page.waitForFunction(()=>window.held||window.unexpected);
+    assert.equal(await page.evaluate(()=>window.held||window.unexpected),true);
+    await stop();page=await open();if(phase==='before')assert.deepEqual(await snapshot(page),before);
+   }
+   const stored=await page.evaluate(async id=>(await repo.list()).find(p=>p.projectId!==id),id);
+   assert.ok(stored);assert.equal(stored.productionHistory.at(-1).type,kind==='duplicate'?'project-duplicate':'project-create');
+   if(kind==='duplicate'){
+    assert.equal(stored.productionHistory.at(-1).sourceProjectId,id);
+    assert.deepEqual(stored.songVersions.sessions,source.songVersions.sessions);assert.deepEqual(stored.songVersions.days,source.songVersions.days);
+   }
+   const durable=await snapshot(page),retry=await page.evaluate(submit,{id,kind,phase:'retry'});
+   assert.deepEqual(retry,stored);assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
+   const archive=await page.evaluate(async({id,copyId})=>{
+    const original=await repo.get(id),out=await repo.get(copyId);
+    const restored=await app.restoreLongWavArchive(await app.createLongWavArchive(),{settings:false});
+    if(!restored.ok)throw Error(restored.error);
+    const getCopy=sourceId=>restored.projects.find(p=>p.productionHistory.some(e=>e.type==='archive-restore'&&e.sourceProjectId===sourceId));
+    const a=getCopy(id),b=getCopy(copyId);
+    const wavs=async p=>Promise.all((p.longWavAssets||[]).map(async a=>Array.from(new Uint8Array(await (await app.pcmLoadLongWav(p.projectId,a.id)).arrayBuffer()))));
+    return {original,sourceHistory:a.songVersions,sourceWavs:await wavs(original),restoredSourceWavs:await wavs(a),
+     outWavs:await wavs(out),restoredOutWavs:await wavs(b),midi:b.midiData,productionHistory:b.productionHistory.filter(e=>e.type!=='archive-restore'),
+     different:a.projectId!==id&&b.projectId!==copyId};
+   },{id,copyId:stored.projectId});
+   assert.deepEqual(archive.original,source);assert.deepEqual(archive.sourceHistory,source.songVersions);
+   assert.deepEqual(archive.sourceWavs,archive.restoredSourceWavs);assert.deepEqual(archive.outWavs,archive.restoredOutWavs);
+   assert.deepEqual(archive.midi,stored.midiData);assert.deepEqual(archive.productionHistory,stored.productionHistory);assert.ok(archive.different);
+   await stop();page=await open();
+   const next=await page.evaluate(submit,{id,kind,phase:'lost'});
+   assert.ok(next?.projectId);assert.notEqual(next.projectId,stored.projectId);
+   assert.deepEqual(await page.evaluate(id=>repo.get(id),id),source);
+  }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
+ });
+
 };
