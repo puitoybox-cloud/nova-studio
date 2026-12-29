@@ -4516,6 +4516,262 @@
       "dependsOn": []
     }
   ],
+  "initialRelease20261229": {
+    "date": "2026-12-29 JST",
+    "baselinePR": 760,
+    "baselineHead": "6d84224a5de971415e4c3a3f4354e054071b42a4",
+    "policy": "既存機能と従来の合格証拠を保持。外部送信や生成は自動実行しない。対象外や代用を合格に数えない。Bの実機・品質、Cの判断・契約条件は別枠で確認する。",
+    "items": [
+      {
+        "number": 1,
+        "id": "MS03-A04",
+        "treatment": "retain",
+        "criteria": "3拍子・4拍子の候補を正解付き音源で比較し、曖昧な場合の保留・手動修正・取消を確認する。",
+        "related": [
+          "MS03-B01",
+          "MS03-C01"
+        ]
+      },
+      {
+        "number": 2,
+        "id": "MS03-A05",
+        "treatment": "retain",
+        "criteria": "既存の区間編集を維持する。候補位置を検証し、高度な曲構成の自動分類は保留。",
+        "related": [
+          "MS03-B01",
+          "MS03-C01"
+        ]
+      },
+      {
+        "number": 3,
+        "id": "MS04-A02",
+        "treatment": "excluded",
+        "criteria": "文章からの提案を除外。手動入力と音源解析は維持。",
+        "related": [
+          "MS04-B01",
+          "MS04-C01"
+        ]
+      },
+      {
+        "number": 4,
+        "id": "MS04-A03",
+        "treatment": "flow",
+        "criteria": "作曲・旋律のみ・編曲の依頼と受け取り、元曲との比較。既存の端末内作曲は維持。",
+        "related": [
+          "MS04-B01",
+          "MS04-C01"
+        ]
+      },
+      {
+        "number": 5,
+        "id": "MS10-A02",
+        "treatment": "flow",
+        "criteria": "依頼文をコピーし、公式画面で得た歌詞を下書きに反映。手動の割付・保存・再読込を確認。",
+        "related": [
+          "MS10-B01",
+          "MS10-C01"
+        ]
+      },
+      {
+        "number": 6,
+        "id": "MS10-A03",
+        "treatment": "excluded",
+        "criteria": "自動修正は除外。手動編集は維持。",
+        "related": [
+          "MS10-B01",
+          "MS10-C01"
+        ]
+      },
+      {
+        "number": 7,
+        "id": "MS10-A04",
+        "treatment": "excluded",
+        "criteria": "自動整合は除外。手動の読み・割付を維持。",
+        "related": [
+          "MS10-B01",
+          "MS10-C01"
+        ]
+      },
+      {
+        "number": 8,
+        "id": "MS10-A06",
+        "treatment": "flow",
+        "criteria": "固定歌詞の依頼と返却歌詞の一致確認。実際の発音は試聴して判断。",
+        "related": [
+          "MS10-B01",
+          "MS10-C01"
+        ]
+      },
+      {
+        "number": 9,
+        "id": "MS10-A07",
+        "treatment": "flow",
+        "criteria": "元曲を残して候補を比較。旋律の保持は聴き比べて確認する。",
+        "related": [
+          "MS10-B01",
+          "MS10-C01"
+        ]
+      },
+      {
+        "number": 10,
+        "id": "MS14-A05",
+        "treatment": "excluded",
+        "criteria": "本人声の生成は除外。既存の録音・歌唱は維持。",
+        "related": [
+          "MS14-B01",
+          "MS14-C01"
+        ]
+      },
+      {
+        "number": 11,
+        "id": "MS16-A02",
+        "treatment": "retain",
+        "criteria": "6ステムの保存・再開・移行を確認。個別WAV取り込みとは別に判定する。",
+        "related": [
+          "MS16-B01",
+          "MS16-C01"
+        ]
+      },
+      {
+        "number": 12,
+        "id": "MS16-A03",
+        "treatment": "retain",
+        "criteria": "分離の中断・失敗・再試行で原音が変化しないこと。",
+        "related": [
+          "MS16-B01",
+          "MS16-C01"
+        ]
+      },
+      {
+        "number": 13,
+        "id": "MS17-A02",
+        "treatment": "retain",
+        "criteria": "配布版の単音・和音の処理と保存・再開。実行結果の検証を維持する。",
+        "related": [
+          "MS17-B01",
+          "MS17-C01"
+        ]
+      },
+      {
+        "number": 14,
+        "id": "MS20-A02",
+        "treatment": "retain",
+        "criteria": "Logicから返った素材を明示的に対応付け、差分を表示し元曲を保護する。",
+        "related": [
+          "MS20-B01",
+          "MS20-C01"
+        ]
+      },
+      {
+        "number": 15,
+        "id": "MS20-A03",
+        "treatment": "retain",
+        "criteria": "形式・レート・尺・開始位置・パートの照合。FlowからのWAVにも適用する。",
+        "related": [
+          "MS20-B01",
+          "MS20-C01"
+        ]
+      },
+      {
+        "number": 16,
+        "id": "MS22-A04",
+        "treatment": "retain",
+        "criteria": "保存入口ごとに強制終了・再開・再試行を確認する。",
+        "related": [
+          "MS22-B01"
+        ]
+      },
+      {
+        "number": 17,
+        "id": "MS23-A04",
+        "treatment": "retain",
+        "criteria": "端末・iCloud・外付けSSD間で音源を含む復元を検証する。",
+        "related": [
+          "MS23-B01",
+          "MS23-C01"
+        ]
+      },
+      {
+        "number": 18,
+        "id": "MS25-A04",
+        "treatment": "retain",
+        "criteria": "配布版で必要な処理が揃い、既存曲が開けること。",
+        "related": [
+          "MS25-B01",
+          "MS25-C01"
+        ]
+      },
+      {
+        "number": 19,
+        "id": "MS27-A02",
+        "treatment": "simplified",
+        "criteria": "NOVA端末内編集とFlow公式画面への受け渡しのみ。曲を移動しても誤反映しないこと。",
+        "related": [
+          "MS27-B01",
+          "MS27-C01"
+        ]
+      },
+      {
+        "number": 20,
+        "id": "MS27-A04",
+        "treatment": "retain",
+        "criteria": "互換性のない更新の拒否・旧版復帰・保存済み楽曲の一致確認。",
+        "related": [
+          "MS27-B01",
+          "MS27-C01"
+        ]
+      },
+      {
+        "number": 21,
+        "id": "MS30-A02",
+        "treatment": "retain",
+        "criteria": "完成版複製、採用、編集、復旧を含む制作履歴の検証。Flow素材も区別する。",
+        "related": [
+          "MS30-B01"
+        ]
+      },
+      {
+        "number": 22,
+        "id": "MS26-A02",
+        "treatment": "simplified",
+        "criteria": "端末内従量料金なしとFlowのクレジット目安を区別し、公式確認を案内する。",
+        "related": [
+          "MS26-B01",
+          "MS26-C01"
+        ]
+      },
+      {
+        "number": 23,
+        "id": "MS26-A03",
+        "treatment": "excluded",
+        "criteria": "有料APIの予約・上限設定を除外。",
+        "related": [
+          "MS26-B01",
+          "MS26-C01"
+        ]
+      },
+      {
+        "number": 24,
+        "id": "MS26-A04",
+        "treatment": "retain",
+        "criteria": "利用先・成功・失敗・取消と実消費申告値を記録。残高と混同しない。",
+        "related": [
+          "MS26-B01",
+          "MS26-C01"
+        ]
+      },
+      {
+        "number": 25,
+        "id": "MS26-A05",
+        "treatment": "excluded",
+        "criteria": "有料APIの精算は除外。失敗や取消の記録はMS26-A04に残す。",
+        "related": [
+          "MS26-B01",
+          "MS26-C01"
+        ]
+      }
+    ]
+  },
   "changeHistory": [
     {
       "date": "2026-10-31 JST",
@@ -4701,6 +4957,13 @@
       "totalA": 135,
       "denominatorChanged": false,
       "reason": "拍子・区切りの手動確認、モデル互換確認と旧版復帰を決定。五線譜の表示・印刷を除外し、音声からMIDIへの変換は維持。"
+    },
+    {
+      "date": "2026-12-29 JST",
+      "baselinePR": 760,
+      "totalA": 135,
+      "denominatorChanged": false,
+      "reason": "初版方針をinitialRelease20261229に追記。従来の合否は保持。維持13、Flow連携4、簡略化2、対象外6。"
     }
   ]
 }
