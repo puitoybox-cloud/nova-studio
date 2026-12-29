@@ -56,3 +56,23 @@ test('an unacknowledged recording reference is recovered without a second regist
  const result=await f.a.analyzeVoiceMaterial('model',material.id);assert.equal(result.ok,false);
  assert.deepEqual(plain(await f.repo.getSettings()),saved);
 });
+test('a concurrent revocation during consent acknowledgement is never replaced by stale UI permission',async()=>{
+ const f=await fixture(),task=f.consent();await f.entered.promise;
+ const revoked=plain(await f.repo.getSettings());
+ revoked.productionManagement.revocations.push({id:'model',at:'2026-12-29T02:00:00.000Z'});
+ await f.repo.putSettings(revoked);f.ack.resolve();await task;
+ assert.equal(f.a.managedVoicePermission('model','train',await f.repo.getSettings(),'voice-project'),false);
+ assert.equal(f.a.managedVoicePermission('model','train',f.a.state.settings,'voice-project'),false);
+ assert.deepEqual(plain(f.a.state.settings),revoked);
+ assert.deepEqual(plain(await f.repo.getSettings()),revoked);
+});
+test('a failed settings recheck cannot expose a new voice permission after acknowledgement',async()=>{
+ const f=await fixture(),task=f.consent();await f.entered.promise;
+ const read=f.repo.getSettings.bind(f.repo);
+ f.repo.getSettings=async()=>{throw Error('temporary read failure after commit')};
+ f.ack.resolve();await task;
+ assert.equal(f.a.managedVoicePermission('model','train',f.a.state.settings,'voice-project'),false);
+ assert.equal(f.a.managedVoicePermission('model','train',await read(),'voice-project'),true);
+ f.repo.getSettings=read;await f.a.loadSettings();
+ assert.equal(f.a.managedVoicePermission('model','train',f.a.state.settings,'voice-project'),true);
+});

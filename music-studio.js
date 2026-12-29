@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.295';
+  const ASSET_VERSION='1.4.296';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -10353,15 +10353,27 @@
       // acknowledgement still holds managementBusy. A following form action
       // could otherwise be rejected or lose its inputs when the first paint
       // finally runs. On acknowledgement failure the durable state still wins.
-      let pendingAcknowledgement=false;
+      let pendingAcknowledgement=false,published=unchanged?stored:next,superseded=false;
       if(receipt){
         try{await target.acknowledgeManagement(receipt.id)}
         catch{pendingAcknowledgement=true}
         guard();
+        // A second tab can revoke voice consent while the
+        // acknowledgement is pending. Re-read the persisted state before
+        // advertising permission; never republish an outdated grant.
+        if(['voice-consent','voice-material','voice-analysis'].includes(action)){
+          let observed;
+          try{observed=await target.getSettings()}
+          catch{guard();return {pending:true}}
+          guard();
+          if(!validateSettings(observed).valid)return {pending:true};
+          superseded=JSON.stringify(observed)!==JSON.stringify(published);
+          published=preserveRestoreSettings(observed);
+        }
       }
-      state.settings=unchanged?stored:next;
+      state.settings=published;
       state.settingsDraft=clone(state.settings);
-      return {recovered:Boolean(decision?.recovered),...(pendingAcknowledgement?{pending:true}:{})};
+      return {recovered:Boolean(decision?.recovered),...(pendingAcknowledgement?{pending:true}:{}),...(superseded?{superseded:true}:{})};
     }finally{managementBusy=false;}
   }
 
@@ -10632,6 +10644,7 @@
       });
       if(['billing-config','billing-approve','billing-cancel'].includes(action)&&pendingTestQuote===submittedQuote)pendingTestQuote=null;
       if(saved.pending)notice('設定は保存済みです。完了確認が保留中です。','warning');
+      else if(saved.superseded)notice('保存後に別の変更がありました。最新の設定を表示しています。','info');
       else if(saved.recovered)notice('前回の保存を確認しました。新たに登録する場合は、もう一度操作してください。','success');
       else notice('設定を保存しました。','success');
     }catch(error){notice(error.message,'error');}

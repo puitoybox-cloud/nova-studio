@@ -324,6 +324,41 @@ async function verify() {
     assert.deepEqual(reopened,{sourceNotes:[60],sourceMaterialNotes:[60],notes:[62],tempo:[100,75],keys:[2,3],exportedKeys:[2,3]},
       'material Key/BPM and modulation survive restart and MIDI export');
 
+    // The other writer represents a different view revoking authorization
+    // while this view is waiting for acknowledgement of a consent write.
+    const revocationRace=await page.evaluate(async()=>{
+      const app=MusicStudio,repo=app.indexedDbRepository(),other=app.indexedDbRepository();
+      app.setRepository(repo);
+      const original=await repo.getSettings(),setup=structuredClone(original);
+      setup.productionManagement.models.push({id:'race-consent-fixture',name:'Race fixture',engine:'synthetic-local',materials:[],consent:null});
+      await repo.putSettings(setup,{expected:JSON.stringify(original)});await app.loadSettings();
+      const ack=repo.acknowledgeManagement.bind(repo);
+      let entered,release;
+      const waiting=new Promise(resolve=>{entered=resolve}),hold=new Promise(resolve=>{release=resolve});
+      repo.acknowledgeManagement=async id=>{if(id.startsWith('pending-management:voice-consent:')){entered();await hold}return ack(id)};
+      const form=document.createElement('form');
+      for(const [name,value] of Object.entries({projectId:'layer-browser',reference:'synthetic race proof',scope:'train',confirmed:'on'})){
+        const input=document.createElement('input');input.name=name;input.value=value;form.append(input);
+      }
+      const operation=app.submitManagement({preventDefault(){},target:form},'voice-consent','race-consent-fixture');
+      // Do not wait indefinitely if a future change rejects the fixture.
+      await Promise.race([waiting,operation.then(()=>{throw Error('did not reach consent receipt boundary')})]);
+      let revoked;
+      try{
+        const stored=await other.getSettings();
+        if(!app.managedVoicePermission('race-consent-fixture','train',stored,'layer-browser'))throw Error('consent did not durably commit');
+        revoked=structuredClone(stored);
+        revoked.productionManagement.revocations.push({id:'race-consent-fixture',at:new Date().toISOString()});
+        await other.putSettings(revoked,{expected:JSON.stringify(stored)});
+      }finally{release();await operation}
+      const durable=await other.getSettings();
+      return {stored:app.managedVoicePermission('race-consent-fixture','train',durable,'layer-browser'),
+        displayed:app.managedVoicePermission('race-consent-fixture','train',app.state.settings,'layer-browser'),
+        equal:JSON.stringify(durable.productionManagement)===JSON.stringify(app.state.settings.productionManagement),
+        revocation:durable.productionManagement.revocations.some(row=>row.id==='race-consent-fixture'),
+        otherModels:JSON.stringify(durable.productionManagement.models.filter(m=>m.id!=='race-consent-fixture'))===JSON.stringify(original.productionManagement.models)};
+    });
+    assert.deepEqual(revocationRace,{stored:false,displayed:false,equal:true,revocation:true,otherModels:true});
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log('Chromium: consent scopes, revocation across restore/reload, reservations, settlements, monthly cap and 3 vocal layers across archive restore verified');
