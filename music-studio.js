@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.297';
+  const ASSET_VERSION='1.4.298';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -5632,7 +5632,7 @@
         try{
           const tx=db.transaction('usage',entry?'readwrite':'readonly'),store=tx.objectStore('usage');
           if(entry)store.add({...entry,song});
-          const rows=store.index('song').getAll(song);
+          const rows=store.getAll();
           tx.oncomplete=()=>resolve(rows.result);
           tx.onabort=()=>reject(tx.error);
         }catch(error){reject(error)}
@@ -5666,6 +5666,7 @@
       #musicHandoff small{display:block;color:#bbccde;overflow-wrap:anywhere}
       #musicHandoff [hidden]{display:none!important}
       #musicHandoff .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      #musicHandoff :is([data-info],[data-monthly]){white-space:pre-line}
       #musicHandoff [data-log]{max-height:145px;overflow:auto;white-space:pre-wrap}
     </style>
     <header><strong id="musicHandoffTitle">制作方法を選ぶ</strong><button data-close type="button">閉じる</button></header>
@@ -5686,7 +5687,8 @@
         <details data-return><summary>WAV・ステムを確認して追加</summary>
           <label>比較用の元音源（任意）<input data-original type="file" accept=".wav,audio/wav"></label>
           <label>候補のWAV（ステムは1つずつ）<input data-wave type="file" accept=".wav,audio/wav"></label>
-          <small data-info></small>
+          <small data-info aria-live="polite"></small>
+          <label>パート名（任意）<input data-part type="text" maxlength="40" placeholder="例　ピアノ、ドラム"></label>
           <div data-before hidden>元音源<audio aria-label="元音源" controls></audio></div>
           <div data-after hidden>候補<audio aria-label="候補" controls></audio></div>
           <button data-add disabled>別素材としてMixに追加</button>
@@ -5699,12 +5701,15 @@
           <small>読みと音符の割り付けを確認し、歌詞画面で保存してください。</small>
         </details>
       </div>
-      <details><summary>この曲の利用履歴（手入力）</summary>
+      <details><summary>利用履歴（手入力）</summary>
         <small>この端末のみに記録します。公式残高やバックアップとは連動しません。</small>
         <div class="pair"><label>利用先<select data-provider><option>Flow Music</option><option>NOVA</option></select></label>
         <label>結果<select data-result><option>成功</option><option>失敗</option><option>キャンセル</option></select></label></div>
         <label>実際に消費したクレジット<input type="number" min="0" step="1" data-cost placeholder="明細で確認した値"></label>
-        <button data-save>記録を追加</button><small data-total></small><small data-log></small>
+        <button data-save>この曲に記録を追加</button>
+        <label>月別集計（日本時間）<select data-scope><option value="song">この曲</option><option value="all">この端末の全曲</option></select></label>
+        <small data-monthly></small>
+        <strong>この曲の全期間</strong><small data-total></small><small data-log></small>
       </details>
     </section><footer role="status" aria-live="polite"></footer>`;
     const el=sel=>dialog.querySelector(sel),msg=value=>{el('footer').textContent=value};
@@ -5797,12 +5802,44 @@
       field.value=value;field.dispatchEvent(new root.Event('input',{bubbles:true}));close();field.focus();
     });
     async function inspect(file,token){
-      let frames=0,rate,channels;
+      let frames=0,rate,channels,bits,encoding,onset=null;
       for await(const pcm of pcmDecodeWavStream(file)){
         if(token!==generation||!current())throw Error('選択が変更されました。');
-        frames+=pcm.channels[0].length;rate=pcm.sampleRate;channels=pcm.channels.length;
+        rate=pcm.sampleRate;channels=pcm.channels.length;bits=pcm.bitDepth;encoding=pcm.encoding;
+        // First signal at or above -60 dBFS on either channel, not a timecode.
+        if(onset===null){
+          for(let i=0;i<pcm.channels[0].length;i++){
+            if(Math.abs(pcm.channels[0][i])>=.001||(channels===2&&Math.abs(pcm.channels[1][i])>=.001)){
+              onset=(frames+i)/rate;break;
+            }
+          }
+        }
+        frames+=pcm.channels[0].length;
       }
-      return {frames,rate,channels};
+      return {frames,rate,channels,bits,encoding,onset};
+    }
+    function describeWave(w){
+      return w.rate+' Hz / '+w.channels+' ch / '+w.bits+' bit '+(w.encoding===3?'Float':'PCM')+
+        ' / '+(w.frames/w.rate).toFixed(3)+' 秒 / 発音 '+(w.onset===null?'検出なし':w.onset.toFixed(3)+' 秒');
+    }
+    function compareWave(a,b){
+      const lines=['候補　'+describeWave(b)],differences=[];
+      if(a){
+        lines.unshift('元音源　'+describeWave(a));
+        if(a.rate!==b.rate)differences.push('サンプルレート');
+        if(a.channels!==b.channels)differences.push('チャンネル数');
+        if(a.bits!==b.bits||a.encoding!==b.encoding)differences.push('録音形式');
+        if(a.frames*b.rate!==b.frames*a.rate)differences.push('長さ');
+        if(differences.length)lines.push('元音源と'+differences.join('・')+'が異なります。');
+        else lines.push('元音源と形式・長さが一致。');
+        if(a.onset===null||b.onset===null)lines.push('発音位置は比較できません。');
+        else{
+          const delta=b.onset-a.onset;
+          if(delta!==0)lines.push('候補の発音は約'+Math.abs(delta*1000).toFixed(2)+' ms '+(delta>0?'遅い':'早い')+'です。');
+        }
+      }
+      lines.push('発音は最初に −60 dBFS に達した位置の目安です。曲の開始位置・旋律・パートは試聴して確認してください。');
+      return {text:lines.join('\n'),mismatch:differences.length>0||b.onset===null||!!(a&&a.onset!==b.onset)};
     }
     original.onchange=wave.onchange=async()=>{
       const token=++generation,file=wave.files[0],source=original.files[0],info=el('[data-info]');
@@ -5811,38 +5848,64 @@
         info.textContent='形式・長さを検査中…';
         const b=await inspect(file,token),a=source?await inspect(source,token):null;
         if(token!==generation||!current())return;
-        const mismatch=a&&(a.rate!==b.rate||a.frames!==b.frames||a.channels!==b.channels);
-        info.textContent=b.rate+' Hz / '+b.channels+' ch / '+(b.frames/b.rate).toFixed(3)+' 秒'+(a?(mismatch?'　元音源と形式または長さが異なります。':'　元音源と形式・長さが一致。'):'')+' 開始位置と旋律は耳で確認してください。';
+        const {text,mismatch}=compareWave(a,b);
+        info.textContent=text;
         if(source)listen(reference,source);
         listen(player,file);
-        checked={file,mismatch};add.disabled=false;
+        checked={file,source,mismatch};add.disabled=false;
       }catch{if(token===generation)info.textContent='読み込めないWAVです。PCMのWAVを選び直してください。'}
     };
     action('[data-add]',async()=>{
-      if(!checked||wave.files[0]!==checked.file||!discard())return;
-      if(checked.mismatch&&!root.confirm('形式または長さが異なります。別素材として追加しますか？'))return;
+      if(!checked||wave.files[0]!==checked.file||original.files[0]!==checked.source||!discard())return;
+      if(checked.mismatch&&!root.confirm('形式・長さ・発音位置に違い、または未確認の項目があります。別素材として追加しますか？'))return;
       const file=checked.file;
       add.disabled=wave.disabled=original.disabled=true;player.pause();reference.pause();msg('Mixに追加中…');
       try{
-        const material=new root.File([file],('Flow Music ・ '+file.name).slice(0,240),{type:'audio/wav'});
+        const part=el('[data-part]').value.trim().replace(/[\/\\\x00-\x1f]/g,' ').slice(0,40);
+        const material=new root.File([file],('Flow Music ・ '+(part?part+' ・ ':'')+file.name).slice(0,240),{type:'audio/wav'});
         const result=await importWaveToMix(material,id);
         if(result.ok)close();else msg('追加できません。変更を保存してから再試行してください。');
       }finally{add.disabled=wave.disabled=original.disabled=false}
     });
     provider.onchange=()=>{cost.disabled=provider.value==='NOVA';cost.value=cost.disabled?'0':''};
-    const renderLog=rows=>{
+    const scope=el('[data-scope]');
+    let usage=[];
+    function renderMonths(){
+      const months=new Map();
+      for(const row of usage){
+        if(scope.value!=='all'&&row.song!==song)continue;
+        const month=new Date(row.at+9*3600000).toISOString().slice(0,7);
+        if(!months.has(month))months.set(month,new Map());
+        const group=months.get(month);
+        if(!group.has(row.provider))group.set(row.provider,{成功:0,失敗:0,キャンセル:0,credits:0});
+        const count=group.get(row.provider);
+        count[row.result]++;count.credits+=row.credits;
+      }
+      const lines=[];
+      for(const month of [...months.keys()].sort().reverse()){
+        lines.push(month);
+        for(const [name,c] of months.get(month)){
+          lines.push(name+'　成功 '+c.成功+'・失敗 '+c.失敗+'・取消 '+c.キャンセル+' ／ '+c.credits+' C');
+        }
+      }
+      el('[data-monthly]').textContent=lines.join('\n')||'記録はありません。';
+    }
+    scope.onchange=renderMonths;
+    const renderLog=all=>{
+      usage=all;renderMonths();
+      const rows=all.filter(row=>row.song===song);
       const local=rows.filter(r=>r.provider==='NOVA').length;
       el('[data-total]').textContent='NOVA '+local+'件 ・ Flow Music '+(rows.length-local)+'件 ／ 記録合計 '+rows.reduce((n,r)=>n+r.credits,0)+' クレジット';
-      el('[data-log]').textContent=rows.reverse().map(r=>new Date(r.at).toLocaleString('ja-JP')+' '+r.provider+' '+r.label+' '+r.result+' '+r.credits+' C').join('\n');
+      el('[data-log]').textContent=rows.reverse().map(r=>new Date(r.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' '+r.provider+' '+r.label+' '+r.result+' '+r.credits+' C').join('\n');
     };
     action('[data-save]',async()=>{
-      const credits=cost.valueAsNumber;
+      const credits=provider.value==='NOVA'?0:cost.valueAsNumber;
       if(!Number.isSafeInteger(credits)||credits<0)return msg('明細で確認した0以上の整数を入力してください。');
       const rows=await handoffLog(song,{provider:provider.value,credits,at:Date.now(),label:musicHandoffTasks[task.value][0],result:el('[data-result]').value});
       renderLog(rows);provider.onchange();msg('利用履歴に記録しました。');
     });
     doc.body.append(dialog);dialog.showModal();
-    handoffLog(song).then(renderLog,()=>msg('この環境では履歴を読み込めません。'));
+    handoffLog(song).then(rows=>{if(current()&&rows.length>=usage.length)renderLog(rows)},()=>msg('この環境では履歴を読み込めません。'));
   }
 
   const PRODUCTION_MODES=[

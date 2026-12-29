@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "date": "2026-11-30 JST",
+  "date": "2026-12-29 JST",
   "source": "docs/music-studio/COMPLETION_MASTER_PLAN_V1.md",
   "baselinePR": 607,
   "baselineHead": "376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9",
@@ -29,7 +29,8 @@
       "891637a2483af76f55b9c0680e7f1ef4be3e7e7f",
       "86227181fce006dd370f62ad443636a5ffb4c80c",
       "72cec6711fc1e8f9f2345c2d6c8959f7d7d2ebe3",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "music-studio-auto-finish.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -70,7 +71,8 @@
       "b2623e5d0dee470d3051d6002e47e83e5e6ab53c",
       "5c4613e8e89f35278c13265648657381955359cd",
       "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -101,14 +103,16 @@
       "5c4613e8e89f35278c13265648657381955359cd",
       "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
       "d6176c79f7f872819a36248f61f4fc0b664e3fde",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "index.html": [
       "d9866c82704dd996aafc9ec3f9dcda29171c64eb",
       "5723a400ef9c7bd3fa1d4ce549ba1c8c5d0cc94f",
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "music-studio-ai-assistant-panel.js": [
       "26faf61600c2fcb0fd58b96edbbeeee7ce62e315",
@@ -150,7 +154,8 @@
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "scripts/music-final-export-browser.js": [
       "fb7d426e74f5e9fb946503b511a8c04a8d7b0507",
@@ -208,17 +213,20 @@
     "tests/music-studio-external-song-import.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "tests/music-studio-home.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "tests/music-studio-ipad-touch.test.js": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "fb9a6d21341bd417d5b0252b51455512d925e5f8",
-      "a8e240b1d513221df00e9578b47aaed1f779456c"
+      "a8e240b1d513221df00e9578b47aaed1f779456c",
+      "10a3692997e10ed4665f5970b4b82489547bac5b"
     ],
     "tools/music-audio-pipeline/server.py": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
@@ -621,8 +629,24 @@
       "feature": 3,
       "category": "A",
       "requirement": "音声拍子解析",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "A consistent triple or quadruple accent yields a meter candidate without altering MIDI",
+          "run": "verification/music-wav-review-20261229.json"
+        },
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "Approximate meter transitions and sustained section contrast are visible without changing the stored project",
+          "run": "verification/music-wav-review-20261229.json"
+        },
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "Approved meter and section corrections survive Undo Redo and reopen",
+          "run": "verification/music-wav-review-20261229.json"
+        }
+      ],
       "dependsOn": [
         "MS03-C01"
       ],
@@ -642,8 +666,19 @@
       "feature": 3,
       "category": "A",
       "requirement": "音声セクション解析",
-      "status": "open",
-      "evidence": [],
+      "status": "verified",
+      "evidence": [
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "Approximate meter transitions and sustained section contrast are visible without changing the stored project",
+          "run": "verification/music-wav-review-20261229.json"
+        },
+        {
+          "path": "scripts/music-wav-tempo-browser.cjs",
+          "acceptance": "Approved meter and section corrections survive Undo Redo and reopen",
+          "run": "verification/music-wav-review-20261229.json"
+        }
+      ],
       "dependsOn": [
         "MS03-C01"
       ],
@@ -4964,6 +4999,14 @@
       "totalA": 135,
       "denominatorChanged": false,
       "reason": "初版方針をinitialRelease20261229に追記。従来の合否は保持。維持13、Flow連携4、簡略化2、対象外6。"
+    },
+    {
+      "date": "2026-12-29 JST",
+      "baselinePR": 761,
+      "head": "10a3692997e10ed4665f5970b4b82489547bac5b",
+      "totalA": 135,
+      "denominatorChanged": false,
+      "reason": "MS03-A04、MS03-A05の候補提示・手動確定・取消・再読込を合成WAVと実ブラウザで確認。112/135。実曲の精度と品質基準はMS03-B01、MS03-C01に残す。初版の対象外と代用を合格に算入しない。"
     }
   ]
 }

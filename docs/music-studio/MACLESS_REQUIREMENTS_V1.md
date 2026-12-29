@@ -1,10 +1,10 @@
 # Macなし開発・受入台帳 v1
 
-確認日：2026-11-30 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
+確認日：2026-12-29 JST。基準：[PR #607](https://github.com/puitoybox-cloud/nova-studio/pull/607)、HEAD `376a26419f7c7dfd18deb5ec9a5b2eac4effbfa9`。
 
 30機能の初版受入台帳。verifiedは記載した狭い自動受入だけ。openは未実装と証拠未照合を含む。全体実装量の割合ではない。追加要件発見時はIDを追記し分母変更を履歴化する。旧マスターのA完成等級とは別分類。
 
-A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認率 **81.48%**。B：30。C：18。
+A：総数 **135**、証拠付き完了 **112**、残数 **23**、受入確認率 **82.96%**。B：30。C：18。
 
 この数字は初版台帳の受入確認率であり、製品の実装量・30機能の最終完成率ではない。既存コードにあるが全受入を照合していない項目もopenに残す。C依存の実装作業はAから除外せずdependsOnで保持する。B/Cを完了に読み替えない。追加発見時は既存IDを変えず追記し、分母の変更理由を記録する。
 
@@ -16,7 +16,7 @@ A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認�
 |---|---:|---:|---:|---:|---:|
 | 1 | 5 | 5 | 0 | 1 | 0 |
 | 2 | 3 | 3 | 0 | 1 | 0 |
-| 3 | 5 | 3 | 2 | 1 | 1 |
+| 3 | 5 | 5 | 0 | 1 | 1 |
 | 4 | 5 | 3 | 2 | 1 | 1 |
 | 5 | 4 | 4 | 0 | 1 | 1 |
 | 6 | 4 | 4 | 0 | 1 | 0 |
@@ -60,8 +60,8 @@ A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認�
 | MS03-A01 | A | explicit key changes select key and scale family at their exact tick | verified | [tests/music-studio-structure-info.test.js](../../tests/music-studio-structure-info.test.js) — `explicit key changes select key and scale family at their exact tick` |
 | MS03-A02 | A | 音声BPM解析 | verified | [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `WAV tempo candidates include known musical pulse without changing project tempo` |
 | MS03-A03 | A | 音声KeyとScale解析 | verified | [scripts/music-wav-key-browser.cjs](../../scripts/music-wav-key-browser.cjs) — `WAV key candidates include labeled major and minor and leave project and audio intact` |
-| MS03-A04 | A | 音声拍子解析 | open | MS03-C01 |
-| MS03-A05 | A | 音声セクション解析 | open | MS03-C01 |
+| MS03-A04 | A | 音声拍子解析 | verified | [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `A consistent triple or quadruple accent yields a meter candidate without altering MIDI`; [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `Approximate meter transitions and sustained section contrast are visible without changing the stored project`; [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `Approved meter and section corrections survive Undo Redo and reopen` |
+| MS03-A05 | A | 音声セクション解析 | verified | [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `Approximate meter transitions and sustained section contrast are visible without changing the stored project`; [scripts/music-wav-tempo-browser.cjs](../../scripts/music-wav-tempo-browser.cjs) — `Approved meter and section corrections survive Undo Redo and reopen` |
 | MS03-B01 | B | 解析結果の実曲受入 | open | 未確認 |
 | MS03-C01 | C | 音声解析方式と品質閾値 | open | 未確認 |
 | MS04-A01 | A | hosted editor never dispatches model requests; local host must be explicit | verified | [tests/music-studio-local-model.test.js](../../tests/music-studio-local-model.test.js) — `hosted editor never dispatches model requests; local host must be explicit` |
@@ -236,7 +236,7 @@ A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認�
 | 分類 | 開始時点 | 現在の未完了 |
 |---|---:|---:|
 | 実装が必要 | 34 | 6 |
-| 実装済み・検証不足 | 27 | 6 |
+| 実装済み・検証不足 | 27 | 4 |
 | 仕様判断待ち | 37 | 13 |
 
 仕様判断待ちはC依存の全受入を指す。共通の非破壊保存・中断処理は改善可能。関連実装の存在を要件全体の受入成功とは扱わない。
@@ -251,8 +251,8 @@ A：総数 **135**、証拠付き完了 **110**、残数 **25**、受入確認�
 | MS02-A03 | 実装済み・検証不足 | verified |
 | MS03-A02 | 仕様判断待ち | verified |
 | MS03-A03 | 仕様判断待ち | verified |
-| MS03-A04 | 実装済み・検証不足 | open |
-| MS03-A05 | 実装済み・検証不足 | open |
+| MS03-A04 | 実装済み・検証不足 | verified |
+| MS03-A05 | 実装済み・検証不足 | verified |
 | MS04-A02 | 実装が必要 | open |
 | MS04-A03 | 実装が必要 | open |
 | MS04-A04 | 実装が必要 | verified |

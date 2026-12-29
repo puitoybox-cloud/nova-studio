@@ -1,0 +1,316 @@
+{
+  "date": "2026-12-29 JST",
+  "passed": 12,
+  "failed": 0,
+  "acceptedCases": [
+    "WAV tempo candidates include known musical pulse without changing project tempo",
+    "Approved meter and section corrections survive Undo Redo and reopen",
+    "A consistent triple or quadruple accent yields a meter candidate without altering MIDI",
+    "A supported faster pulse stays above its half-time alias",
+    "Approximate meter transitions and sustained section contrast are visible without changing the stored project"
+  ],
+  "sourceHashes": {
+    "scripts/music-wav-tempo-browser.cjs": "5108e0c2bd9321afb3eef988bcedac86f95fb1d8711dc0d8f62f6311f7fb49fd"
+  },
+  "runtimeHashes": {
+    "music-studio.html": "52fcb70776d5331b3ddc6fb7d7a16eb323396074c4a8a38a60ecb6e7751fb816",
+    "music-studio.js": "ccb10e657f21f5de31c57a63e3e701af4f96e90e6b1b0e3234994aa6c1073ca6",
+    "music-studio-editor.js": "f183ff278f2738e734fd2231d0b6ff49feda121505ab927270cea55854e810a0",
+    "music-studio-ai-composition.js": "8d52f65b7edafc73489c025e367bf0e3013db0b9b126099a723d8c38ad029317",
+    "music-studio-ai-assistant-panel.js": "7f26be65e6b91adc9d7d99ea2dae71c97132ce3a82fa920de576b3aaf8199f1e"
+  },
+  "observed": [
+    {
+      "name": "pulse-72.wav",
+      "bpm": 72,
+      "sha256": "21a66217ff7845553ed0041c435eb1ef5a6ba47af9772f5bddbd15cfb112c122",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 72,
+            "score": 0.5236639918956241
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.6798420679668593,
+            "bpm": 72
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-96.wav",
+      "bpm": 96,
+      "sha256": "1dffa8033072d1bc5c26733094e196d58133576acd58ab2ecace197d369144d8",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 96,
+            "score": 0.5469256736604827
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.860044310427667,
+            "bpm": 96
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-132.wav",
+      "bpm": 132,
+      "sha256": "40c12cc965ff1ea91e2dd8871b93d0728708ba7b593a4d7853c74866851278ac",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 132,
+            "score": 0.5922581861982056
+          },
+          {
+            "bpm": 66,
+            "score": 0.6490983029313913
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.8821620594084794,
+            "bpm": 132
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "pulse-158.wav",
+      "bpm": 158,
+      "sha256": "8235bcedec37f3445cc86912698d7526c68753b1bbced4f0b25bbf1cab7a75ab",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 157.9,
+            "score": 0.6095267588264901
+          },
+          {
+            "bpm": 79,
+            "score": 0.6272191484072026
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 16,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 0.9132063542913376,
+            "bpm": 157.9
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "waltz-96.wav",
+      "bpm": 96,
+      "meter": "3/4",
+      "sha256": "b0d2d221512a5851fd94e030ee7d1da8dbae00f37716c0efbfa20732bf57baef",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 96,
+            "score": 0.512454665193466
+          },
+          {
+            "bpm": 64,
+            "score": 0.34142908198518784
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "3/4",
+            "score": 1.051300583534387,
+            "bpm": 96
+          },
+          {
+            "meter": "3/4",
+            "score": 0.5968025436889024,
+            "bpm": 64
+          },
+          {
+            "meter": "4/4",
+            "score": 0.4755338252833168,
+            "bpm": 64
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "quadruple-120.wav",
+      "bpm": 120,
+      "meter": "4/4",
+      "sha256": "37ba9e47c832b2ad59bdd5fbe888218cd8c919f6c3ca7ca4a0a1aad7e0db8982",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.7003703513800067
+          },
+          {
+            "bpm": 60,
+            "score": 0.7617934235338247
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 1.1222535331747838,
+            "bpm": 120
+          },
+          {
+            "meter": "3/4",
+            "score": 0.15499901787345566,
+            "bpm": 60
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "half-time-144.wav",
+      "bpm": 144,
+      "expectedTop": true,
+      "sha256": "3f8011b9f99c840e54370f826ded176fa610d1e37b26ae709168d53ac146b3ea",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 143.9,
+            "score": 0.7521624783295955
+          },
+          {
+            "bpm": 72,
+            "score": 0.7886137045935161
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 20,
+        "sections": [],
+        "meters": [
+          {
+            "meter": "3/4",
+            "score": 0.11301170234391661,
+            "bpm": 72
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "meter-switch.wav",
+      "bpm": 120,
+      "expectedMeterChangeSeconds": 16,
+      "sha256": "4fd7c82d019b4e509186261feeda6f1761356e7d6c78a38607e70d169aae59e6",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.6999258523211378
+          },
+          {
+            "bpm": 60,
+            "score": 0.7304861721704381
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 34,
+        "sections": [],
+        "meters": [],
+        "meterChanges": [
+          {
+            "seconds": 16.3,
+            "from": "4/4",
+            "to": "3/4",
+            "bpm": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "section-switch.wav",
+      "bpm": 120,
+      "expectedSectionSeconds": 10,
+      "sha256": "30a11432b190aa694846be41bd63fd09b9a6a5fdb2ecc159d0bd9635b58305b2",
+      "result": {
+        "candidates": [
+          {
+            "bpm": 120,
+            "score": 0.5737554003181307
+          },
+          {
+            "bpm": 60,
+            "score": 0.6410734436286397
+          }
+        ],
+        "reason": "candidate",
+        "seconds": 22,
+        "sections": [
+          {
+            "seconds": 10
+          }
+        ],
+        "meters": [
+          {
+            "meter": "4/4",
+            "score": 1.1098112291814153,
+            "bpm": 120
+          }
+        ],
+        "meterChanges": []
+      }
+    },
+    {
+      "name": "silent.wav",
+      "reason": "no-pulse",
+      "sha256": "f24029e05d10c95e43a210695d1539d21b2c07e7df6269ba099ac7f400559874",
+      "result": {
+        "candidates": [],
+        "reason": "no-pulse",
+        "seconds": 10,
+        "sections": []
+      }
+    },
+    {
+      "name": "short.wav",
+      "reason": "short",
+      "sha256": "426b13e2b6e4a696df8106797a802224c37b0ff715d06ae63a3c782434426f65",
+      "result": {
+        "candidates": [],
+        "reason": "short",
+        "seconds": 4
+      }
+    }
+  ],
+  "head": "10a3692997e10ed4665f5970b4b82489547bac5b",
+  "job": "https://github.com/puitoybox-cloud/nova-studio/actions/runs/52504564503/job/162434766752"
+}

@@ -22,7 +22,7 @@ function setup(mode='midi-editor'){
   const el=k=>dialog.querySelector('[data-'+k+']');
   ctx.indexedDB={open(){
     const req={result:{transaction(){
-      const tx={objectStore:()=>({add:row=>records.push(row),index:()=>({getAll:song=>({result:records.filter(row=>row.song===song)})})})};
+      const tx={objectStore:()=>({add:row=>records.push(row),getAll:()=>({result:structuredClone(records)})})};
       queueMicrotask(()=>tx.oncomplete());return tx;
     },close(){}}};
     queueMicrotask(()=>req.onsuccess());return req;
@@ -93,4 +93,51 @@ test('NOVA selection opens the local editor for the requested task without a pro
   const {ctx,el,dialog}=setup();
   el('task').value='lyrics';el('task').onchange();await el('local').onclick();
   assert.equal(ctx.location.hash,'#music-studio/lyrics-notes/test');assert.equal(dialog.open,false);
+});
+test('monthly usage rolls over at midnight in Japan, scopes by song and keeps other song details private',async()=>{
+  const {ctx,el,records}=setup();
+  el('provider').value='Flow Music';el('result').value='成功';el('cost').valueAsNumber=4;
+  await el('save').onclick();
+  records[0].at=Date.parse('2026-11-30T14:59:59Z');
+  records.push({...records[0],song:'other',label:'private title',credits:11,result:'失敗'});
+  records.push({...records[0],at:Date.parse('2026-11-30T15:00:00Z'),credits:2,result:'キャンセル'});
+  el('provider').value='NOVA';el('result').value='成功';el('cost').valueAsNumber=9;
+  await el('save').onclick();
+  assert.equal(records.at(-1).credits,0);
+  assert.match(el('monthly').textContent,/2026-11\nFlow Music.*成功 1.*失敗 0.*4 C/);
+  assert.match(el('monthly').textContent,/2026-12\nFlow Music.*取消 1.*2 C/);
+  el('scope').value='all';el('scope').onchange();
+  assert.match(el('monthly').textContent,/2026-11\nFlow Music.*成功 1.*失敗 1.*15 C/);
+  assert.doesNotMatch(el('log').textContent+el('monthly').textContent,/private title/);
+  assert.match(el('total').textContent,/合計 6/);
+  ctx.location.hash='#music-studio';await el('save').onclick();assert.equal(records.length,4);
+});
+test('stereo onset after a chunk boundary triggers confirmation and part name survives a separate import',async()=>{
+  const {ctx,el,a,repo}=setup();
+  const wav=i=>{
+    const left=Array(24000).fill(0),right=left.slice();right[i]=.2;left[5]=.0002;
+    return new File([a.pcmEncodeWav({sampleRate:48000,channels:[left,right]})],'track.wav');
+  };
+  el('original').files=[wav(12000)];el('wave').files=[wav(16800)];await el('wave').onchange();
+  assert.match(el('info').textContent,/100\.00 ms 遅い/);
+  await el('add').onclick();assert.equal((await repo.get('test')).pcmMix,undefined);
+  el('part').value='ピアノ';ctx.confirm=()=>true;await el('add').onclick();
+  const saved=await repo.get('test');assert.match(saved.pcmMix.assets[0].name,/ピアノ/);
+  assert.equal(saved.pcmMix.assets[0].original.channels[1].length,24000);
+});
+test('different encodings, missing signal and stale reference are never silently accepted',async()=>{
+  const {el,a,repo}=setup();
+  const header=a.pcmEncodeWav({sampleRate:48000,channels:[Array(4800).fill(.25)]});
+  el('original').files=[new File([header],'ref.wav')];
+  const float=new ArrayBuffer(44+4800*4),view=new DataView(float);
+  new Uint8Array(float).set(new Uint8Array(header,0,44));
+  view.setUint32(4,float.byteLength-8,true);view.setUint32(40,4800*4,true);
+  view.setUint16(20,3,true);view.setUint16(32,4,true);view.setUint16(34,32,true);view.setUint32(28,48000*4,true);
+  el('wave').files=[new File([float],'untitled.wav')];await el('wave').onchange();
+  assert.match(el('info').textContent,/32 bit Float/);
+  assert.match(el('info').textContent,/録音形式が異なります/);
+  assert.match(el('info').textContent,/発音位置は比較できません/);
+  await el('add').onclick();assert.equal((await repo.get('test')).pcmMix,undefined);
+  el('wave').files=[new File([header],'equal.wav')];await el('wave').onchange();
+  el('original').files=[];await el('add').onclick();assert.equal((await repo.get('test')).pcmMix,undefined);
 });
