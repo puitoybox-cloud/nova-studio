@@ -42,7 +42,8 @@
       "8b4172defbc760ed9592ec0626791331af943dd7",
       "460ebf9f285abefc01c00df0ff5bac8d742574a3",
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
-      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
+      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
+      "08b91d9e43f65efa89075b5d3831f833157ed94f"
     ],
     "music-studio-midi-parser.js": [
       "c4485e8c5477810703072b5da0aa092ef476e510",
@@ -72,7 +73,8 @@
       "5c4613e8e89f35278c13265648657381955359cd",
       "03d91e81f42d13b500e7a8513e81d1bd5dc3a266",
       "a8e240b1d513221df00e9578b47aaed1f779456c",
-      "10a3692997e10ed4665f5970b4b82489547bac5b"
+      "10a3692997e10ed4665f5970b4b82489547bac5b",
+      "08b91d9e43f65efa89075b5d3831f833157ed94f"
     ],
     "music-studio.js": [
       "6abb49fe63d310a2e1f13fdff5a3717b1221352c",
@@ -112,7 +114,8 @@
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
       "a8e240b1d513221df00e9578b47aaed1f779456c",
-      "10a3692997e10ed4665f5970b4b82489547bac5b"
+      "10a3692997e10ed4665f5970b4b82489547bac5b",
+      "08b91d9e43f65efa89075b5d3831f833157ed94f"
     ],
     "music-studio-ai-assistant-panel.js": [
       "26faf61600c2fcb0fd58b96edbbeeee7ce62e315",
@@ -178,7 +181,8 @@
     "tests/music-studio-audio-pipeline.test.js": [
       "460ebf9f285abefc01c00df0ff5bac8d742574a3",
       "d2f62d9faa3aac6220cb27c84cea8d203b7b6a56",
-      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97"
+      "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
+      "08b91d9e43f65efa89075b5d3831f833157ed94f"
     ],
     "tests/music-studio-pcm-mix.test.js": "460ebf9f285abefc01c00df0ff5bac8d742574a3",
     "tests/music-studio-logic-pro.test.js": [
@@ -230,7 +234,8 @@
     ],
     "tools/music-audio-pipeline/server.py": [
       "f76fbfc3d8aee9b5b5d1e13386029450f23d8e97",
-      "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d"
+      "cf43bf9fdb147bfd1b02e117ef01521a86e3f09d",
+      "08b91d9e43f65efa89075b5d3831f833157ed94f"
     ],
     "scripts/music-delete-crash-browser.cjs": [
       "fb9a6d21341bd417d5b0252b51455512d925e5f8"

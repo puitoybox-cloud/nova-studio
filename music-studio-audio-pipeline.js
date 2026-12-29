@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
 
-  const VERSION='1.0.15';
+  const VERSION='1.0.16';
   const ENDPOINT='http://127.0.0.1:8766';
   const REQUIRED_PIPELINE_REVISION=2;
   const MAX_AUDIO_BYTES=500*1024*1024;
@@ -169,6 +169,93 @@
     'helper-dependency-unavailable':'ローカルAudio HelperにDemucsがありません。',
     'packaged-unavailable':'この配布版では音源分離モデルを利用できません。'
   };
+  const STEM_STREAM_TYPE='application/vnd.nova.stems-v1';
+  async function readStemStream(response,file,signal,check){
+    const reader=response.body.getReader();
+    let buf=new Uint8Array(0);
+    // Read exactly n bytes regardless of network packet boundaries.
+    async function take(n){
+      const out=new Uint8Array(n);
+      for(let pos=0;pos<n;){
+        check();
+        if(!buf.length){
+          const {done,value}=await reader.read();check();
+          if(done)throw Error('truncated-stem-stream');
+          buf=value;
+        }
+        const count=Math.min(n-pos,buf.length);
+        out.set(buf.subarray(0,count),pos);pos+=count;buf=buf.subarray(count);
+      }
+      return out;
+    }
+    try{
+      const length=new DataView((await take(4)).buffer).getUint32(0);
+      if(!length||length>16384)throw Error('invalid-stem-header');
+      const meta=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await take(length)));
+      const roles=['vocals','drums','bass','guitar','piano','other'];
+      if(meta?.ok!==true||meta.pipelineRevision!==REQUIRED_PIPELINE_REVISION||meta.localOnly!==true||
+        meta.strictRuntime!==false||meta.model!=='htdemucs_6s'||!Array.isArray(meta.audioStems)||
+        meta.audioStems.length!==6)throw Error('invalid-stem-response');
+      const {frames,channels,sampleRate,byteLength}=meta.audioStems[0];
+      if(!Number.isSafeInteger(frames)||frames<1||![1,2].includes(channels)||sampleRate!==48000||
+        byteLength!==44+frames*channels*2||byteLength*6>512*1024*1024)throw Error('invalid-stem-stream-size');
+      for(const [i,row] of meta.audioStems.entries()){
+        if(row.name!==roles[i]||row.fileName!==roles[i]+'.wav'||!/^[a-f0-9]{64}$/.test(row.sha256)||
+          row.frames!==frames||row.channels!==channels||row.sampleRate!==sampleRate||row.byteLength!==byteLength)
+          throw Error('stem-timeline-mismatch');
+      }
+      if((await hashBrowserArtifact(file,{signal,check})).digest!==meta.sourceSha256)throw Error('stem-source-mismatch');
+      const entries=[];
+      for(const row of meta.audioStems){
+        const parts=[],sha=new StreamingSHA256();
+        for(let pos=0;pos<byteLength;){
+          const chunk=await take(Math.min(262144,byteLength-pos));
+          if(!pos){
+            const header=new DataView(chunk.buffer);
+            if(header.getUint32(0)!==0x52494646||header.getUint32(4,true)!==byteLength-8||header.getUint32(8)!==0x57415645||
+              header.getUint32(12)!==0x666d7420||header.getUint32(16,true)!==16||header.getUint16(20,true)!==1||
+              header.getUint16(22,true)!==channels||header.getUint32(24,true)!==sampleRate||
+              header.getUint32(28,true)!==sampleRate*channels*2||header.getUint16(32,true)!==channels*2||
+              header.getUint16(34,true)!==16||header.getUint32(36)!==0x64617461||header.getUint32(40,true)!==byteLength-44)
+              throw Error('invalid-stem-stream-wav');
+          }
+          sha.update(chunk);parts.push(new Blob([chunk]));pos+=chunk.length;
+          if(parts.length%16===0&&root.setTimeout)await new Promise(resolve=>root.setTimeout(resolve,0));
+          check();
+        }
+        if(sha.finish()!==row.sha256)throw Error('stem-digest-mismatch');
+        const blob=new Blob(parts,{type:'audio/wav'});blob.name=row.fileName;
+        entries.push({file:blob,role:row.name,trackId:'demucs-'+root.crypto.randomUUID()});
+        setStatus('分離した音源を確認中　'+entries.length+' / 6');
+      }
+      if(buf.length||!(await reader.read()).done)throw Error('extra-stem-stream-bytes');
+      check();
+      return {entries,sourceSha256:meta.sourceSha256};
+    }finally{await reader.cancel()}
+  }
+
+  async function readLegacyStems(response,file,signal,check){
+      // Bound the response before parsing JSON (six WAVs total <=24 MiB).
+      const reader=response.body.getReader(),chunks=[];let total=0;
+      try{for(;;){const {value,done}=await reader.read();check();if(done)break;total+=value.length;if(total>34*1024*1024)throw Error('stem-response-budget');chunks.push(value)}}finally{await reader.cancel()}
+      const payload=JSON.parse(await new Blob(chunks).text());check();
+      const roles=['vocals','drums','bass','guitar','piano','other'];
+      if(!payload.ok||payload.strictRuntime!==false||payload.model!=='htdemucs_6s'||payload.audioStems?.length!==6)throw Error('invalid-stem-response');
+      const hash=async blob=>Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+      if((await hashBrowserArtifact(file,{signal,check})).digest!==payload.sourceSha256)throw Error('stem-source-mismatch');
+      const entries=[];let size=0,reference=null;
+      for(let i=0;i<6;i++){
+        const stem=payload.audioStems[i];if(typeof stem.wavBase64!=='string'||stem.wavBase64.length>32*1024*1024||stem.name!==roles[i]||stem.fileName!==roles[i]+'.wav'||!/^[a-f0-9]{64}$/.test(stem.sha256||''))throw Error('invalid-stem-identity');
+        const bytes=decodeBase64(stem.wavBase64);size+=bytes.length;
+        if(size>24*1024*1024||bytes.length!==stem.byteLength)throw Error('stem-byte-budget');
+        const blob=new Blob([bytes],{type:'audio/wav'});blob.name=stem.fileName;
+        if(await hash(blob)!==stem.sha256)throw Error('stem-digest-mismatch');
+        const format=JSON.stringify([stem.frames,stem.sampleRate,stem.channels]);if(reference!==null&&reference!==format)throw Error('stem-timeline-mismatch');reference=format;
+        entries.push({file:blob,role:stem.name,trackId:'demucs-'+root.crypto.randomUUID()});check();
+      }
+      return {entries,sourceSha256:payload.sourceSha256};
+  }
+
   let stemController=null, midiController=null;
   async function importSeparatedAudio(file,options={}){
     const api=root.MusicStudio,project=api?.selectedMidiProject?.();
@@ -189,32 +276,29 @@
     try{
       check();
       setStatus('Demucsで分離中です。Cancelで結果の受取と採用を中止できます。');
-      const response=await root.fetch(`${ENDPOINT}/process-stems`,{method:'POST',signal,headers:{'Content-Type':file.type||'application/octet-stream','X-Nova-Audio-Pipeline':'1','X-Nova-File-Name':encodeURIComponent(file.name)},body:file});
+      const response=await root.fetch(`${ENDPOINT}/process-stems`,{method:'POST',signal,headers:{'Accept':STEM_STREAM_TYPE,'Content-Type':file.type||'application/octet-stream','X-Nova-Audio-Pipeline':'1','X-Nova-File-Name':encodeURIComponent(file.name)},body:file});
       check();if(!response.ok)throw Error(await parseError(response));
-      // Bound the response before parsing JSON (six WAVs total <=24 MiB).
-      const reader=response.body.getReader(),chunks=[];let total=0;
-      try{for(;;){const {value,done}=await reader.read();check();if(done)break;total+=value.length;if(total>34*1024*1024)throw Error('stem-response-budget');chunks.push(value)}}finally{await reader.cancel()}
-      const payload=JSON.parse(await new Blob(chunks).text());check();
-      const roles=['vocals','drums','bass','guitar','piano','other'];
-      if(!payload.ok||payload.strictRuntime!==false||payload.model!=='htdemucs_6s'||payload.audioStems?.length!==6)throw Error('invalid-stem-response');
-      const hash=async blob=>Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-      if((await hashBrowserArtifact(file,{signal,check})).digest!==payload.sourceSha256)throw Error('stem-source-mismatch');
-      const entries=[];let size=0,reference=null;
-      for(let i=0;i<6;i++){
-        const stem=payload.audioStems[i];if(typeof stem.wavBase64!=='string'||stem.wavBase64.length>32*1024*1024||stem.name!==roles[i]||stem.fileName!==roles[i]+'.wav'||!/^[a-f0-9]{64}$/.test(stem.sha256||''))throw Error('invalid-stem-identity');
-        const bytes=decodeBase64(stem.wavBase64);size+=bytes.length;
-        if(size>24*1024*1024||bytes.length!==stem.byteLength)throw Error('stem-byte-budget');
-        const blob=new Blob([bytes],{type:'audio/wav'});blob.name=stem.fileName;
-        if(await hash(blob)!==stem.sha256)throw Error('stem-digest-mismatch');
-        const format=JSON.stringify([stem.frames,stem.sampleRate,stem.channels]);if(reference!==null&&reference!==format)throw Error('stem-timeline-mismatch');reference=format;
-        entries.push({file:blob,role:stem.name,trackId:'demucs-'+root.crypto.randomUUID()});check();
+      const {entries,sourceSha256}=response.headers?.get?.('Content-Type')===STEM_STREAM_TYPE
+        ?await readStemStream(response,file,signal,check)
+        :await readLegacyStems(response,file,signal,check);
+      check();
+      if(!root.confirm?.('Vocals / Drums / Bass / Guitar / Piano / Other の6本を生成しました。元音声と一緒に別バージョンへ保存しますか？')){
+        setStatus('6本の保存を取り消しました。');return {ok:false,cancelled:true};
       }
-      if(!root.confirm?.('Vocals / Drums / Bass / Guitar / Piano / Other の6本を生成しました。元音声と一緒に別バージョンへ保存しますか？'))return {ok:false,cancelled:true};
-      check();const result=await api.logicImportStemReturns(entries,id,{signal,reason,separatedAudio:true,model:payload.model,sourceSha256:payload.sourceSha256,sourceFile:file});
+      check();const result=await api.logicImportStemReturns(entries,id,{signal,reason,separatedAudio:true,model:'htdemucs_6s',sourceSha256,sourceFile:file});
       if(!result.ok)throw Error(result.error);if(!result.refreshPending)setStatus('6本のStemと元音声を別バージョンへ保存しました。音声編集・Mix画面で確認できます。','success');return result;
     }catch(error){
       if(signal.aborted){if(!reason())setStatus('音声処理結果の取り込みを中止しました。');return {ok:false,cancelled:true}}
-      setStatus(error.message,'error');return {ok:false,error:error.message};
+      const messages={
+        'stem-transfer-limit-24MiB-use-shorter-input':'旧版のAudio Helperでは6本の合計が24 MiBまでです。更新したHelperを起動してください。',
+        'stem-stream-budget':'6本の合計が512 MiBを超えます。短い区間に分けてください。',
+        'stem-stream-insufficient-storage':'一時ファイルを作成する空き容量が足りません。',
+        'stem-timeline-mismatch':'6本の長さや形式が揃っていません。',
+        'stem-digest-mismatch':'音源データが一致しません。再度お試しください。',
+        'truncated-stem-stream':'6本の受け取りが途中で止まりました。再度お試しください。'
+      };
+      if(!reason())setStatus(messages[error.message]||error.message,'error');
+      return {ok:false,error:error.message};
     }finally{options.signal?.removeEventListener('abort',abort);processing=false;stemController=null}
   }
   function cancelSeparatedAudio(){stemController?.abort()}
@@ -222,6 +306,139 @@
     if(!midiController)return false;
     midiController.abort();
     return true;
+  }
+
+  // Independent in-app PCM analysis. No helper calls, model receipts or AI scores.
+  function noteSpectrum(rate,instrument,mono){
+    const [low,high]={piano:[21,108],voice:[36,96],guitar:[40,88],bass:[23,67]}[instrument];
+    const size=2**Math.round(Math.log2(rate*(instrument==='bass' ? .34 : .19)));
+    const hop=size/4,real=new Float64Array(size),imag=new Float64Array(size);
+    const window=new Float64Array(size),reverse=new Uint32Array(size);
+    const cos=new Float64Array(size/2),sin=new Float64Array(size/2);
+    for(let i=0;i<size;i++){
+      window[i]=.5-.5*Math.cos(2*Math.PI*i/size);
+      reverse[i]=(reverse[i>>1]>>1)|((i&1)?size/2:0);
+      if(i<size/2){cos[i]=Math.cos(2*Math.PI*i/size);sin[i]=-Math.sin(2*Math.PI*i/size)}
+    }
+    function peaks(samples){
+      imag.fill(0);
+      for(let i=0;i<size;i++)real[reverse[i]]=samples[i]*window[i];
+      for(let span=2;span<=size;span*=2){
+        const half=span/2;
+        for(let base=0;base<size;base+=span)for(let i=base,k=0;i<base+half;i++,k+=size/span){
+          const j=i+half,r=real[j]*cos[k]-imag[j]*sin[k],v=real[j]*sin[k]+imag[j]*cos[k];
+          real[j]=real[i]-r;imag[j]=imag[i]-v;real[i]+=r;imag[i]+=v;
+        }
+      }
+      const end=Math.min(size/2-2,Math.ceil(440*2**((high-68)/12)*size/rate)),found=[];
+      for(let i=0;i<=end+1;i++)real[i]=Math.hypot(real[i],imag[i])*4/size;
+      for(let i=2;i<=end;i++){
+        const a=real[i-1],b=real[i],c=real[i+1];
+        if(b<.004||b<=a||b<c)continue;
+        const hz=(i+.5*(a-c)/(a-2*b+c))*rate/size;
+        const pitch=Math.round(69+12*Math.log2(hz/440));
+        if(pitch>=low&&pitch<=high)found.push({pitch,hz,level:b});
+      }
+      found.sort((a,b)=>b.level-a.level);
+      const kept=[];
+      for(const peak of found){
+        if(peak.level<found[0].level*.23)break;
+        if(kept.some(k=>{
+          const ratio=peak.hz/k.hz;
+          return k.pitch===peak.pitch||(ratio>1.9&&ratio<8.1&&Math.abs(ratio-Math.round(ratio))<.036&&peak.level<k.level*.75);
+        }))continue;
+        kept.push(peak);
+        if(kept.length===(mono?1:6))break;
+      }
+      return kept;
+    }
+    return {size,hop,peaks};
+  }
+
+  async function wavNoteCandidate(file,mode,instrument,check){
+    if(!['monophonic','polyphonic'].includes(mode)||!Object.hasOwn(TRANSCRIPTION_INSTRUMENTS,instrument))throw Error('採譜方式を確認してください。');
+    if(!/\.wav$/i.test(file.name)||!file.size||file.size>MAX_AUDIO_BYTES)throw Error('500 MiB以下のPCM WAVを選んでください。');
+    const notes=[],active=new Map();
+    let rate,spectrum,samples,filled,frames=0,center=0,steps=0;
+    function finish(pitch,position){
+      const item=active.get(pitch);active.delete(pitch);
+      if(item.hits<2)return;
+      const startTick=Math.round(item.start*960/rate),endTick=Math.round(position*960/rate);
+      if(endTick<=startTick)return;
+      if(notes.length>=100000)throw Error('音符が多すぎます。短い区間を選んでください。');
+      notes.push({id:'note-'+notes.length,pitch,startTick,durationTicks:endTick-startTick,
+        velocity:Math.max(1,Math.min(127,Math.round(120*Math.sqrt(item.level))))});
+    }
+    function analyze(){
+      const peaks=spectrum.peaks(samples),boundary=Math.max(0,center-spectrum.hop/2);
+      for(const pitch of active.keys())if(!peaks.some(p=>p.pitch===pitch))finish(pitch,boundary);
+      for(const {pitch,level} of peaks){
+        const item=active.get(pitch)||{start:boundary,hits:0,level:0};
+        item.hits++;item.level=Math.max(item.level,level);active.set(pitch,item);
+      }
+      samples.copyWithin(0,spectrum.hop);filled-=spectrum.hop;center+=spectrum.hop;
+    }
+    for await(const block of root.MusicStudio.pcmDecodeWavStream(file)){
+      check();
+      if(!spectrum){
+        rate=block.sampleRate;spectrum=noteSpectrum(rate,instrument,mode==='monophonic');
+        samples=new Float32Array(spectrum.size);filled=spectrum.size/2;
+      }
+      const [left,right]=block.channels;
+      frames+=left.length;
+      if(frames>rate*600)throw Error('端末内の簡易採譜は10分までです。');
+      for(let i=0;i<left.length;i++){
+        samples[filled++]=right?(left[i]+right[i])*.5:left[i];
+        if(filled===spectrum.size){
+          analyze();
+          if(++steps%24===0){await new Promise(resolve=>root.setTimeout(resolve,0));check()}
+        }
+      }
+    }
+    while(center<frames){samples.fill(0,filled);filled=spectrum.size;analyze()}
+    for(const pitch of active.keys())finish(pitch,frames);
+    if(!notes.length)throw Error('音符を検出できませんでした。楽器がはっきり聞こえるWAVでお試しください。');
+    notes.sort((a,b)=>a.startTick-b.startTick||a.pitch-b.pitch);
+    const bytes=root.MusicStudioMidi.createMidiFile({version:1,ppq:480,tempo:120,timeSignature:{numerator:4,denominator:4},
+      tracks:[{id:'wav-notes',name:'WAV '+instrument,channel:1,program:{piano:0,voice:53,guitar:24,bass:33}[instrument],notes}]}).bytes;
+    assertMidiHeader(bytes);
+    return {bytes,count:notes.length};
+  }
+
+  async function importWavNotes(file,{transcriptionInstrument='piano',transcriptionMode='polyphonic',signal}={}){
+    const api=root.MusicStudio;
+    if(processing||!originalImport)return {ok:false,busy:true};
+    const snapshot=()=>JSON.stringify([root.location?.hash,api.selectedMidiProject?.()]);
+    const song=snapshot(),review=JSON.stringify(api.state?.externalSongImport);
+    const changed=()=>song!==snapshot()?'audio-import-context-changed':null;
+    const controller=new root.AbortController(),cancel=()=>controller.abort();
+    const check=()=>{
+      if(controller.signal.aborted||changed()||review!==JSON.stringify(api.state?.externalSongImport))throw Error('cancelled');
+    };
+    signal?.addEventListener('abort',cancel,{once:true});
+    if(signal?.aborted)cancel();
+    processing=true;midiController=controller;
+    try{
+      check();setStatus('この端末で音符を検出しています…');
+      const {bytes,count}=await wavNoteCandidate(file,transcriptionMode,transcriptionInstrument,check);
+      check();
+      if(!root.confirm?.(count+'音の候補を検出しました。時間を保つため仮の120 BPM・4/4で新しい曲に保存します。続けますか？')){
+        setStatus('採譜を取り消しました。');return {ok:false,cancelled:true};
+      }
+      check();
+      const result=await originalImport(makeMidiFile(bytes,safeMidiName(file.name.replace(/\.wav$/i,'')+'_wav_'+transcriptionMode+'.mid')),
+        {signal:controller.signal,reason:changed});
+      if(!result.ok&&!result.cancelled)setStatus(result.message||'MIDIを取り込めません。','error');
+      return result;
+    }catch(error){
+      if(controller.signal.aborted||error.message==='cancelled'){
+        if(!changed())setStatus('採譜を取り消しました。');
+        return {ok:false,cancelled:true};
+      }
+      setStatus('簡易採譜を完了できません。'+error.message,'error');return {ok:false,error:error.message};
+    }finally{
+      signal?.removeEventListener('abort',cancel);midiController=null;processing=false;
+    }
   }
 
   function enhanceExternalInput(){
@@ -274,6 +491,17 @@
         const option=root.document.createElement('option');option.value=value;option.textContent=text;mode.appendChild(option);
       }
       modeLabel.appendChild(mode);section.appendChild(modeLabel);
+      const wavLabel=root.document.createElement('label');wavLabel.textContent='WAVを端末内で簡易採譜（試験版）';
+      const wav=root.document.createElement('input');wav.type='file';wav.accept='.wav,audio/wav';
+      wav.setAttribute('aria-label','端末内で採譜するWAV');
+      wav.onchange=()=>{
+        const file=wav.files?.[0];wav.value='';
+        if(file)importWavNotes(file,{transcriptionMode:mode.value,transcriptionInstrument:instrument.value});
+      };
+      wavLabel.appendChild(wav);section.appendChild(wavLabel);
+      const hint=root.document.createElement('small');
+      hint.textContent='単独の楽器向け。10分以内のPCM WAVを解析します。倍音や速い連打は誤検出する場合があります。確認後に別の曲として保存します。';
+      section.appendChild(hint);
       const directLabel=root.document.createElement('label');directLabel.textContent='Audio to MIDI（Basic Pitch・実験版）';
       const direct=root.document.createElement('input');direct.type='file';direct.accept=AUDIO_ACCEPT;direct.setAttribute('aria-label','MIDIに変換する音声');direct.onchange=()=>{const file=direct.files?.[0];direct.value='';if(file&&root.confirm?.('Basic Pitchで音声をMIDI候補へ変換します。Track Reviewで確認・採用してください。和音・複数楽器では誤検出が増える場合があります。'))importAudioFile(file,{mode:'transcribe',transcriptionMode:mode.value,transcriptionInstrument:instrument.value})};directLabel.appendChild(direct);section.appendChild(directLabel);
     }
@@ -751,7 +979,7 @@
     originalImport=api.importExternalSongFile.bind(api);
     api.importExternalSongFile=function(file){return isAudioFile(file)?importAudioFile(file):originalImport(file)};
     root.addEventListener?.('pagehide',releaseTranscriptionReference);
-    api.audioStemMidiPipeline={VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader};
+    api.audioStemMidiPipeline={VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importWavNotes,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader};
     installed=true;
     enhanceExternalInput();
     if(root.MutationObserver&&root.document?.body){
@@ -769,7 +997,7 @@
     if(attempt<240)root.setTimeout?.(()=>installWhenReady(attempt+1),50);
   }
 
-  root.MusicStudioAudioPipeline=Object.freeze({checkSeparationModel,VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader,install});
+  root.MusicStudioAudioPipeline=Object.freeze({checkSeparationModel,VERSION,ENDPOINT,parseAudioInstruction,importAudioFile,importWavNotes,importSeparatedAudio,cancelSeparatedAudio,cancelAudioImport,loadTranscriptionReference,playTranscriptionReferenceNote,loadStoredTranscriptionReference,previewTranscriptionCleanup,auditionTranscription,hashBrowserArtifact,consumeBrowserArtifact,invalidateArtifactHash,isAudioFile,processAudioLocally,bootstrapIdentity,bootstrapLocal,stopLocal,bootstrapStatus,configureIdentity,connectIdentity,validateIdentity,validateProcessingReceipt,enhanceExternalInput,assertMidiHeader,install});
   if(root.__NOVA_LOCAL_HANDOFF||root.location?.hash?.startsWith('#nova-local=')){
     bootstrapState='BLOCKED';
     try{
