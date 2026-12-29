@@ -176,15 +176,6 @@ async function verify() {
     page = await openProfile();
     assert.deepEqual(await layerSnapshot(), published);
     await page.evaluate(() => MusicStudio.goSettings());
-    voice = page.locator('#ms-setting-managed-voices');
-    await voice.getByLabel('モデル名', {exact: true}).first().fill('録音解析');
-    await voice.getByLabel('モデル識別子', {exact: true}).first().fill('local-analysis');
-    await voice.getByRole('button', {name: 'モデルを登録'}).click();
-    const analysisModel = voice.locator('details').filter({hasText: '録音解析'});
-    const openAnalysis = async () => {
-      const summary = analysisModel.locator('summary');
-      if (!(await summary.evaluate(el => el.parentElement.open))) await summary.click();
-    };
     // Hold only the consent receipt acknowledgement, not its durable write.
     // The visible permission must not offer the following action before that
     // acknowledgement has finished; exercise this race deterministically.
@@ -199,6 +190,18 @@ async function verify() {
         return ack(id);
       };
     });
+    // Install the repository fixture before starting registration. Switching
+    // repositories while registration is saving correctly aborts that write.
+    voice = page.locator('#ms-setting-managed-voices');
+    await voice.getByLabel('モデル名', {exact: true}).first().fill('録音解析');
+    await voice.getByLabel('モデル識別子', {exact: true}).first().fill('local-analysis');
+    await voice.getByRole('button', {name: 'モデルを登録'}).click();
+    const analysisModel = voice.locator('details').filter({hasText: '録音解析'});
+    const openAnalysis = async () => {
+      const summary = analysisModel.locator('summary');
+      if (!(await summary.evaluate(el => el.parentElement.open))) await summary.click();
+    };
+    await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.some(m => m.engine === 'local-analysis'));
     await openAnalysis();
     await analysisModel.getByLabel('同意対象の作品').selectOption('layer-browser');
     await analysisModel.getByLabel('同意の証跡').fill('recording-analysis-consent');
