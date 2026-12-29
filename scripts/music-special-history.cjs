@@ -427,7 +427,7 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
   }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()})}
  });
 
- for(const kind of ['ai','test','external','duplicate','form'])test('project creation '+kind+' retries exact durable destination through SIGKILL and Archive',{timeout:90000},async()=>{
+ for(const kind of ['ai','test','external','duplicate','form','json','json-no-collision'])test('project creation '+kind+' retries exact durable destination through SIGKILL and Archive',{timeout:90000},async()=>{
   const server=await standaloneRecoveryServer(),{dir,open,stop}=recoveryBrowser(server,{standalone:true}),id='creation-source';
   try{
    let page=await open();
@@ -443,12 +443,12 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
    const before=await snapshot(page),source=await page.evaluate(id=>repo.get(id),id);
    const submit=async({id,kind,phase})=>{
     await app.refresh();
-    const src=await repo.get(id),entryType=kind==='duplicate'?'project-duplicate':'project-create';
+    const src=await repo.get(id),json=kind.startsWith('json'),entryType=kind==='duplicate'?'project-duplicate':'project-create';
     if(phase==='before'){
      const method=kind==='duplicate'?'add':'put',write=IDBObjectStore.prototype[method];
      IDBObjectStore.prototype[method]=function(value){
       const r=write.apply(this,arguments);
-      if(value.projectId&&value.projectId!==id&&value.productionHistory?.at(-1)?.type===entryType){
+      if(value.projectId&&value.projectId!==id&&(json?value.projectName?.startsWith('JSON '):value.productionHistory?.at(-1)?.type===entryType)){
        const hold=()=>{this.get(value.projectId).onsuccess=hold};
        r.addEventListener('success',()=>{window.held=true;hold()},{once:true});
       }
@@ -463,6 +463,8 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
      if(kind==='test')return app.createMidiTestProject();
      if(kind==='external')return (await app.importExternalSongFile(new File([MusicStudioMidi.createMidiFile(src.midiData).bytes],'original.mid',{type:'audio/midi'}))).project;
      if(kind==='duplicate')return (await app.duplicateProject(id)).project;
+     if(kind==='json')return (await app.importText(JSON.stringify({...src,projectName:'JSON collision'}))).project;
+     if(kind==='json-no-collision')return (await app.importText(JSON.stringify(app.makeProject({projectId:'json-incoming',projectName:'JSON new',midiData:src.midiData},'2026-12-28T12:00:00.000Z')))).project;
      const form=document.createElement('form');form.id='musicProjectForm';
      for(const [name,value] of Object.entries({projectName:'Form song',songTitle:'New',purpose:'',bpm:'120',timeSignature:'4/4',key:'',status:'draft',productionNotes:''})){
       const field=document.createElement('input');field.name=name;field.value=value;form.append(field);
@@ -479,7 +481,14 @@ module.exports=({standaloneRecoveryServer,recoveryBrowser,snapshot})=>{
     await stop();page=await open();if(phase==='before')assert.deepEqual(await snapshot(page),before);
    }
    const stored=await page.evaluate(async id=>(await repo.list()).find(p=>p.projectId!==id),id);
-   assert.ok(stored);assert.equal(stored.productionHistory.at(-1).type,kind==='duplicate'?'project-duplicate':'project-create');
+   assert.ok(stored);
+   if(kind==='json'){
+    assert.deepEqual(stored.productionHistory,source.productionHistory);
+    assert.deepEqual(stored.songVersions.sessions,source.songVersions.sessions);
+    assert.deepEqual(stored.songVersions.days,source.songVersions.days);
+   }else if(kind==='json-no-collision'){
+    assert.equal(stored.projectId,'json-incoming');assert.deepEqual(stored.productionHistory,[]);
+   }else assert.equal(stored.productionHistory.at(-1).type,kind==='duplicate'?'project-duplicate':'project-create');
    if(kind==='duplicate'){
     assert.equal(stored.productionHistory.at(-1).sourceProjectId,id);
     assert.deepEqual(stored.songVersions.sessions,source.songVersions.sessions);assert.deepEqual(stored.songVersions.days,source.songVersions.days);

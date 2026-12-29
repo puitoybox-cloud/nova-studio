@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.293';
+  const ASSET_VERSION='1.4.294';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -871,10 +871,10 @@
         // Local receipts and their project commit together. They never travel
         // in an Archive, which can be opened as a separate project.
         if(pendingWrite){
-          const key=['production-edit','new-project'].includes(pendingWrite.kind)?'pending-edit:'+pendingWrite.editId:
+          const key=['production-edit','new-project','json-import'].includes(pendingWrite.kind)?'pending-edit:'+pendingWrite.editId:
             pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
             'pending-export:'+pendingWrite.deliveryId;
-          const marker=tx.objectStore(SETTINGS_STORE_NAME)[pendingWrite.kind==='new-project'?'add':'put']({...pendingWrite,id:key});
+          const marker=tx.objectStore(SETTINGS_STORE_NAME)[['new-project','json-import'].includes(pendingWrite.kind)?'add':'put']({...pendingWrite,id:key});
           marker.onerror=()=>abort(marker.error);
         }
         const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
@@ -1033,7 +1033,7 @@
           const row=store.get(key);
           row.onerror=()=>tx.abort();
           row.onsuccess=()=>{
-            if(['finished-fork','material-fork','new-project','project-duplicate'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
+            if(['finished-fork','material-fork','new-project','project-duplicate','json-import'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
           };
         });
       },
@@ -7805,21 +7805,30 @@
     if(target.kind!=='indexeddb'||!tracksPendingEdits(target)||!target.acknowledgeFork||request===undefined)return {};
     const editId=kind+':'+await editSignature(request,guard),pending=await target.pendingEdit(editId);guard();
     if(!pending)return {editId};
-    if(pending.kind!==kind||pending.editId!==editId||!pending.copyId||!pending.receipt)
+    if(pending.kind!==kind||pending.editId!==editId||!pending.copyId||(!pending.receipt&&kind!=='json-import')||!pending.resultKey)
       throw Error('project-publication-marker-invalid');
     const copy=await target.get(pending.copyId);guard();
     if(!copy){await target.acknowledgeFork(editId,pending.copyId);guard();return {editId}}
-    const receipt=copy.productionHistory?.find(row=>row.id===pending.receipt.id);
-    if(JSON.stringify(receipt)!==JSON.stringify(pending.receipt)||copy.revision<pending.revision||
-       (copy.revision===pending.revision&&await editSignature(copy,guard)!==pending.resultKey))
-      throw Error('project-publication-content-conflict');
+    // JSON transfers retain the imported history verbatim, so they have no
+    // newly authored production-history event. Require the exact committed
+    // snapshot; if it has subsequently changed, stop rather than creating a
+    // second copy or treating the changed result as the original import.
+    if(kind==='json-import'){
+      if(copy.revision!==pending.revision||await editSignature(copy,guard)!==pending.resultKey)
+        throw Error('project-import-content-conflict');
+    }else{
+      const receipt=copy.productionHistory?.find(row=>row.id===pending.receipt.id);
+      if(JSON.stringify(receipt)!==JSON.stringify(pending.receipt)||copy.revision<pending.revision||
+         (copy.revision===pending.revision&&await editSignature(copy,guard)!==pending.resultKey))
+        throw Error('project-publication-content-conflict');
+    }
     const shown=state.projects.find(row=>row.projectId===copy.projectId);
     if(shown&&JSON.stringify(shown)!==JSON.stringify(copy))throw Error('project-publication-view-conflict');
     return {editId,copy};
   }
   async function projectPublicationMarker(project,kind,editId,guard){
     if(!editId)return null;
-    return {kind,editId,copyId:project.projectId,revision:project.revision,receipt:project.productionHistory.at(-1),resultKey:await editSignature(project,guard)};
+    return {kind,editId,copyId:project.projectId,revision:project.revision,...(kind==='json-import'?{}:{receipt:project.productionHistory.at(-1)}),resultKey:await editSignature(project,guard)};
   }
   async function acknowledgeProjectPublication(target,publication){
     if(publication.editId&&repository!==target)return false;
@@ -8083,6 +8092,15 @@
     const midiErrors=[parsed,...versionSnapshots(parsed)].flatMap(p=>validateRestoredMidi(p).errors);if(midiErrors.length)return{ok:false,message:'読み込めません：'+midiErrors.join('; ')};
     const target=repository,guard=()=>{control.check?.();if(repository!==target)throw Error('stale-repository')};guard();
     if(typeof target.compareAndPut!=='function')throw Error('atomic-project-import-unavailable');
+    const complete=async(project,duplicated,editId,alreadySaved=false)=>{
+      const result={ok:true,project,duplicated,committed:true,...(alreadySaved?{alreadySaved:true}:{}),message:duplicated?'ID重複を検出し、新しいIDで安全に読み込みました。':'プロジェクトを読み込みました。'};
+      try{guard();setLastProject(project.projectId);await refresh();guard();control.afterPublish?.(result);guard()}
+      catch{return {...result,refreshPending:true}}
+      const acknowledged=await acknowledgeProjectPublication(target,{project,editId});
+      return {...result,...(!acknowledged?{acknowledgementPending:true}:{})};
+    };
+    const recovery=await pendingProjectPublication(target,'json-import',parsed,guard);
+    if(recovery.copy)return complete(recovery.copy,recovery.copy.projectId!==parsed.projectId,recovery.editId,true);
     let incoming=clone(parsed),duplicated=false;
     for(let attempt=0;attempt<8;attempt++){
       guard();
@@ -8094,10 +8112,19 @@
       versionRebind(incoming,duplicated&&incoming.songVersions?.checkpoints?.[0]?.snapshot.projectId!==incoming.projectId?'（読み込み）':'');
       if(!validateProject(incoming).valid)throw Error('import-checkpoint-invalid');
       guard();
-      try{await target.compareAndPut(incoming,undefined,guard)}catch(error){
-        guard();if(error.message==='stale-lyrics-assignment-storage')continue;throw error;
+      const marker=await projectPublicationMarker(incoming,'json-import',recovery.editId,guard);
+      let saved;
+      try{saved=await confirmProjectWrite(target,incoming,()=>target.compareAndPut(incoming,undefined,guard,marker),undefined,async observed=>{
+        if(!marker)return true;
+        const proof=await target.pendingEdit(marker.editId).catch(()=>null);
+        return proof?.kind==='json-import'&&proof.editId===marker.editId&&proof.copyId===observed.projectId&&proof.revision===marker.revision&&proof.resultKey===marker.resultKey;
+      })}catch(error){
+        guard();
+        const winner=await pendingProjectPublication(target,'json-import',parsed,guard);
+        if(winner.copy)return complete(winner.copy,winner.copy.projectId!==parsed.projectId,winner.editId,true);
+        if(error.message==='stale-lyrics-assignment-storage')continue;throw error;
       }
-      setLastProject(incoming.projectId);await refresh();return{ok:true,project:incoming,duplicated,message:duplicated?'ID重複を検出し、新しいIDで安全に読み込みました。':'プロジェクトを読み込みました。'};
+      return complete(saved,duplicated,recovery.editId);
     }
     throw Error('project-import-id-conflict');
   }
@@ -8108,7 +8135,7 @@
     fileIngress=fileIngress||root.MusicStudioIngress.create();const target=repository;
     return fileIngress.readText(file,{...options,reason:()=>repository!==target?'stale-repository':options.reason?.()||null});
   }
-  async function importFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await importText(input.text,{check:input.guard});notice(result.message,result.ok?'success':'error');if(result.ok)routeTo(`${EDIT_ROUTE}/${encodeURIComponent(result.project.projectId)}`);return result}catch(error){notice('ファイルを読み込めません：'+error.message,'error');return{ok:false,message:error.message}}}
+  async function importFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await importText(input.text,{check:input.guard,afterPublish:out=>{input.guard();notice(out.message,'success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(out.project.projectId)}`)}});if(!result.ok)notice(result.message,'error');return result}catch(error){const message=error.message==='project-import-content-conflict'?'前回読み込んだ曲は保存されていますが、その後に編集されています。二重取り込みを防ぐため、曲一覧で保存済みの曲を確認してください。':'ファイルを読み込めません：'+error.message;notice(message,'error');return{ok:false,message,error:error.message}}}
   function setPath(target,path,value){const parts=path.split('.');let cursor=target;for(const part of parts.slice(0,-1))cursor=cursor[part];cursor[parts.at(-1)]=value}
   function readSettingsForm(){const form=root.document?.querySelector('#musicSettingsForm');if(!form)throw Error('設定フォームが見つかりません。');const next=clone(state.settings||defaultSettings());for(const element of [...form.elements]){if(!element.name)continue;let value=element.type==='checkbox'?element.checked:element.value;if(element.type==='number')value=Number(value);if(element.name==='projectDefaults.key'&&!value)value=null;setPath(next,element.name,value)}next.logicPro.autoLaunch=false;next.logicPro.directControl=false;next.privacy.externalTransfer=false;next.privacy.usageData=false;next.privacy.analytics=false;next.privacy.cloudSync=false;next.privacy.localOnly=true;next.experimental.enabled=false;next.experimental.features={};return next}
   function settingsTemplateErrors(value){return fileNameTemplateErrors(value.fileNaming?.template)}
