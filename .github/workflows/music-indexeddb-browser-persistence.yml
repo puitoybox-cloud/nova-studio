@@ -13,6 +13,8 @@ on:
       - 'scripts/music-legacy-migration-browser.cjs'
       - 'scripts/music-material-capture-browser.cjs'
       - 'scripts/music-delete-crash-browser.cjs'
+      - 'scripts/music-special-history.cjs'
+      - 'scripts/music-ci-diagnostic-reporter.cjs'
       - 'scripts/music-midi-import-atomic-browser.cjs'
       - 'tests/music-studio-final-export.test.js'
       - '.github/workflows/music-indexeddb-browser-persistence.yml'
@@ -47,10 +49,17 @@ jobs:
         env:
           NODE_PATH: /tmp/nova-browser-test/node_modules
         run: node --test scripts/music-midi-import-atomic-browser.cjs
+      - name: Diagnose recent MS30 save and fork recovery paths
+        env:
+          NODE_PATH: /tmp/nova-browser-test/node_modules
+        run: >-
+          node --test --test-reporter=./scripts/music-ci-diagnostic-reporter.cjs
+          --test-name-pattern='special history (lyrics-assignment|arrangement-undo|arrangement-redo|audio-material-capture)|material creation|project creation'
+          scripts/music-delete-crash-browser.cjs
       - name: Verify interrupted journal and backup deletion
         env:
           NODE_PATH: /tmp/nova-browser-test/node_modules
-        run: node --test scripts/music-delete-crash-browser.cjs
+        run: node --test --test-reporter=./scripts/music-ci-diagnostic-reporter.cjs scripts/music-delete-crash-browser.cjs
       - name: Verify opaque originals and legacy archive migration
         env:
           NODE_PATH: /tmp/nova-browser-test/node_modules

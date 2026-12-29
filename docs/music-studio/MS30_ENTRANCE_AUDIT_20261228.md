@@ -66,3 +66,9 @@
 - `scripts/music-special-history.cjs`: 5入口に実Chromiumのトランザクション途中と確定直後SIGKILL、同一再試行、別の意図的作成、lost reply、元曲保持、MIDI/Session/Day/履歴/WAVのArchive復元試験を追加。CI成功は別途確認する。
 
 MS30-A02の全保存入口照合・実ブラウザの結果・CI成功がそろうまで台帳110/135（81.48%）を維持する。物理機材項目は認定しない。
+
+## 2026-12-29 JST CI結果・失敗診断
+
+HEAD `7ea1c208b94c1bd381b776234d434be0e265cd44` の16ワークフロー中15成功、実Chromium永続化1失敗。[ソフトウェア台帳 CI 52313581961](https://github.com/puitoybox-cloud/nova-studio/actions/runs/52313581961) は3,163/3,163成功、失敗0。[実Chromium CI 52313582505](https://github.com/puitoybox-cloud/nova-studio/actions/runs/52313582505/job/161790016585) は11分04秒で終了し、永続化・MIDI atomicの各ステップ成功、強制終了復旧のステップ失敗。詳細ログの接続エラーにより個別の失敗ケースは未特定。正式率110/135を維持する。
+
+診断を改善し、最近追加した10試験を先行実行、全試験を後続で実行する（先行試験が成功した場合）。Nodeの失敗exit statusを変えず、巨大なArchive比較の最初の相違点と例外位置を短いログにする。実装も既存の試験条件も変更しない。診断reporterは5万要素の配列の意図的な比較失敗で該当箇所・失敗終了コード1を維持することを確認した。
