@@ -9,13 +9,28 @@ for(const [index,name]of ['midi-editor','ai-editor','lyrics-notes','vocal','mixi
   await page.locator('.music-editor-export-menu > summary').click();
   await page.locator('[data-export-workspace]').click();
 }else await page.locator('.music-production-navigation button').nth(index).click();await page.waitForFunction(route=>location.hash===`#music-studio/${route}/production-tabs`,name);await page.waitForTimeout(100);assert.equal(await page.locator('.music-production-navigation [aria-current="page"],.music-editor-export-menu > summary[aria-current="page"]').count(),1);
-assert.deepEqual(await page.locator('.music-production-navigation > button').allTextContents(),['MIDI','AI','Lyrics','Vocal','Mix','Mastering','Long WAV']);
+// Keep the seven routes in order. The extra handoff opens a dialog on the current route.
+const navigation=page.locator('.music-production-navigation');
+const modes=['MIDI','AI','Lyrics','Vocal','Mix','Mastering','Long WAV'];
+assert.deepEqual(await navigation.locator(':scope > button').allTextContents(),[...modes,'Flow Music']);
+assert.deepEqual(await navigation.locator(':scope > button:not([aria-haspopup])').allTextContents(),modes);
+const handoff=navigation.locator(':scope > button[aria-haspopup="dialog"]');
+assert.equal(await handoff.count(),1);
+assert.equal(await handoff.textContent(),'Flow Music');
+assert.equal(await handoff.getAttribute('aria-current'),null);
+await handoff.click();
+const modal=page.locator('#musicHandoff[open]');
+await modal.waitFor({state:'visible'});
+assert.equal(await modal.locator('[data-song]').textContent(),'制作画面切替');
+await modal.locator('[data-close]').click();
+await modal.waitFor({state:'detached'});
+assert.equal(await page.evaluate(()=>location.hash),`#music-studio/${name}/production-tabs`);
 assert.equal(await page.locator('.music-editor-topbar > .music-editor-import-menu + .music-editor-export-menu').count(),1);
 assert.equal(await page.locator('.music-editor-import [onclick*="performMidiExport"]').count(),0);
 assert.equal(await page.locator('.music-editor-export input[type=file]').count(),0);if(name==='midi-editor'){
   const positions=await page.evaluate(()=>['.music-editor-chrome','.music-production-navigation','.music-editor-layout','.music-production-transport','.music-part-tabs','.music-editor-tools-panel','.music-workspace','.music-production-guide'].map(selector=>document.querySelector(selector).getBoundingClientRect().top));
   assert.deepEqual(positions,[...positions].sort((a,b)=>a-b));
-  assert.equal(await page.locator('.music-production-navigation > button').count(),7);
+  assert.equal(await navigation.locator(':scope > button').count(),8);
   assert.equal(await page.locator('.music-ai-panel').count(),0);
   const geometry=()=>page.locator('.music-production-navigation').boundingBox();
   const initial=await geometry();
