@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.287';
+  const ASSET_VERSION='1.4.296';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -416,6 +416,30 @@
     return hashes.join('');
   }
 
+  // Undo/redo is relative to the current cursor, so blindly repeating a
+  // durable operation after a lost acknowledgement can move a second entry.
+  // Bind the pending acknowledgement to the exact operation and result.
+  async function prepareCheckpointStep(target,p,direction,guard){
+    if(![-1,1].includes(direction))throw Error('checkpoint-history-direction');
+    const action=direction<0?'checkpoint-undo':'checkpoint-redo';
+    if(!tracksPendingEdits(target))return {project:versionStep(p,direction)};
+    const marker=await pendingProductionEdit(target,p,'checkpoint-history',action,guard);
+    const resultProof=async project=>{
+      const v=project.songVersions,operationId=v.path[v.cursor-(direction>0?1:0)];
+      return {cursor:v.cursor,operationId,resultKey:await editSignature([versionContent(project),v.cursor,operationId],guard)};
+    };
+    if(marker){
+      const proof=await resultProof(p);
+      const receipt=p.specialSaveReceipts?.findLast(r=>r.action===action&&r.entryId===marker.operationId);
+      const edit=p.songVersions.edits?.find(e=>e.id===marker.editId);
+      if(!receipt||!edit||receipt.revision!==edit.revision||marker.cursor!==proof.cursor||
+         marker.operationId!==proof.operationId||marker.resultKey!==proof.resultKey)throw Error('checkpoint-history-pending-conflict');
+      return {recovered:true,marker};
+    }
+    const project=versionStep(p,direction);
+    return {project,marker:productionEditReceipt(project,action,await resultProof(project))};
+  }
+
   // Only unresolved copies get a device-local marker. Archive copies retain
   // the historical receipt, but never inherit a pending action on this device.
   async function finishedCopyRecovery(target,source,checkpointId,guard){
@@ -445,7 +469,7 @@
       guard();if(!p||!target.compareAndPut)throw Error('checkpoint-atomic-storage-required');
       const openSession=entry=>entry.songVersions?.sessions?.find(session=>!session.endedAt);
       const retryEntry=options.retryEntry?.(p);
-      const logic=options.logicAction?await prepareLogicInstrumentChange(target,p,change,options,guard):null;
+      const logic=options.logicAction?await prepareLogicInstrumentChange(target,p,change,options,guard):options.checkpointDirection!==undefined?await prepareCheckpointStep(target,p,options.checkpointDirection,guard):null;
       guard();
       const alreadySaved=logic?.recovered||retryEntry&&p.specialSaveReceipts?.some(receipt=>
         receipt.sourceProjectId===id&&receipt.action===options.receiptAction&&
@@ -525,6 +549,10 @@
   function finishedFork(p,checkpointId){
     const c=finishedVersions(p).find(c=>c.id===checkpointId);if(!c)throw Error('finished-version-not-found');
     const next={...clone(c.snapshot),songVersions:versionLedger(p),projectId:uuid(),projectName:(c.snapshot.projectName+'（完成版から編集）').slice(0,200),createdAt:now(),updatedAt:now(),revision:p.revision};
+    // The fork inherits the current production ledger, not just the old
+    // checkpoint's content. Keep matching receipt IDs, including the finished
+    // checkpoint receipt (created after its immutable snapshot) and later days.
+    if(p.specialSaveReceipts!==undefined)next.specialSaveReceipts=clone(p.specialSaveReceipts);
     next.songVersions.fork={sourceProjectId:p.projectId,checkpointId:c.id,createdAt:now()};
     // Sessions belong to the source work. Retain its records, closing the copied
     // active record at the fork without changing the source's open session.
@@ -578,8 +606,24 @@
     const restorationHistory=receipts.length?`<h4>復元履歴</h4><ol>${receipts.map(event=>`<li><time>${h(event.createdAt)}</time> · ${event.type==='archive-restore'?'Full WAV Archive':'JSON'} · 復元元 ${h(event.sourceProjectId)} · r${h(event.sourceRevision)}</li>`).join('')}</ol>`:'';
     return `<section class="music-production-history" style="background:#12283a;color:#eef6ff;border:1px solid #5f7f9f;border-radius:12px;padding:12px"><h3>Production history（制作履歴・完成版）</h3><form oninput="${h(`MusicStudio.productionDraftChange(event,${id})`)}" onsubmit="${h(`MusicStudio.productionSessionSubmit(event,${id})`)}"><input type="hidden" name="sessionAction" value="${active?'finish':'start'}"><label style="color:#eef6ff">Session note（作業記録）<textarea name="sessionNote" maxlength="2000"${busy}>${h(draft.sessionNote??(active?.note||''))}</textarea></label><button${busy}>${active?'Finish session（作業を終了して記録）':'Start session（作業を開始して記録）'}</button></form><p>作業セッションは明示的に開始・終了します。終了していない記録は再Open後も保持します。日付はUTCです。</p><form onsubmit="event.preventDefault();MusicStudio.versionPanel.finishedQuery=this.elements.finishedQuery.value;MusicStudio.repaint()"><label style="color:#eef6ff">Find finished（完成曲検索）<input name="finishedQuery" maxlength="120" value="${h(versionPanel.finishedQuery||'')}"></label><button>Search（検索）</button></form><ul>${finishedVersions(p,versionPanel.finishedQuery).map(c=>`<li>${h(c.name)} · ${h(c.snapshot.songTitle||c.snapshot.projectName)} · ${h(c.createdAt)} · r${c.sourceRevision}</li>`).join('')}</ul>${finishedVersions(p).length?`<form onsubmit="${h(`MusicStudio.finishedOpenSubmit(event,${id})`)}"><label style="color:#eef6ff">Finished version（編集元の完成版）<select name="finishedId"${busy}>${finishedVersions(p).map(c=>`<option value="${h(c.id)}">${h(c.name)} · ${h(c.createdAt)}</option>`).join('')}</select></label><button${busy}>Open copy（元を保護して別曲として編集）</button></form>`:''}<ol>${(v.sessions||[]).map(e=>`<li><time>${h(e.startedAt.slice(0,10))}</time> · ${h(e.startedAt)} → ${h(e.endedAt||'Open（継続中）')} · r${e.startRevision}${e.endRevision===undefined?'':'–'+e.endRevision}<p>${h(e.note)}</p>${e.endNote?`<p>Finish（終了記録）: ${h(e.endNote)}</p>`:''}</li>`).join('')}</ol><form oninput="${h(`MusicStudio.productionDraftChange(event,${id})`)}" onsubmit="${h(`MusicStudio.productionDaySubmit(event,${id})`)}"><label style="color:#eef6ff">Day（日付）<input type="date" name="productionDay" value="${h(draft.day||'')}" required${busy}></label><label style="color:#eef6ff">Daily record（日次記録）<textarea name="productionDayNote" maxlength="2000" required${busy}>${h(draft.note||'')}</textarea></label><button${busy}>Add daily record（日次記録を追加）</button></form><ol>${(v.days||[]).slice().sort((a,b)=>a.day.localeCompare(b.day)||a.createdAt.localeCompare(b.createdAt)).map(d=>`<li><time>${h(d.day)}</time> · r${d.revision}<p>${h(d.note)}</p></li>`).join('')}</ol>${restorationHistory}</section>`;
   }
+  // An adoption that is already the exact current content is not a new
+  // operation. Recover its saved receipt only for the original selection,
+  // current history position and session, not a later Undo/Redo or other copy.
+  function savedCheckpointAdoption(p,checkpointId,groups,scope){
+    const v=p.songVersions,op=v?.operations?.find(row=>row.id===v.path[v.cursor-1]);
+    if(!op||op.checkpointId!==checkpointId||!Array.isArray(groups)||
+       JSON.stringify([...groups].sort())!==JSON.stringify([...op.groups].sort())||
+       JSON.stringify(scope||null)!==JSON.stringify(op.scope||null)||
+       versionContent(p)!==versionContent(op.after))return;
+    const session=v.sessions?.find(row=>!row.endedAt)?.id;
+    const receipt=p.specialSaveReceipts?.findLast(row=>row.action==='checkpoint-adopt'&&
+      row.entryId===op.id&&row.sourceProjectId===p.projectId&&row.sessionId===session);
+    const edit=v.edits?.findLast(row=>row.source==='checkpoint-history');
+    if(receipt&&receipt.sourceRevision===op.before.revision&&receipt.revision===op.before.revision+1&&
+       edit?.revision===receipt.revision&&edit.sessionId===session)return op;
+  }
   function versionPreview(id,checkpointId,groups,scope){
-    try{const p=state.projects.find(p=>p.projectId===id);if(!p)throw Error('checkpoint-project-missing');const next=versionCompose(p,checkpointId,groups,scope),preview={projectId:id,checkpointId,groups:clone(groups),...(scope?{scope:clone(scope),impact:versionRangeCompose(p,p.songVersions.checkpoints.find(c=>c.id===checkpointId).snapshot,scope).impact}:{}),comparison:versionCompare(p,checkpointId)};versionPanel.draft={projectId:id,checkpointId,groups:clone(groups),scope:scope?clone(scope):null};versionProof.set(preview,{baseline:JSON.stringify(p),next,proof:JSON.stringify(preview)});versionPanel.preview=preview;versionPanel.message='Compare（変更範囲を確認して採用してください）';requestPaint();return{ok:true,preview}}
+    try{const p=state.projects.find(p=>p.projectId===id);if(!p)throw Error('checkpoint-project-missing');let next,recovered;try{next=versionCompose(p,checkpointId,groups,scope)}catch(e){if(e.message!=='checkpoint-no-changes'||!(recovered=savedCheckpointAdoption(p,checkpointId,groups,scope)))throw e;next=p}const preview={projectId:id,checkpointId,groups:clone(groups),...(scope?{scope:clone(scope),impact:versionRangeCompose(p,p.songVersions.checkpoints.find(c=>c.id===checkpointId).snapshot,scope).impact}:{}),comparison:versionCompare(p,checkpointId)};versionPanel.draft={projectId:id,checkpointId,groups:clone(groups),scope:scope?clone(scope):null};versionProof.set(preview,{baseline:JSON.stringify(p),next,proof:JSON.stringify(preview),recoveredId:recovered?.id});versionPanel.preview=preview;versionPanel.message=recovered?'Compare（同じ採用の保存記録があります。採用操作で履歴と音源を照合します）':'Compare（変更範囲を確認して採用してください）';requestPaint();return{ok:true,preview}}
     catch(e){versionPanel.preview=null;versionPanel.message=e.message;requestPaint();return{ok:false,error:e.message}}
   }
   // Render the authenticated comparison snapshots without publishing audio or edits.
@@ -649,8 +693,19 @@
     }catch(e){if(finalExport.audio===audio)finalStop();versionPanel.message=e.message;return{ok:false,error:e.message}}
     finally{versionPanel.busy=false;requestPaint()}
   }
-  async function versionApply(id,options){const preview=versionPanel.preview,proof=preview&&versionProof.get(preview);return versionCommit(id,p=>{if(!proof||preview.projectId!==id||proof.baseline!==JSON.stringify(p)||proof.proof!==JSON.stringify(preview))throw Error('checkpoint-preview-stale');return clone(proof.next)},{...options,receiptAction:'checkpoint-adopt'})}
-  async function versionUndoRedo(id,direction,options){return versionCommit(id,p=>versionStep(p,direction),{...options,receiptAction:direction<0?'checkpoint-undo':'checkpoint-redo'})}
+  async function versionApply(id,options){
+    const preview=versionPanel.preview,proof=preview&&versionProof.get(preview);
+    const confirm=p=>{if(!proof||preview.projectId!==id||proof.baseline!==JSON.stringify(p)||proof.proof!==JSON.stringify(preview))throw Error('checkpoint-preview-stale')};
+    return versionCommit(id,p=>{confirm(p);if(proof.recoveredId)throw Error('checkpoint-receipt-stale');return clone(proof.next)},{
+      ...options,receiptAction:'checkpoint-adopt',retryEntry(p){
+        confirm(p);if(!proof.recoveredId)return;
+        const saved=savedCheckpointAdoption(p,preview.checkpointId,preview.groups,preview.scope);
+        if(saved?.id!==proof.recoveredId)throw Error('checkpoint-receipt-stale');
+        return saved;
+      }
+    });
+  }
+  async function versionUndoRedo(id,direction,options){return versionCommit(id,p=>versionStep(p,direction),{...options,checkpointDirection:direction,receiptAction:direction<0?'checkpoint-undo':'checkpoint-redo'})}
   function versionCaptureChanged(event,id){const f=event.currentTarget;return versionPanel.captureDraft={projectId:id,name:f.elements.checkpointName.value,kind:f.elements.checkpointKind?.value||'working'}}
   async function versionSubmit(event,id){event.preventDefault();const draft=versionCaptureChanged(event,id),result=await versionSave(id,draft.name,{kind:draft.kind});if(result.ok&&!result.refreshPending&&versionPanel.captureDraft===draft){versionPanel.captureDraft=null;requestPaint()}return result}
   function versionScopeForm(f){return f.elements.checkpointTrack?.value?{trackId:f.elements.checkpointTrack.value,startMeasure:Number(f.elements.checkpointStart.value),endMeasure:Number(f.elements.checkpointEnd.value)}:null}
@@ -816,10 +871,10 @@
         // Local receipts and their project commit together. They never travel
         // in an Archive, which can be opened as a separate project.
         if(pendingWrite){
-          const key=pendingWrite.kind==='production-edit'?'pending-edit:'+pendingWrite.editId:
+          const key=['production-edit','new-project','json-import'].includes(pendingWrite.kind)?'pending-edit:'+pendingWrite.editId:
             pendingWrite.kind==='instrument'?'pending-instrument:'+pendingWrite.editId:
             'pending-export:'+pendingWrite.deliveryId;
-          const marker=tx.objectStore(SETTINGS_STORE_NAME).put({...pendingWrite,id:key});
+          const marker=tx.objectStore(SETTINGS_STORE_NAME)[['new-project','json-import'].includes(pendingWrite.kind)?'add':'put']({...pendingWrite,id:key});
           marker.onerror=()=>abort(marker.error);
         }
         const put=store.put(value);put.onerror=()=>abort(put.error);put.onsuccess=()=>{try{guard?.()}catch(e){abort(e)}}}catch(e){abort(e)}};
@@ -978,7 +1033,7 @@
           const row=store.get(key);
           row.onerror=()=>tx.abort();
           row.onsuccess=()=>{
-            if(row.result?.kind==='finished-fork'&&row.result.copyId===copyId)store.delete(key);
+            if(['finished-fork','material-fork','new-project','project-duplicate','json-import'].includes(row.result?.kind)&&row.result.copyId===copyId)store.delete(key);
           };
         });
       },
@@ -2069,12 +2124,25 @@
       const reading=preview.assignments.filter(row=>row.token!=='~').map(row=>row.token).join('');
       if(required.some(term=>!preview.text.includes(term)||!reading.includes(term)))
         throw Error('指定した必須の読みが変更されています。');
-      const project=await target.get(id);guard();const updated=adoptLyricsAssignment(project,preview);automaticEditRecord(project,updated,'lyrics-editor');
+      const project=await target.get(id);guard();
+      if(JSON.stringify(project)!==preview.baseline)throw Error('stale-lyrics-assignment-preview');
+      const verified=lyricsAssignmentPreview(project,preview.input);
+      if(JSON.stringify(verified)!==JSON.stringify(preview))throw Error('modified-lyrics-assignment-preview');
+      const retry=await pendingMutation(target,project,'lyrics-editor','lyrics-assignment',
+        [preview.trackId,preview.text,preview.reading,preview.assignments],
+        x=>[x.syllableAssignments,x.productionHistory.filter(event=>event.type==='lyrics-assignment-reconcile')],guard);
+      if(retry.recovered){
+        lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;
+        lyricsEditor.message='前回の歌詞割付の保存を確認しました。';return retry.recovered;
+      }
+      const updated=adoptLyricsAssignment(project,preview);automaticEditRecord(project,updated,'lyrics-editor');
       if(typeof target.compareAndPut!=='function')throw Error('lyrics-atomic-save-unavailable');
-      const edit=updated.songVersions?.edits?.at(-1);
-      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,preview.baseline,guard),edit?.revision===updated.revision?edit:null);
+      const edit=updated.songVersions?.edits?.at(-1),marker=await retry.receipt?.(updated);
+      const saved=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,preview.baseline,guard,marker),edit?.revision===updated.revision?edit:null);
       try{guard()}catch(error){return{ok:true,committed:true,refreshPending:true,project:saved}}
-      state.projects=state.projects.map(p=>p.projectId===id?saved:p);lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;lyricsEditor.message='歌詞の音符割付を保存しました。';return{ok:true,project:saved};
+      state.projects=state.projects.map(p=>p.projectId===id?saved:p);lyricsEditor.preview=null;lyricsEditor.modelDraft=null;lyricsEditor.pending=false;lyricsEditor.message='歌詞の音符割付を保存しました。';
+      if(saved!==updated)return{ok:true,committed:true,refreshPending:true,project:saved};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:saved});
     }catch(e){lyricsEditor.message='保存できません：'+e.message;return{ok:false,error:e.message}}
     finally{lyricsEditor.busy=false;requestPaint()}
   }
@@ -5679,7 +5747,7 @@
   function historyHtml(){return state.midiExportHistory.length?`<div class="music-history-list">${state.midiExportHistory.map(item=>`<details><summary>${escapeHtml(item.filename)} · ${formatDate(item.createdAt)}</summary><p>${escapeHtml(item.projectName)} / Type ${item.midiType} / ${item.trackCount}トラック / ${item.noteCount}ノート / ${byteLabel(item.fileSize)}</p><p>内部検査：${item.inspectionOk?'成功':'失敗'}。ファイル本体は保存していません。</p></details>`).join('')}</div>`:'<p class="music-empty">書き出し履歴はまだありません。履歴にはメタ情報だけを保存し、MIDI本体は保持しません。</p>'}
   function requestMidiExport(){state.midiExportPreview=midiExportSummary(selectedMidiProject());if(!state.midiExportPreview.validation.ok)notice(`MIDIを書き出せません：${state.midiExportPreview.validation.errors.join(' ')}`,'error');else requestPaint();return state.midiExportPreview}
   function cancelMidiExport(){state.midiExportPreview=null;state.midiExporting=false;notice('MIDI書き出しをキャンセルしました。入力データは変更していません。','info')}
-  async function createMidiTestProject(){const midi=root.MusicStudioMidi;if(!midi)return notice('MIDI生成モジュールを読み込めません。','error');const target=repository,timestamp=now(),project=makeProject({projectName:'MS-05 MIDI書き出しテスト',songTitle:'Cメジャー音階',midiData:midi.createTestMidiData()},timestamp);try{const saved=await publishNewProject(project,'midi-test',target);if(repository!==target)return saved;state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);notice('既存プロジェクトを変更せず、テスト用MIDIプロジェクトを作成しました。','success');return saved}catch(error){console.warn(error);notice('テスト用プロジェクトを保存できませんでした。既存データは変更していません。','error')}return project}
+  async function createMidiTestProject(){const midi=root.MusicStudioMidi;if(!midi)return notice('MIDI生成モジュールを読み込めません。','error');const target=repository,view=state.projects,route=currentRoute(),timestamp=now(),project=makeProject({projectName:'MS-05 MIDI書き出しテスト',songTitle:'Cメジャー音階',midiData:midi.createTestMidiData()},timestamp);try{const current=()=>repository===target&&state.projects===view&&currentRoute()===route;const publication=await publishNewProject(project,'midi-test',target,{request:'test-midi-v1',guard:()=>{if(!current())throw Error('project-create-view-changed')}}),saved=publication.project;if(!current())return saved;state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);notice('既存プロジェクトを変更せず、テスト用MIDIプロジェクトを作成しました。','success');await acknowledgeProjectPublication(target,publication);return saved}catch(error){console.warn(error);notice('テスト用プロジェクトを保存できませんでした。既存データは変更していません。','error')}return project}
   async function loadMidiHistory(){try{state.midiExportHistory=((await repository.listMidiHistory?.())||[]).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));return state.midiExportHistory}catch(error){console.warn('Music Studio MIDI history could not be read',error);state.midiExportHistory=[];return[]}}
   function requestBrowserDownload(blob,filename){
     if(!root.document||!root.URL?.createObjectURL)throw Error('このブラウザではダウンロードURLを作成できません。');
@@ -6131,10 +6199,13 @@
       }
       const name=root.MusicStudioMidiParser.projectNameFromFile(file.name),project=makeProject({projectName:name,songTitle:name,bpm:prepared.midiData.tempo,timeSignature:`${prepared.midiData.timeSignature.numerator}/${prepared.midiData.timeSignature.denominator}`,key:null,midiData:prepared.midiData,importSource},timestamp),validation=validateProject(project);
       if(!validation.valid)throw Error(validation.errors.join(' '));
-      const saved=await publishNewProject(project,'external-song-import',target,{signal:options.signal,guard});if(repository!==target||invalid()){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:true,committed:true,refreshPending:true,project:saved,prepared}}
-      state.projects=[saved,...state.projects.filter(item=>item.projectId!==project.projectId)];setLastProject(project.projectId);state.midiEditor=null;state.externalSongImport={status:'success',summary:clone(s),projectId:project.projectId};
-      notice(`${project.projectName}を外部楽曲として取り込みました。Trackは未割当です。`,'success');routeTo(`${MIDI_EDITOR_ROUTE}/${encodeURIComponent(project.projectId)}`);
-      return{ok:true,project:saved,prepared}
+      const request=tracksPendingEdits(target)&&target.kind==='indexeddb'?[file.name,file.size,file.type||'',await longWavDigest(new Blob([bytes]),guard),options.transcription||null]:undefined;
+      const publication=await publishNewProject(project,'external-song-import',target,{signal:options.signal,guard,request}),saved=publication.project;
+      if(repository!==target||invalid()){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:true,committed:true,refreshPending:true,project:saved,prepared}}
+      state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);state.midiEditor=null;state.externalSongImport={status:'success',summary:clone(s),projectId:saved.projectId};
+      notice(`${saved.projectName}を外部楽曲として取り込みました。Trackは未割当です。`,'success');routeTo(`${MIDI_EDITOR_ROUTE}/${encodeURIComponent(saved.projectId)}`);
+      const acknowledged=await acknowledgeProjectPublication(target,publication);
+      return{ok:true,project:saved,prepared,...(publication.alreadySaved?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})}
     }catch(error){
       if(invalid()||repository!==target){if(state.externalSongImport===reading)state.externalSongImport=previousReview;return{ok:false,cancelled:true}}
       console.warn('Music Studio external song import rejected',error);state.externalSongImport={status:'error',fileName:String(file.name||''),message:`${error.message} 既存projectは変更していません。`};notice('外部楽曲を取り込めませんでした。既存projectは変更していません。','error');return{ok:false,error}
@@ -6890,6 +6961,30 @@
         throw Error('照合済みの元音声と永続ストレージが必要です。');
       const artifact=await pipeline.hashBrowserArtifact(file,{check:guard});
       if(artifact.digest!==source.sourceSha256)throw Error('元音声が採譜の原本と一致しません。');
+      const requestKey=tracksPendingEdits(target)?await editSignature([source.sourceSha256,track,grid],guard):null;
+      const resultProof=async(p,trackId)=>{
+        const metadata=p.importSource.transcription;
+        const edit=metadata.cleanup?.find(row=>row.trackId===trackId&&row.rawTrackId===track.id&&row.grid===grid);
+        const adjusted=p.midiData.tracks.find(row=>row.id===trackId);
+        const ref=p.fileReferences?.find(row=>row.id===metadata.referenceId&&row.binary);
+        if(!edit||!adjusted||!ref)throw Error('保存済みの採譜整理を照合できません。');
+        return editSignature([metadata.sourceSha256,edit,adjusted,ref],guard);
+      };
+      if(requestKey){
+        const pending=await pendingProductionEdit(target,project,'midi-editor','transcription-cleanup',guard);
+        if(pending?.requestKey===requestKey){
+          if(await resultProof(project,pending.trackId)!==pending.resultKey)
+            throw Error('保存済みの採譜整理が変更されています。');
+          const index=project.fileReferences.findIndex(ref=>ref.id===source.referenceId&&ref.binary);
+          const stored=await loadReferenceFile(id,'fileReferences',index);
+          if((await pipeline.hashBrowserArtifact(stored.blob,{check:guard})).digest!==source.sourceSha256)
+            throw Error('保存済みの元音声を照合できません。');
+          if(JSON.stringify(await target.get(id))!==baseline)throw Error('採譜が変更されました。差分を確認し直してください。');
+          guard();transcriptionCleanupPreviews.delete(token);
+          root.MusicStudioEditor.selectTrackById(session,pending.trackId);requestPaint();
+          return await acknowledgeProductionEdit(target,pending,{ok:true,committed:true,alreadySaved:true,trackId:pending.trackId});
+        }
+      }
       const updated=versionTouch(clone(project)),newTrackId=uuid();
       const adjusted={...clone(track),id:newTrackId,name:`${String(track.name||'採譜').slice(0,90)} · 整理 1/${grid}`,
         roleAssignment:'unassigned',muted:true,notes:notes.map(({transcriptionScore,...note})=>({
@@ -6916,17 +7011,20 @@
       if(!validateProject(updated).valid||validateRestoredMidi(updated).errors.length)
         throw Error('整理済みMIDIを保存できません。');
       const receipt=updated.songVersions.edits.at(-1);
-      const saved=record?await confirmAudioWrite(target,updated,record,baseline,guard):
-        await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
+      const marker=requestKey?productionEditReceipt(updated,'transcription-cleanup',{
+        requestKey,trackId:newTrackId,resultKey:await resultProof(updated,newTrackId)
+      }):undefined;
+      const saved=record?await confirmAudioWrite(target,updated,record,baseline,guard,marker):
+        await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),receipt);
       transcriptionCleanupPreviews.delete(token);
-      if(repository===target&&editorProject(id)===project&&state.midiEditor===session&&saved===updated){
-        state.projects=state.projects.map(item=>item===project?updated:item);
-        state.midiEditor=null;
-        ensureEditor(id);
-        root.MusicStudioEditor.selectTrackById(state.midiEditor,newTrackId);
-        requestPaint();
-      }
-      return {ok:true,trackId:newTrackId};
+      if(repository!==target||editorProject(id)!==project||state.midiEditor!==session||saved!==updated)
+        return {ok:true,committed:true,refreshPending:true,trackId:newTrackId};
+      state.projects=state.projects.map(item=>item===project?updated:item);
+      state.midiEditor=null;
+      ensureEditor(id);
+      root.MusicStudioEditor.selectTrackById(state.midiEditor,newTrackId);
+      requestPaint();
+      return await acknowledgeProductionEdit(target,marker,{ok:true,trackId:newTrackId});
     }catch(error){return {ok:false,error:error.message};}
     finally{transcriptionCleanupSaving=false;}
   }
@@ -7702,6 +7800,44 @@
     if(repository!==target)return{ok:true,committed:true,stale:true,refreshPending:true,project:updated};
     if(state.midiEditor===session)setLastProject(updated.projectId);state.projects=state.projects.map(item=>item.projectId===updated.projectId?updated:item);root.MusicStudioEditor.markSongHarmonySaved?.(session,harmony);root.MusicStudioEditor.markSaved(session,updated.midiData);root.MusicStudioEditor.markProjectSectionsSaved?.(session,sectionSnapshot);root.MusicStudioAIAssistantPanel?.markSaved?.(updated,aiWorkspace);if(!options.silent)notice(session.dirty?'保存中に新しい変更が加わりました。もう一度保存してください。':'MIDI編集をプロジェクトへ保存しました。',session.dirty?'info':'success');return{ok:true,project:updated,stale:session.dirty||root.MusicStudioEditor?.projectSectionsPending?.(session)||root.MusicStudioAIAssistantPanel?.hasPending?.(session.projectId)===true}}catch(error){console.error(error);if(session)session.dirty=true;notice(error.code==='stale-midi-tempo'?error.message:'MIDI編集を保存できませんでした。ノートは画面に保持されています。','error');return{ok:false,error}}}
   // New projects must never overwrite an existing ID, even after a racing write.
+  // A private receipt identifies only a still-unacknowledged creation or fork.
+  async function pendingProjectPublication(target,kind,request,guard){
+    if(target.kind!=='indexeddb'||!tracksPendingEdits(target)||!target.acknowledgeFork||request===undefined)return {};
+    const editId=kind+':'+await editSignature(request,guard),pending=await target.pendingEdit(editId);guard();
+    if(!pending)return {editId};
+    if(pending.kind!==kind||pending.editId!==editId||!pending.copyId||(!pending.receipt&&kind!=='json-import')||!pending.resultKey)
+      throw Error('project-publication-marker-invalid');
+    const copy=await target.get(pending.copyId);guard();
+    if(!copy){await target.acknowledgeFork(editId,pending.copyId);guard();return {editId}}
+    // JSON transfers retain the imported history verbatim, so they have no
+    // newly authored production-history event. Require the exact committed
+    // snapshot; if it has subsequently changed, stop rather than creating a
+    // second copy or treating the changed result as the original import.
+    if(kind==='json-import'){
+      if(copy.revision!==pending.revision||await editSignature(copy,guard)!==pending.resultKey)
+        throw Error('project-import-content-conflict');
+    }else{
+      const receipt=copy.productionHistory?.find(row=>row.id===pending.receipt.id);
+      if(JSON.stringify(receipt)!==JSON.stringify(pending.receipt)||copy.revision<pending.revision||
+         (copy.revision===pending.revision&&await editSignature(copy,guard)!==pending.resultKey))
+        throw Error('project-publication-content-conflict');
+    }
+    const shown=state.projects.find(row=>row.projectId===copy.projectId);
+    if(shown&&JSON.stringify(shown)!==JSON.stringify(copy))throw Error('project-publication-view-conflict');
+    return {editId,copy};
+  }
+  async function projectPublicationMarker(project,kind,editId,guard){
+    if(!editId)return null;
+    return {kind,editId,copyId:project.projectId,revision:project.revision,...(kind==='json-import'?{}:{receipt:project.productionHistory.at(-1)}),resultKey:await editSignature(project,guard)};
+  }
+  async function acknowledgeProjectPublication(target,publication){
+    if(publication.editId&&repository!==target)return false;
+    if(publication.editId){
+      try{await target.acknowledgeFork(publication.editId,publication.project.projectId)}
+      catch{return false}
+    }
+    return true;
+  }
   async function publishNewProject(project,source,target=repository,options={}){
     const guard=()=>{if(repository!==target)throw Error('project-create-repository-changed');options.guard?.()};
     let abortTransaction;
@@ -7709,13 +7845,27 @@
     guard.registerAbort=abort=>{abortTransaction=abort};
     guard.clearAbort=()=>{abortTransaction=null};
     guard();if(typeof target.compareAndPut!=='function')throw Error('atomic-project-create-required');
+    const request=options.request===undefined?undefined:[source,options.request,project.projectName,project.songTitle,project.purpose,
+      project.status,project.musicalSettings,project.productionNotes];
+    const recovery=await pendingProjectPublication(target,'new-project',request,guard);
+    if(recovery.copy)return {project:recovery.copy,editId:recovery.editId,alreadySaved:true};
     project.productionHistory.push({id:uuid(),type:'project-create',source,createdAt:project.createdAt});
     if(!validateProject(project).valid)throw Error('project-create-invalid');
+    const marker=await projectPublicationMarker(project,'new-project',recovery.editId,guard);
     options.signal?.addEventListener('abort',cancel,{once:true});
-    try{return await confirmProjectWrite(target,project,()=>target.compareAndPut(project,undefined,guard),project.productionHistory.at(-1))}
+    try{guard();return {project:await confirmProjectWrite(target,project,()=>target.compareAndPut(project,undefined,guard,marker),project.productionHistory.at(-1)),editId:recovery.editId}}
     finally{options.signal?.removeEventListener('abort',cancel)}
   }
-  async function createAIProject(input){const target=repository,timestamp=now(),project=makeProject({...input.projectInput,midiData:input.midiData,projectId:input.projectInput?.projectId||uuid()},timestamp),checked=validateProject(project);if(!checked.valid)throw Error(checked.errors.join(' '));const saved=await publishNewProject(project,'ai-new-song',target);if(repository!==target)return clone(saved);state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);return clone(saved)}
+  async function createAIProject(input){
+    const target=repository,view=state.projects,route=currentRoute(),timestamp=now(),project=makeProject({...input.projectInput,midiData:input.midiData,projectId:input.projectInput?.projectId||uuid()},timestamp),checked=validateProject(project);
+    if(!checked.valid)throw Error(checked.errors.join(' '));
+    const current=()=>repository===target&&state.projects===view&&currentRoute()===route;
+    const publication=await publishNewProject(project,'ai-new-song',target,{request:[input.projectInput||{},input.midiData??null],guard:()=>{if(!current())throw Error('project-create-view-changed')}});
+    const saved=publication.project;
+    if(!current())return clone(saved);
+    state.projects=[saved,...state.projects.filter(item=>item.projectId!==saved.projectId)];setLastProject(saved.projectId);
+    await acknowledgeProjectPublication(target,publication);return clone(saved);
+  }
   const saveMidiEditorWithoutTempoMap=saveMidiEditor;
   saveMidiEditor=async function(options={}){const session=state.midiEditor;if(session?.midiData)session.midiData.tempoMap=normalizeProjectTempoMap(session.midiData.tempoMap,session.midiData.tempo);return saveMidiEditorWithoutTempoMap(options)};
   // An acknowledged native close must not interrupt a separate writer.
@@ -7857,10 +8007,19 @@
     return output.replace(/<\/main>$/,navigation.tabs+workspaceView()+navigation.guide+'</main>');
   }
   function formValue(){const form=root.document?.querySelector('#musicProjectForm');if(!form)throw Error('フォームが見つかりません。');const get=name=>form.elements[name]?.value??'';return{projectName:get('projectName'),songTitle:get('songTitle'),purpose:get('purpose'),bpm:get('bpm'),timeSignature:get('timeSignature'),key:get('key'),status:get('status'),productionNotes:get('productionNotes')}}
-  async function submitCreate(event){event?.preventDefault?.();try{const target=repository,project=makeProject(formValue());
+  async function submitCreate(event){event?.preventDefault?.();try{const target=repository,route=currentRoute(),input=formValue(),project=makeProject(input);
     const editor=root.MusicStudioEditor;
     if(editor?.normalizeMidiData)project.midiData=editor.normalizeMidiData({},project);
-    const checked=validateProject(project);if(!checked.valid){notice(checked.errors.join(' '),'error');return}const saved=await publishNewProject(project,'project-form',target);if(repository!==target)return{ok:true,committed:true,refreshPending:true,project:saved};setLastProject(project.projectId);state.dirty=false;await refresh();if(repository!==target)return{ok:true,committed:true,refreshPending:true,project};notice('新しい音楽プロジェクトを保存しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(project.projectId)}`)}catch(error){console.error(error);notice('保存できませんでした。既存データは変更されていません。','error')}}
+    const checked=validateProject(project);if(!checked.valid){notice(checked.errors.join(' '),'error');return}
+    const current=()=>repository===target&&currentRoute()===route&&JSON.stringify(formValue())===JSON.stringify(input);
+    const publication=await publishNewProject(project,'project-form',target,{request:input,guard:()=>{if(!current())throw Error('project-create-form-changed')}}),saved=publication.project;
+    if(!current())return{ok:true,committed:true,refreshPending:true,project:saved};
+    setLastProject(saved.projectId);state.dirty=false;await refresh();
+    if(repository!==target||currentRoute()!==route||state.dirty)return{ok:true,committed:true,refreshPending:true,project:saved};
+    notice('新しい音楽プロジェクトを保存しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(saved.projectId)}`);
+    const acknowledged=await acknowledgeProjectPublication(target,publication);
+    return{ok:true,committed:true,project:saved,...(publication.alreadySaved?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})}
+  }catch(error){console.error(error);notice('保存できませんでした。既存データは変更されていません。','error')}}
   async function submitEdit(event,id){event?.preventDefault?.();cancelScheduledSave();const result=await saveCurrentProject(id,true);if(result.refreshPending)return result;if(result.ok){await refresh();notice('変更を保存しました。','success')}else notice(result.message||'保存できませんでした。入力内容は維持しています。','error')}
   async function flushProjectForTransfer(id){
     if(state.midiInput.recording||state.midiInput.starting||state.midiInput.countingIn||state.midiInput.stopping||pcmEditor.busy)return{ok:false,reason:'transport-or-save-busy'};
@@ -7885,15 +8044,24 @@
     try{
       const source=await target.get(id);if(!source)throw Error('duplicate-source-missing');
       const baseline=JSON.stringify(source),guard=()=>{if(!contextCurrent())throw Error('duplicate-source-changed')};guard();
-      const timestamp=now(),projectId=uuid(),duplicate={...clone(source),projectId,projectName:`${source.projectName}（コピー）`,revision:1,createdAt:timestamp,updatedAt:timestamp,...(source.aiWorkspace?{aiWorkspace:rebindAIWorkspace(source.aiWorkspace,projectId,1)}:{})};
-      versionRebind(duplicate,'（コピー）');duplicate.productionHistory.push({id:uuid(),type:'project-duplicate',createdAt:timestamp,sourceProjectId:id,sourceRevision:source.revision});
-      if(!validateProject(duplicate).valid)throw Error('duplicate-checkpoint-invalid');if(typeof target.compareAndFork!=='function')throw Error('atomic-project-duplicate-required');
-      await confirmProjectWrite(target,duplicate,()=>target.compareAndFork(duplicate,id,baseline,guard));committed=duplicate;
+      const recovery=await pendingProjectPublication(target,'project-duplicate',[source],guard);
+      let duplicate=recovery.copy;
+      if(!duplicate){
+        const timestamp=now(),projectId=uuid();
+        duplicate={...clone(source),projectId,projectName:`${source.projectName}（コピー）`,revision:1,createdAt:timestamp,updatedAt:timestamp,...(source.aiWorkspace?{aiWorkspace:rebindAIWorkspace(source.aiWorkspace,projectId,1)}:{})};
+        versionRebind(duplicate,'（コピー）');duplicate.productionHistory.push({id:uuid(),type:'project-duplicate',createdAt:timestamp,sourceProjectId:id,sourceRevision:source.revision});
+        if(!validateProject(duplicate).valid)throw Error('duplicate-checkpoint-invalid');if(typeof target.compareAndFork!=='function')throw Error('atomic-project-duplicate-required');
+        const marker=await projectPublicationMarker(duplicate,'project-duplicate',recovery.editId,guard);
+        duplicate=await confirmProjectWrite(target,duplicate,()=>target.compareAndFork(duplicate,id,baseline,guard,[],marker),duplicate.productionHistory.at(-1));
+      }
+      committed=duplicate;
       const deferred=()=>({ok:true,committed:true,refreshPending:true,project:duplicate});
       if(!contextCurrent())return deferred();
       const projects=await target.list();if(!contextCurrent())return deferred();
       state.projects=projects.sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));state.loaded=true;
-      setLastProject(duplicate.projectId);notice('元のプロジェクトを変更せず複製しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(duplicate.projectId)}`);return{ok:true,committed:true,project:duplicate};
+      setLastProject(duplicate.projectId);notice('元のプロジェクトを変更せず複製しました。','success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(duplicate.projectId)}`);
+      const acknowledged=await acknowledgeProjectPublication(target,{project:duplicate,editId:recovery.editId});
+      return{ok:true,committed:true,project:duplicate,...(recovery.copy?{alreadySaved:true}:{}),...(!acknowledged?{acknowledgementPending:true}:{})};
     }catch(error){
       // A failed read or repaint cannot turn a durable fork into a failed write.
       if(committed)return{ok:true,committed:true,refreshPending:true,project:committed};
@@ -7924,6 +8092,15 @@
     const midiErrors=[parsed,...versionSnapshots(parsed)].flatMap(p=>validateRestoredMidi(p).errors);if(midiErrors.length)return{ok:false,message:'読み込めません：'+midiErrors.join('; ')};
     const target=repository,guard=()=>{control.check?.();if(repository!==target)throw Error('stale-repository')};guard();
     if(typeof target.compareAndPut!=='function')throw Error('atomic-project-import-unavailable');
+    const complete=async(project,duplicated,editId,alreadySaved=false)=>{
+      const result={ok:true,project,duplicated,committed:true,...(alreadySaved?{alreadySaved:true}:{}),message:duplicated?'ID重複を検出し、新しいIDで安全に読み込みました。':'プロジェクトを読み込みました。'};
+      try{guard();setLastProject(project.projectId);await refresh();guard();control.afterPublish?.(result);guard()}
+      catch{return {...result,refreshPending:true}}
+      const acknowledged=await acknowledgeProjectPublication(target,{project,editId});
+      return {...result,...(!acknowledged?{acknowledgementPending:true}:{})};
+    };
+    const recovery=await pendingProjectPublication(target,'json-import',parsed,guard);
+    if(recovery.copy)return complete(recovery.copy,recovery.copy.projectId!==parsed.projectId,recovery.editId,true);
     let incoming=clone(parsed),duplicated=false;
     for(let attempt=0;attempt<8;attempt++){
       guard();
@@ -7935,10 +8112,19 @@
       versionRebind(incoming,duplicated&&incoming.songVersions?.checkpoints?.[0]?.snapshot.projectId!==incoming.projectId?'（読み込み）':'');
       if(!validateProject(incoming).valid)throw Error('import-checkpoint-invalid');
       guard();
-      try{await target.compareAndPut(incoming,undefined,guard)}catch(error){
-        guard();if(error.message==='stale-lyrics-assignment-storage')continue;throw error;
+      const marker=await projectPublicationMarker(incoming,'json-import',recovery.editId,guard);
+      let saved;
+      try{saved=await confirmProjectWrite(target,incoming,()=>target.compareAndPut(incoming,undefined,guard,marker),undefined,async observed=>{
+        if(!marker)return true;
+        const proof=await target.pendingEdit(marker.editId).catch(()=>null);
+        return proof?.kind==='json-import'&&proof.editId===marker.editId&&proof.copyId===observed.projectId&&proof.revision===marker.revision&&proof.resultKey===marker.resultKey;
+      })}catch(error){
+        guard();
+        const winner=await pendingProjectPublication(target,'json-import',parsed,guard);
+        if(winner.copy)return complete(winner.copy,winner.copy.projectId!==parsed.projectId,winner.editId,true);
+        if(error.message==='stale-lyrics-assignment-storage')continue;throw error;
       }
-      setLastProject(incoming.projectId);await refresh();return{ok:true,project:incoming,duplicated,message:duplicated?'ID重複を検出し、新しいIDで安全に読み込みました。':'プロジェクトを読み込みました。'};
+      return complete(saved,duplicated,recovery.editId);
     }
     throw Error('project-import-id-conflict');
   }
@@ -7949,7 +8135,7 @@
     fileIngress=fileIngress||root.MusicStudioIngress.create();const target=repository;
     return fileIngress.readText(file,{...options,reason:()=>repository!==target?'stale-repository':options.reason?.()||null});
   }
-  async function importFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await importText(input.text,{check:input.guard});notice(result.message,result.ok?'success':'error');if(result.ok)routeTo(`${EDIT_ROUTE}/${encodeURIComponent(result.project.projectId)}`);return result}catch(error){notice('ファイルを読み込めません：'+error.message,'error');return{ok:false,message:error.message}}}
+  async function importFile(file,options={}){if(!file)return;try{const input=await guardedJsonFile(file,options);input.guard();const result=await importText(input.text,{check:input.guard,afterPublish:out=>{input.guard();notice(out.message,'success');routeTo(`${EDIT_ROUTE}/${encodeURIComponent(out.project.projectId)}`)}});if(!result.ok)notice(result.message,'error');return result}catch(error){const message=error.message==='project-import-content-conflict'?'前回読み込んだ曲は保存されていますが、その後に編集されています。二重取り込みを防ぐため、曲一覧で保存済みの曲を確認してください。':'ファイルを読み込めません：'+error.message;notice(message,'error');return{ok:false,message,error:error.message}}}
   function setPath(target,path,value){const parts=path.split('.');let cursor=target;for(const part of parts.slice(0,-1))cursor=cursor[part];cursor[parts.at(-1)]=value}
   function readSettingsForm(){const form=root.document?.querySelector('#musicSettingsForm');if(!form)throw Error('設定フォームが見つかりません。');const next=clone(state.settings||defaultSettings());for(const element of [...form.elements]){if(!element.name)continue;let value=element.type==='checkbox'?element.checked:element.value;if(element.type==='number')value=Number(value);if(element.name==='projectDefaults.key'&&!value)value=null;setPath(next,element.name,value)}next.logicPro.autoLaunch=false;next.logicPro.directControl=false;next.privacy.externalTransfer=false;next.privacy.usageData=false;next.privacy.analytics=false;next.privacy.cloudSync=false;next.privacy.localOnly=true;next.experimental.enabled=false;next.experimental.features={};return next}
   function settingsTemplateErrors(value){return fileNameTemplateErrors(value.fileNaming?.template)}
@@ -8935,9 +9121,8 @@
     const target=repository,p=state.projects.find(project=>project.projectId===id),baseline=JSON.stringify(p);
     if(!p||!target.compareAndPut||workspaceBusy()||state.dirty||midiEditorHasPendingChanges()||shutdownPromise)
       return {ok:false,error:'WAV編曲履歴を操作する前に作業内容を保存してください。'};
-    const updated=clone(p),history=arrangementWavHistory(updated);
-    const asset=direction===-1?history.undo:direction===1?history.redo:null;
-    if(!asset||asset.id!==expectedAssetId)return {ok:false,error:'WAV編曲履歴が変わりました。'};
+    if(![-1,1].includes(direction)||typeof expectedAssetId!=='string'||!expectedAssetId)
+      return {ok:false,error:'WAV編曲履歴が変わりました。'};
     const guard=()=>{
       if(target!==repository||state.dirty||midiEditorHasPendingChanges()||shutdownPromise||archiveTransfer.busy||
         JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
@@ -8946,18 +9131,27 @@
     pcmEditor.busy=true;
     try{
       guard();
+      const request=[direction,expectedAssetId],select=x=>x.longWavAssets.filter(a=>a.arrangementSource).map(a=>[a.id,a.hashes,a.arrangementSource]);
+      if(!p.longWavAssets.some(a=>a.id===expectedAssetId&&a.arrangementSource))throw Error('WAV編曲履歴が変わりました。');
+      // The selected WAV must still exist and match its authenticated bytes,
+      // including when it has just become an inactive history entry.
+      await pcmLoadLongWav(id,expectedAssetId,guard);
+      const retry=await pendingMutation(target,p,'audio-editor','arrangement-wav-step',request,select,guard);
+      if(retry.recovered)return retry.recovered;
+      const updated=clone(p),history=arrangementWavHistory(updated),asset=direction===-1?history.undo:history.redo;
+      if(!asset||asset.id!==expectedAssetId)throw Error('WAV編曲履歴が変わりました。');
       asset.arrangementSource.historyState=direction===-1?'undone':'active';
       updated.revision++;updated.updatedAt=now();
       if(updated.aiWorkspace)updated.aiWorkspace=rebindAIWorkspace(updated.aiWorkspace,id,updated.revision);
       automaticEditRecord(p,updated,'audio-editor');
       if(!validateProject(updated).valid)throw Error('arrangement-wav-history-invalid');
-      const receipt=updated.songVersions?.edits?.findLast(edit=>edit.revision===updated.revision);
-      const committed=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard),receipt);
+      const receipt=updated.songVersions?.edits?.findLast(edit=>edit.revision===updated.revision),marker=await retry.receipt?.(updated);
+      const committed=await confirmProjectWrite(target,updated,()=>target.compareAndPut(updated,baseline,guard,marker),receipt);
       if(target!==repository||committed!==updated||state.dirty||midiEditorHasPendingChanges()||
           JSON.stringify(state.projects.find(project=>project.projectId===id))!==baseline)
         return {ok:true,committed:true,refreshPending:true,project:committed};
       state.projects=state.projects.map(project=>project.projectId===id?updated:project);finalInvalidate();
-      return {ok:true,project:committed};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,project:committed});
     }catch(error){return {ok:false,error:error.message};}
     finally{pcmEditor.busy=false;requestPaint();}
   }
@@ -9851,6 +10045,9 @@
       const hashes=await longWavDigest(blob,guard);
       guard();
       const fileName=safeFileName(name.replace(/\.wav$/i,''))+'.wav';
+      const request=[input.assetId,long?.hashes||null,fileName,description,start,end,p.musicalSettings.bpm,p.musicalSettings.key];
+      const retry=await prepareRenderedEdit(target,p,'audio-material-capture',request,hashes,guard);
+      if(retry.recovered)return retry.recovered;
       const prior=p.productionHistory?.at(-1);
       if(prior?.type==='audio-material-capture'&&prior.sourceProjectId===id&&prior.sourceRevision===p.revision-1&&
         prior.sourceAssetId===input.assetId&&prior.description===description&&prior.startFrame===start&&prior.endFrame===end){
@@ -9868,13 +10065,14 @@
       automaticEditRecord(p,next,'audio-editor');
       next.productionHistory.push({id:uuid(),type:'audio-material-capture',createdAt:now(),assetId,
         sourceProjectId:id,sourceRevision:p.revision,sourceAssetId:input.assetId,description,
-        startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key});
+        startFrame:start,endFrame:end,bpm:p.musicalSettings.bpm,key:p.musicalSettings.key,editId:next.songVersions.edits.at(-1).id});
       if(!validateProject(next).valid)throw Error('material-project-invalid');
-      const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard);
+      const marker=await renderedEditReceipt(next,'audio-material-capture',retry.requestKey,guard);
+      const saved=await confirmAudioWrite(target,next,{id:assetId,blob,hashes},baseline,guard,marker);
       if(repository!==target||saved!==next||JSON.stringify(state.projects.find(item=>item.projectId===id))!==baseline)
         return{ok:true,assetId,committed:true,refreshPending:true};
       state.projects=state.projects.map(item=>item.projectId===id?next:item);
-      return{ok:true,assetId,committed:true};
+      return await acknowledgeProductionEdit(target,marker,{ok:true,assetId,committed:true});
     }catch(error){return{ok:false,error:error.message}}
     finally{materialSaving=false;requestPaint()}
   }
@@ -9958,10 +10156,39 @@
         delete midi.keySignatureMap;
         delete midi.keySignature;
       }
-      const out=makeProject({projectName:m.name+' — 素材から作成',bpm,key:targetKey??(shift?null:m.key),timeSignature:`${midi.timeSignature?.numerator||4}/${midi.timeSignature?.denominator||4}`,midiData:midi});out.productionHistory.push({id:uuid(),type:'material-create',createdAt:now(),sourceProjectId:owner,materialId,sourceRevision:m.sourceRevision,semitones:shift,bpm,...(targetKey?{targetKey}:{})});if(!validateProject(out).valid||validateRestoredMidi(out).errors.length)throw Error('material-project-invalid');
-      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();const {committed,refreshPending}=await publishMaterialProject(target,out,()=>target.compareAndFork(out,owner,baseline,guard),guard);
+      const guard=()=>{if(repository!==target||workspaceBusy()||JSON.stringify(state.projects.find(x=>x.projectId===owner))!==baseline)throw Error('material-stale')};guard();
+      const editId=target.kind==='indexeddb'&&tracksPendingEdits(target)&&target.acknowledgeFork?
+        'material-fork:'+await editSignature([p,materialId,bpm,shift,targetKey],guard):null;
+      if(editId){
+        const pending=await target.pendingEdit(editId);guard();
+        if(pending){
+          if(pending.kind!=='material-fork'||pending.editId!==editId||pending.ownerId!==owner||pending.entryId!==materialId||pending.copyId===owner)
+            throw Error('material-copy-marker-invalid');
+          const copy=await target.get(pending.copyId);guard();
+          if(!copy||copy.revision>pending.revision){await target.acknowledgeFork(editId,pending.copyId);guard()}
+          else{
+            const storedSource=await target.get(owner),shown=state.projects.find(row=>row.projectId===pending.copyId);guard();
+            if(JSON.stringify(storedSource)!==baseline||await editSignature(copy,guard)!==pending.resultKey||
+               (shown&&JSON.stringify(shown)!==JSON.stringify(copy)))throw Error('material-copy-content-conflict');
+            if(!shown)state.projects=[...state.projects,copy];
+            const result={ok:true,committed:true,alreadySaved:true,project:copy};
+            try{await target.acknowledgeFork(editId,copy.projectId)}catch{return {...result,acknowledgementPending:true}}
+            return result;
+          }
+        }
+      }
+      const out=makeProject({projectName:m.name+' — 素材から作成',bpm,key:targetKey??(shift?null:m.key),timeSignature:`${midi.timeSignature?.numerator||4}/${midi.timeSignature?.denominator||4}`,midiData:midi});
+      const session=p.songVersions?.sessions?.find(s=>!s.endedAt),day=session&&p.songVersions?.days?.findLast(d=>d.sessionId===session.id);
+      out.productionHistory.push({id:uuid(),type:'material-create',createdAt:now(),sourceProjectId:owner,materialId,sourceRevision:m.sourceRevision,sourceProjectRevision:p.revision,
+        ...(session?{sourceSessionId:session.id}:{}),...(day?{sourceDayId:day.id}:{}),semitones:shift,bpm,...(targetKey?{targetKey}:{})});
+      if(!validateProject(out).valid||validateRestoredMidi(out).errors.length)throw Error('material-project-invalid');
+      const marker=editId?{kind:'material-fork',editId,ownerId:owner,entryId:materialId,copyId:out.projectId,revision:out.revision,resultKey:await editSignature(out,guard)}:null;
+      const {committed,refreshPending}=await publishMaterialProject(target,out,()=>target.compareAndFork(out,owner,baseline,guard,[],marker),guard);
       if(refreshPending)return{ok:true,committed:true,refreshPending:true,project:committed};
-      state.projects.push(out);return{ok:true,committed:true,project:out};
+      state.projects.push(out);
+      const result={ok:true,committed:true,project:out};
+      if(marker)try{await target.acknowledgeFork(editId,out.projectId)}catch{return {...result,acknowledgementPending:true}}
+      return result;
     }catch(e){return{ok:false,error:e.message}}finally{materialSaving=false;requestPaint()}
   }
   let performanceDisplayReduced=false;
@@ -10088,7 +10315,7 @@
 
   // Only an unacknowledged commit may absorb an identical new submission.
   // In particular, two intentionally approved quotes may be identical.
-  const receiptActions=new Set(['voice-add','voice-consent','voice-analysis','billing-approve','billing-cancel']);
+  const receiptActions=new Set(['voice-add','voice-consent','voice-material','voice-analysis','billing-approve','billing-cancel']);
   async function changeManagement(action,change){
     if(managementBusy||workspaceSaving||archiveTransfer.busy||shutdownPromise||state.dirty)
       throw Error('他の保存または復元が完了してから操作してください。');
@@ -10122,14 +10349,31 @@
         await writeSettingsConfirmed(target,next,{expected:JSON.stringify(stored),managementReceipt:receipt});
       }
       guard();
-      state.settings=unchanged?stored:next;
-      state.settingsDraft=clone(state.settings);
+      // Do not advertise a newly approved permission or reservation while its
+      // acknowledgement still holds managementBusy. A following form action
+      // could otherwise be rejected or lose its inputs when the first paint
+      // finally runs. On acknowledgement failure the durable state still wins.
+      let pendingAcknowledgement=false,published=unchanged?stored:next,superseded=false;
       if(receipt){
         try{await target.acknowledgeManagement(receipt.id)}
-        catch{return {pending:true}}
+        catch{pendingAcknowledgement=true}
         guard();
+        // A second tab can revoke voice consent while the
+        // acknowledgement is pending. Re-read the persisted state before
+        // advertising permission; never republish an outdated grant.
+        if(['voice-consent','voice-material','voice-analysis'].includes(action)){
+          let observed;
+          try{observed=await target.getSettings()}
+          catch{guard();return {pending:true}}
+          guard();
+          if(!validateSettings(observed).valid)return {pending:true};
+          superseded=JSON.stringify(observed)!==JSON.stringify(published);
+          published=preserveRestoreSettings(observed);
+        }
       }
-      return {recovered:Boolean(decision?.recovered)};
+      state.settings=published;
+      state.settingsDraft=clone(state.settings);
+      return {recovered:Boolean(decision?.recovered),...(pendingAcknowledgement?{pending:true}:{}),...(superseded?{superseded:true}:{})};
     }finally{managementBusy=false;}
   }
 
@@ -10384,15 +10628,23 @@
           const [projectId,assetId]=JSON.parse(read('asset',1000));
           const project=state.projects.find(item=>item.projectId===projectId);
           const asset=project?.longWavAssets?.find(item=>item.id===assetId&&item.vocalTake)||project?.audioAssets?.find(item=>item.id===assetId);
-          if(!asset||model.materials.some(item=>item.projectId===projectId&&item.assetId===assetId))
+          if(!asset)throw Error('録音が見つからないか、すでに登録されています。');
+          const previous=model.materials.find(item=>item.projectId===projectId&&item.assetId===assetId);
+          if(previous){
+            const recovered=unconfirmed(previous.id);
+            if(recovered)return {recovered};
             throw Error('録音が見つからないか、すでに登録されています。');
-          model.materials.push({id:uuid(),projectId,assetId,name:asset.name||asset.originalName||assetId});
+          }
+          const recordId=uuid();
+          model.materials.push({id:recordId,projectId,assetId,name:asset.name||asset.originalName||assetId});
+          return {recordId};
         }else if(action==='voice-remove-material'){
           model.materials=model.materials.filter(item=>item.id!==materialId);
         }else throw Error('この操作は実行できません。');
       });
       if(['billing-config','billing-approve','billing-cancel'].includes(action)&&pendingTestQuote===submittedQuote)pendingTestQuote=null;
       if(saved.pending)notice('設定は保存済みです。完了確認が保留中です。','warning');
+      else if(saved.superseded)notice('保存後に別の変更がありました。最新の設定を表示しています。','info');
       else if(saved.recovered)notice('前回の保存を確認しました。新たに登録する場合は、もう一度操作してください。','success');
       else notice('設定を保存しました。','success');
     }catch(error){notice(error.message,'error');}

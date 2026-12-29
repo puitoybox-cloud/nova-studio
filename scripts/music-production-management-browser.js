@@ -176,6 +176,22 @@ async function verify() {
     page = await openProfile();
     assert.deepEqual(await layerSnapshot(), published);
     await page.evaluate(() => MusicStudio.goSettings());
+    // Hold only the consent receipt acknowledgement, not its durable write.
+    // The visible permission must not offer the following action before that
+    // acknowledgement has finished; exercise this race deterministically.
+    await page.evaluate(() => {
+      const app=MusicStudio,repo=app.indexedDbRepository(),ack=repo.acknowledgeManagement.bind(repo);
+      app.setRepository(repo);
+      window.managementAckRepo=repo;
+      repo.acknowledgeManagement=async id=>{
+        if(id.startsWith('pending-management:voice-consent:')){
+          await new Promise(resolve=>{window.releaseManagementAck=resolve});
+        }
+        return ack(id);
+      };
+    });
+    // Install the repository fixture before starting registration. Switching
+    // repositories while registration is saving correctly aborts that write.
     voice = page.locator('#ms-setting-managed-voices');
     await voice.getByLabel('モデル名', {exact: true}).first().fill('録音解析');
     await voice.getByLabel('モデル識別子', {exact: true}).first().fill('local-analysis');
@@ -185,17 +201,37 @@ async function verify() {
       const summary = analysisModel.locator('summary');
       if (!(await summary.evaluate(el => el.parentElement.open))) await summary.click();
     };
+    await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.some(m => m.engine === 'local-analysis'));
     await openAnalysis();
     await analysisModel.getByLabel('同意対象の作品').selectOption('layer-browser');
     await analysisModel.getByLabel('同意の証跡').fill('recording-analysis-consent');
     await analysisModel.getByLabel('学習', {exact: true}).check();
     await analysisModel.getByLabel('本人の明示同意と上記の許諾範囲を確認した').check();
     await analysisModel.getByRole('button', {name: '同意を記録'}).click();
+    await page.waitForFunction(() => typeof window.releaseManagementAck==='function');
+    try{
+      const permissionDuringAck=await page.evaluate(async()=>{
+        const app=MusicStudio,durable=await window.managementAckRepo.getSettings();
+        const model=durable.productionManagement.models.find(m=>m.engine==='local-analysis');
+        return [
+          app.managedVoicePermission(model.id,'train',durable,'layer-browser'),
+          app.managedVoicePermission(model.id,'train',app.state.settings,'layer-browser'),
+          app.managedVoicePermission(model.id,'train',durable,'wrong-project')
+        ];
+      });
+      assert.deepEqual(permissionDuringAck,[true,false,false]);
+    }finally{await page.evaluate(()=>window.releaseManagementAck())}
     await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.consent);
     await openAnalysis();
     await analysisModel.getByLabel('学習用録音').selectOption(JSON.stringify(['layer-browser', fixture]));
     await analysisModel.getByRole('button', {name: '学習素材に登録'}).click();
-    await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials.length === 1);
+    try{
+      await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials.length === 1);
+    }catch(error){
+      const diagnostic=await page.evaluate(()=>({notice:MusicStudio.state.notice,kind:MusicStudio.state.noticeKind,
+        allowed:MusicStudio.managedVoicePermission(MusicStudio.state.settings.productionManagement.models.find(m=>m.engine==='local-analysis')?.id,'train',MusicStudio.state.settings,'layer-browser')}));
+      throw Error('Recording reference registration did not finish: '+JSON.stringify(diagnostic),{cause:error});
+    }
     await openAnalysis();
     await analysisModel.getByRole('button', {name: '録音を解析'}).click();
     await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials[0]?.analysis?.medianHz > 219);
@@ -291,6 +327,41 @@ async function verify() {
     assert.deepEqual(reopened,{sourceNotes:[60],sourceMaterialNotes:[60],notes:[62],tempo:[100,75],keys:[2,3],exportedKeys:[2,3]},
       'material Key/BPM and modulation survive restart and MIDI export');
 
+    // The other writer represents a different view revoking authorization
+    // while this view is waiting for acknowledgement of a consent write.
+    const revocationRace=await page.evaluate(async()=>{
+      const app=MusicStudio,repo=app.indexedDbRepository(),other=app.indexedDbRepository();
+      app.setRepository(repo);
+      const original=await repo.getSettings(),setup=structuredClone(original);
+      setup.productionManagement.models.push({id:'race-consent-fixture',name:'Race fixture',engine:'synthetic-local',materials:[],consent:null});
+      await repo.putSettings(setup,{expected:JSON.stringify(original)});await app.loadSettings();
+      const ack=repo.acknowledgeManagement.bind(repo);
+      let entered,release;
+      const waiting=new Promise(resolve=>{entered=resolve}),hold=new Promise(resolve=>{release=resolve});
+      repo.acknowledgeManagement=async id=>{if(id.startsWith('pending-management:voice-consent:')){entered();await hold}return ack(id)};
+      const form=document.createElement('form');
+      for(const [name,value] of Object.entries({projectId:'layer-browser',reference:'synthetic race proof',scope:'train',confirmed:'on'})){
+        const input=document.createElement('input');input.name=name;input.value=value;form.append(input);
+      }
+      const operation=app.submitManagement({preventDefault(){},target:form},'voice-consent','race-consent-fixture');
+      // Do not wait indefinitely if a future change rejects the fixture.
+      await Promise.race([waiting,operation.then(()=>{throw Error('did not reach consent receipt boundary')})]);
+      let revoked;
+      try{
+        const stored=await other.getSettings();
+        if(!app.managedVoicePermission('race-consent-fixture','train',stored,'layer-browser'))throw Error('consent did not durably commit');
+        revoked=structuredClone(stored);
+        revoked.productionManagement.revocations.push({id:'race-consent-fixture',at:new Date().toISOString()});
+        await other.putSettings(revoked,{expected:JSON.stringify(stored)});
+      }finally{release();await operation}
+      const durable=await other.getSettings();
+      return {stored:app.managedVoicePermission('race-consent-fixture','train',durable,'layer-browser'),
+        displayed:app.managedVoicePermission('race-consent-fixture','train',app.state.settings,'layer-browser'),
+        equal:JSON.stringify(durable.productionManagement)===JSON.stringify(app.state.settings.productionManagement),
+        revocation:durable.productionManagement.revocations.some(row=>row.id==='race-consent-fixture'),
+        otherModels:JSON.stringify(durable.productionManagement.models.filter(m=>m.id!=='race-consent-fixture'))===JSON.stringify(original.productionManagement.models)};
+    });
+    assert.deepEqual(revocationRace,{stored:false,displayed:false,equal:true,revocation:true,otherModels:true});
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log('Chromium: consent scopes, revocation across restore/reload, reservations, settlements, monthly cap and 3 vocal layers across archive restore verified');
