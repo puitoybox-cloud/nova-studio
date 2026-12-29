@@ -4,6 +4,9 @@ on:
     paths:
       - 'tools/music-local-generation/prepare.py'
       - 'music-studio.js'
+      - 'scripts/music-flow-browser.cjs'
+      - 'tests/music-flow-handoff.test.cjs'
+      - 'tests/music-handoff-analysis.test.cjs'
       - 'music-studio-ai-assistant-panel.js'
       - 'music-studio-ai-workflow.js'
       - 'scripts/music-chromium-devtools-port.cjs'
@@ -41,6 +44,12 @@ jobs:
           "$CHROME_EXECUTABLE" --version
       - name: Check Music Studio JavaScript syntax
         run: node --check music-studio.js
+      - name: Check local Flow handoff, release scope and audio fixtures
+        env:
+          NODE_PATH: /tmp/nova-browser-test/node_modules
+        run: |
+          node --test tests/music-flow-handoff.test.cjs tests/music-handoff-analysis.test.cjs
+          node scripts/music-flow-browser.cjs
       - name: Verify persistent IndexedDB across Chromium restart
         env:
           NODE_PATH: /tmp/nova-browser-test/node_modules
