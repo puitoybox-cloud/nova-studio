@@ -16,7 +16,7 @@
   const SCHEMA_VERSION='1.0';
   const APP_VERSION='1.4.0';
   const buildLabel=()=>/^[0-9a-f]{40}$/.test(root.__NOVA_BUILD_REVISION__)?root.__NOVA_BUILD_REVISION__:'未取得';
-  const ASSET_VERSION='1.4.294';
+  const ASSET_VERSION='1.4.295';
   const DB_NAME='music-studio-projects';
   const STORE_NAME='projects';
   const SETTINGS_STORE_NAME='settings';
@@ -10315,7 +10315,7 @@
 
   // Only an unacknowledged commit may absorb an identical new submission.
   // In particular, two intentionally approved quotes may be identical.
-  const receiptActions=new Set(['voice-add','voice-consent','voice-analysis','billing-approve','billing-cancel']);
+  const receiptActions=new Set(['voice-add','voice-consent','voice-material','voice-analysis','billing-approve','billing-cancel']);
   async function changeManagement(action,change){
     if(managementBusy||workspaceSaving||archiveTransfer.busy||shutdownPromise||state.dirty)
       throw Error('他の保存または復元が完了してから操作してください。');
@@ -10349,14 +10349,19 @@
         await writeSettingsConfirmed(target,next,{expected:JSON.stringify(stored),managementReceipt:receipt});
       }
       guard();
-      state.settings=unchanged?stored:next;
-      state.settingsDraft=clone(state.settings);
+      // Do not advertise a newly approved permission or reservation while its
+      // acknowledgement still holds managementBusy. A following form action
+      // could otherwise be rejected or lose its inputs when the first paint
+      // finally runs. On acknowledgement failure the durable state still wins.
+      let pendingAcknowledgement=false;
       if(receipt){
         try{await target.acknowledgeManagement(receipt.id)}
-        catch{return {pending:true}}
+        catch{pendingAcknowledgement=true}
         guard();
       }
-      return {recovered:Boolean(decision?.recovered)};
+      state.settings=unchanged?stored:next;
+      state.settingsDraft=clone(state.settings);
+      return {recovered:Boolean(decision?.recovered),...(pendingAcknowledgement?{pending:true}:{})};
     }finally{managementBusy=false;}
   }
 
@@ -10611,9 +10616,16 @@
           const [projectId,assetId]=JSON.parse(read('asset',1000));
           const project=state.projects.find(item=>item.projectId===projectId);
           const asset=project?.longWavAssets?.find(item=>item.id===assetId&&item.vocalTake)||project?.audioAssets?.find(item=>item.id===assetId);
-          if(!asset||model.materials.some(item=>item.projectId===projectId&&item.assetId===assetId))
+          if(!asset)throw Error('録音が見つからないか、すでに登録されています。');
+          const previous=model.materials.find(item=>item.projectId===projectId&&item.assetId===assetId);
+          if(previous){
+            const recovered=unconfirmed(previous.id);
+            if(recovered)return {recovered};
             throw Error('録音が見つからないか、すでに登録されています。');
-          model.materials.push({id:uuid(),projectId,assetId,name:asset.name||asset.originalName||assetId});
+          }
+          const recordId=uuid();
+          model.materials.push({id:recordId,projectId,assetId,name:asset.name||asset.originalName||assetId});
+          return {recordId};
         }else if(action==='voice-remove-material'){
           model.materials=model.materials.filter(item=>item.id!==materialId);
         }else throw Error('この操作は実行できません。');

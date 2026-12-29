@@ -54,7 +54,7 @@ jobs:
           NODE_PATH: /tmp/nova-browser-test/node_modules
         run: >-
           node --test --test-reporter=./scripts/music-ci-diagnostic-reporter.cjs
-          --test-name-pattern='special history (lyrics-assignment|arrangement-undo|arrangement-redo|audio-material-capture)|material creation|project creation'
+          --test-name-pattern='special history (lyrics-assignment|arrangement-undo|arrangement-redo|audio-material-capture)|material creation|project creation|journal and backup deletions|wav(Undo|Redo) audio or Logic save|voice-material management recovery'
           scripts/music-delete-crash-browser.cjs
       - name: Verify interrupted journal and backup deletion
         env:

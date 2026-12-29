@@ -185,17 +185,50 @@ async function verify() {
       const summary = analysisModel.locator('summary');
       if (!(await summary.evaluate(el => el.parentElement.open))) await summary.click();
     };
+    // Hold only the consent receipt acknowledgement, not its durable write.
+    // The visible permission must not offer the following action before that
+    // acknowledgement has finished; exercise this race deterministically.
+    await page.evaluate(() => {
+      const app=MusicStudio,repo=app.indexedDbRepository(),ack=repo.acknowledgeManagement.bind(repo);
+      app.setRepository(repo);
+      window.managementAckRepo=repo;
+      repo.acknowledgeManagement=async id=>{
+        if(id.startsWith('pending-management:voice-consent:')){
+          await new Promise(resolve=>{window.releaseManagementAck=resolve});
+        }
+        return ack(id);
+      };
+    });
     await openAnalysis();
     await analysisModel.getByLabel('同意対象の作品').selectOption('layer-browser');
     await analysisModel.getByLabel('同意の証跡').fill('recording-analysis-consent');
     await analysisModel.getByLabel('学習', {exact: true}).check();
     await analysisModel.getByLabel('本人の明示同意と上記の許諾範囲を確認した').check();
     await analysisModel.getByRole('button', {name: '同意を記録'}).click();
+    await page.waitForFunction(() => typeof window.releaseManagementAck==='function');
+    try{
+      const permissionDuringAck=await page.evaluate(async()=>{
+        const app=MusicStudio,durable=await window.managementAckRepo.getSettings();
+        const model=durable.productionManagement.models.find(m=>m.engine==='local-analysis');
+        return [
+          app.managedVoicePermission(model.id,'train',durable,'layer-browser'),
+          app.managedVoicePermission(model.id,'train',app.state.settings,'layer-browser'),
+          app.managedVoicePermission(model.id,'train',durable,'wrong-project')
+        ];
+      });
+      assert.deepEqual(permissionDuringAck,[true,false,false]);
+    }finally{await page.evaluate(()=>window.releaseManagementAck())}
     await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.consent);
     await openAnalysis();
     await analysisModel.getByLabel('学習用録音').selectOption(JSON.stringify(['layer-browser', fixture]));
     await analysisModel.getByRole('button', {name: '学習素材に登録'}).click();
-    await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials.length === 1);
+    try{
+      await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials.length === 1);
+    }catch(error){
+      const diagnostic=await page.evaluate(()=>({notice:MusicStudio.state.notice,kind:MusicStudio.state.noticeKind,
+        allowed:MusicStudio.managedVoicePermission(MusicStudio.state.settings.productionManagement.models.find(m=>m.engine==='local-analysis')?.id,'train',MusicStudio.state.settings,'layer-browser')}));
+      throw Error('Recording reference registration did not finish: '+JSON.stringify(diagnostic),{cause:error});
+    }
     await openAnalysis();
     await analysisModel.getByRole('button', {name: '録音を解析'}).click();
     await page.waitForFunction(() => MusicStudio.state.settings.productionManagement.models.find(m => m.engine === 'local-analysis')?.materials[0]?.analysis?.medianHz > 219);

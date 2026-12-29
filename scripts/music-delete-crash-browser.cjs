@@ -1118,7 +1118,17 @@ test('journal and backup deletions roll back on SIGKILL and commit completely on
    assert.equal(result.historyMatches,1);
    assert.equal(result.sampleMatch,true);
    if(!range)assert.equal(result.wholeHashMatch,true);
-   assert.deepEqual(await snapshot(page),committed,'WAV material retry must retain both IDs and bytes');
+   // A confirmed retry consumes precisely its own private commit receipt.
+   // Music, history, other pending operations and settings must not change.
+   const key='pending-edit:'+result.event.editId;
+   const receipt=committed.settings.filter(row=>row.id===key);
+   assert.equal(receipt.length,1);assert.equal(receipt[0].action,'audio-material-capture');
+   assert.equal(receipt[0].assetId,result.event.assetId);
+   assert.deepEqual(committed.settings.filter(row=>row.id!==key),before.settings);
+   assert.deepEqual(await snapshot(page),{...committed,settings:before.settings},'WAV material retry must retain both IDs and bytes and only acknowledge its receipt');
+   const repeat=await page.evaluate(captureMaterial,{range});
+   assert.equal(repeat.result.alreadySaved,true);assert.equal(repeat.result.assetId,result.event.assetId);
+   assert.deepEqual(await snapshot(page),{...committed,settings:before.settings},'identical material must not create a second asset after acknowledgement');
   }
 
  }finally{await stop();await new Promise(r=>{server.close(r);server.closeAllConnections()});fs.rmSync(dir,{recursive:true,force:true})}
@@ -1894,6 +1904,11 @@ test(action+' management recovery across SIGKILL, retry, stale settings and full
    default:assert.deepEqual(m.billing.history.map(h=>[h.outcome,h.amount]),
     [action==='billing-approve'?['reserved',4]:['cancelled',0]]);
   }
+  if(action==='voice-material'){
+   const markers=(await snapshot(page)).settings.filter(row=>row.id?.startsWith('pending-management:voice-material:'));
+   assert.equal(markers.length,1);
+   assert.equal(markers[0].recordId,model.materials[0].id);
+  }
   const retry=await page.evaluate(runManagementAction,{action,assetId});
   assert.deepEqual(retry,committed);
   const after=await snapshot(page);
@@ -2382,21 +2397,25 @@ test(action+' audio or Logic save recovers a single edit after SIGKILL',{timeout
   assert.equal(edit.sessionId,v.sessions[0].id);
   assert.deepEqual(v.days,source.songVersions.days);
   const durable=await snapshot(page);
+  const key='pending-edit:'+edit.id;
+  const receipt=durable.settings.filter(x=>x.id===key);
+  assert.equal(receipt.length,1);
+  assert.deepEqual(durable.settings.filter(x=>x.id!==key),before.settings);
+  const retry=await run(action);
+  assert.equal(retry.reused,true);
   if(history){
-   // Undo/Redo are addressed to a particular asset. Never move the cursor
-   // again or apply the old request to a different asset on replay.
+   // The first identical request acknowledges the exact committed operation.
+   // It must not move the cursor; a subsequent stale request must still fail.
+   assert.equal(receipt[0].action,'arrangement-wav-step');
+   assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
    const stale=await run(action,'stale');
    assert.equal(stale.ok,false);
    assert.match(stale.error,/WAV編曲履歴が変わりました/);
-   assert.deepEqual(await snapshot(page),durable);
+   assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
    assert.equal(saved.longWavAssets.at(-1).arrangementSource.historyState,action==='wavUndo'?'undone':'active');
    assert.deepEqual(saved.longWavAssets[0],source.longWavAssets[0]);
    assert.deepEqual(saved.longWavAssets.map(a=>a.id),source.longWavAssets.map(a=>a.id));
-  }else{
-   assert.equal(durable.settings.filter(x=>x.id==='pending-edit:'+edit.id).length,1);
   }
-  const retry=history?null:await run(action);
-  if(retry)assert.equal(retry.reused,true);
   assert.deepEqual(await get(),saved);
   assert.deepEqual(await snapshot(page),{...durable,settings:before.settings});
   if(audio&&!history){
