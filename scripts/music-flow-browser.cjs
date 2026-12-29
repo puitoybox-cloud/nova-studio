@@ -86,6 +86,25 @@ const server=http.createServer((req,res)=>{
   await page.waitForSelector('#musicLyricsForm textarea[name=text]',{state:'attached'});
   assert.equal(await page.locator('#musicLyricsForm textarea[name=text]').inputValue(),'あ');
   assert.equal(await page.evaluate(()=>MusicStudio.state.projects[0].lyrics.versions.length),0);
+  await browser.close();page=await open();
+  const chord=await page.evaluate(async id=>{
+    const a=MusicStudio,r=a.indexedDbRepository();a.setRepository(r);await a.refresh();a.openMidiEditor(id);
+    const channel=Array.from({length:24000},(_,i)=>[60,64,67].reduce((v,p)=>v+.15*Math.sin(2*Math.PI*440*2**((p-69)/12)*i/48000),0));
+    return Array.from(new Uint8Array(a.pcmEncodeWav({sampleRate:48000,channels:[channel]})));
+  },id);
+  const picker=page.locator('input[aria-label="端末内で採譜するWAV"]');
+  await picker.waitFor({state:'attached'});
+  page.once('dialog',d=>d.accept());
+  await picker.setInputFiles({name:'chord.wav',mimeType:'audio/wav',buffer:Buffer.from(chord)});
+  await page.waitForFunction(id=>MusicStudio.state.projects.some(p=>p.projectId!==id&&p.projectName.includes('chord')),id);
+  await browser.close();page=await open();
+  const persisted=await page.evaluate(async id=>{
+    const a=MusicStudio,r=a.indexedDbRepository();a.setRepository(r);await a.refresh();
+    const old=await r.get(id),song=a.state.projects.find(p=>p.projectId!==id&&p.projectName.includes('chord'));
+    return [old.productionNotes,old.pcmMix.assets.length,song.midiData.tracks.flatMap(t=>t.notes.map(n=>n.pitch)).sort()];
+  },id);
+  assert.deepEqual(persisted,['秘密のメモ',1,[60,64,67]]);
+  console.log('OK: offline WAV chord, confirmed MIDI in a separate song and Chromium restart');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('OK: responsive handoff, clipboard, credits, PCM rejection, mismatch cancel, additive import, restart, draft lyrics, no external requests');
 }finally{await browser?.close();server.close();fs.rmSync(profile,{recursive:true,force:true})}})().catch(e=>{console.error(e,errors,external);process.exitCode=1});

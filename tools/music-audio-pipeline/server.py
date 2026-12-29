@@ -822,6 +822,86 @@ def process_transcription(source, work_dir, mode="polyphonic", instrument=None):
             'midiFileName': midi.name, 'midiBase64': base64.b64encode(raw).decode('ascii')}
 
 
+# Explicitly negotiated by updated clients. Old clients keep the bounded JSON format.
+STEM_STREAM_TYPE = 'application/vnd.nova.stems-v1'
+STEM_STREAM_LIMIT = 512 * 1024 * 1024
+
+
+def convert_stem_pcm(source, dest, expected):
+    """Convert a WAV in aligned windows. Halo samples keep the FIR continuous."""
+    import wave
+    import numpy as np
+    from scipy.signal import resample_poly
+
+    frames, channels, width = expected
+    block = 147 * 1500
+    with wave.open(str(source), 'rb') as reader, wave.open(str(dest), 'wb') as writer:
+        writer.setparams((channels, 2, 48000, 0, 'NONE', ''))
+        if (reader.getnframes(), reader.getnchannels(), reader.getsampwidth()) != expected or reader.getframerate() != 44100:
+            raise ValueError('changed-stem-output')
+        for start in range(0, frames, block):
+            # 147 input samples map to exactly 160 output samples at 48 kHz.
+            first = max(0, start - 147)
+            end = min(start + block, frames)
+            count = min(end + 147, frames) - first
+            reader.setpos(first)
+            raw = reader.readframes(count)
+            if len(raw) != count * width * channels:
+                raise ValueError('truncated-stem-output')
+            if width == 3:
+                b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+                samples = ((b[:, 2] << 24) | (b[:, 1] << 16) | (b[:, 0] << 8)) >> 8
+            else:
+                samples = np.frombuffer(raw, dtype='<i2' if width == 2 else '<i4')
+            pcm = samples.reshape(-1, channels).astype(np.float32) / float(1 << (8 * width - 1))
+            filtered = resample_poly(pcm, 160, 147, axis=0)
+            offset = (start - first) * 160 // 147
+            take = ((end - start) * 160 + 146) // 147
+            output = filtered[offset:offset + take]
+            writer.writeframesraw(np.clip(np.rint(output * 32768), -32768, 32767).astype('<i2').tobytes())
+
+
+def prepare_stem_stream(source, stem_root, work_dir):
+    import wave
+    if STRICT_BOOTSTRAP:
+        raise ValueError('packaged-stem-receipt-not-supported')
+    reference = None
+    inputs = []
+    for role in STEM_NAMES:
+        path = stem_root / (role + '.wav')
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('missing-or-linked-stem-output')
+        with wave.open(str(path), 'rb') as reader:
+            info = (reader.getnframes(), reader.getnchannels(), reader.getsampwidth())
+            if reader.getframerate() != 44100 or info[0] < 1 or info[1] not in (1, 2) or info[2] not in (2, 3, 4):
+                raise ValueError('invalid-stem-wav-format')
+            if reference and info != reference:
+                raise ValueError('stem-timeline-mismatch')
+            reference = info
+        inputs.append((role, path))
+    frames = (reference[0] * 160 + 146) // 147
+    size = 44 + frames * reference[1] * 2
+    if size * len(inputs) > STEM_STREAM_LIMIT:
+        raise ValueError('stem-stream-budget')
+    if shutil.disk_usage(work_dir).free < size * len(inputs) + 1024 * 1024:
+        raise ValueError('stem-stream-insufficient-storage')
+    export = work_dir / 'stem-transfer'
+    export.mkdir()
+    rows, files = [], []
+    for role, path in inputs:
+        dest = export / path.name
+        convert_stem_pcm(path, dest, reference)
+        if dest.stat().st_size != size:
+            raise ValueError('invalid-stem-conversion-size')
+        files.append(dest)
+        rows.append(dict(name=role, fileName=dest.name, frames=frames, channels=reference[1],
+                         sampleRate=48000, byteLength=size, sha256=file_sha256(dest)))
+    header = json.dumps(dict(ok=True, pipelineRevision=PIPELINE_REVISION, localOnly=True,
+        strictRuntime=False, model='htdemucs_6s', sourceSha256=file_sha256(source),
+        audioStems=rows), separators=(',', ':')).encode('ascii')
+    return len(header).to_bytes(4, 'big') + header, files
+
+
 def process_stems(source, work_dir):
     # The packaged protocol currently authenticates MIDI only. Never downgrade it
     # to publish unauthenticated WAVs under a strict native session.
@@ -996,6 +1076,24 @@ class Handler(BaseHTTPRequestHandler):
                     REQUEST_RECEIPTS.bound = RUNTIME_EVIDENCE_MODULE.BoundProcessingReceipt(binding,
                         timeout=min(300,float(os.environ['NOVA_LIFECYCLE_DEADLINE'])-__import__('time').monotonic()))
                     REQUEST_RECEIPTS.calls = RUNTIME_EVIDENCE_MODULE.ProcessingReceipt(RUNTIME_INVENTORY.root, RUNTIME_EVIDENCE_CONTRACT)
+                if (self.path == "/process-stems" and not STRICT_BOOTSTRAP and
+                        self.headers.get("Accept") == STEM_STREAM_TYPE):
+                    stem_root = run_demucs(source, work_dir / 'demucs')
+                    header, files = prepare_stem_stream(source, stem_root, work_dir)
+                    try:
+                        self.send_response(200)
+                        self._cors()
+                        self.send_header("Content-Type", STEM_STREAM_TYPE)
+                        self.send_header("Content-Length", str(len(header) + sum(p.stat().st_size for p in files)))
+                        self.end_headers()
+                        self.wfile.write(header)
+                        for path in files:
+                            with path.open('rb') as stream:
+                                shutil.copyfileobj(stream, self.wfile, 256 * 1024)
+                    except OSError:
+                        # A partial stream is rejected by the reader. Never append a JSON error.
+                        self.close_connection = True
+                    return
                 payload = (process_stems(source, work_dir) if self.path == "/process-stems" else
                            process_transcription(source, work_dir, transcription_mode, transcription_instrument) if self.path == "/transcribe" else
                            process_audio(source, work_dir))
