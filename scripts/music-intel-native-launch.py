@@ -30,32 +30,75 @@ started = time.monotonic()
 owned = []
 output = b''
 selector = selectors.DefaultSelector()
-selector.register(child.stdout, selectors.EVENT_READ)
+errors = b''
+for stream in (child.stdout, child.stderr):
+    os.set_blocking(stream.fileno(), False)
+    selector.register(stream, selectors.EVENT_READ)
+
+
+def pump(timeout):
+    # A descendant may inherit a pipe and keep it open after the launcher exits.
+    # Only read available bytes. Never wait for EOF to report an early exit.
+    global output, errors
+    for key, _ in selector.select(timeout):
+        try:
+            chunk = os.read(key.fd, 16384)
+        except BlockingIOError:
+            continue
+        if not chunk:
+            selector.unregister(key.fileobj)
+        elif key.fileobj is child.stderr:
+            errors = (errors + chunk)[-4096:]
+        else:
+            output += chunk
+            if len(output) > 16384:
+                raise ValueError('Native readiness output budget')
+
+
+def diagnostic(message):
+    global errors
+    # A pipe may still contain buffered output. Bound the read even if another
+    # process has inherited the descriptor and continues writing to it.
+    for _ in range(64):
+        try:
+            chunk = os.read(child.stderr.fileno(), 16384)
+        except BlockingIOError:
+            break
+        if not chunk:
+            break
+        errors = (errors + chunk)[-4096:]
+    return message + ': ' + errors.decode(errors='replace')[-4096:]
+
+
 try:
+    print('Waiting for the native document and packaged engine', file=sys.stderr, flush=True)
     while time.monotonic() - started < 240:
-        if child.poll() is not None: raise RuntimeError('App exited before native startup: ' + child.stderr.read(4096).decode(errors='replace'))
-        lines = subprocess.check_output(['/bin/ps', '-axo', 'pid=,ppid=,command='], text=True).splitlines()
+        pump(.1)
+        if child.poll() is not None:
+            pump(0)
+            raise RuntimeError(diagnostic('App exited before native startup (exit %d)' % child.returncode))
+        lines = subprocess.check_output(['/bin/ps', '-axo', 'pid=,ppid=,command='], text=True, timeout=10).splitlines()
         owned = [line.strip() for line in lines if len(line.split(None, 2)) == 3 and line.split(None, 2)[1] == str(child.pid)]
-        if selector.select(.1):
-            output += os.read(child.stdout.fileno(), 4096)
-            if len(output) > 16384: raise ValueError('Native readiness output budget')
         if any(native in line for line in owned) and b'NOVA_PACKAGE_NATIVE_SAVE_API_READY\n' in output:
             with urllib.request.urlopen('http://127.0.0.1:8765/__nova_generation/status', timeout=3) as response:
                 status = json.load(response)
             if not status['composer'] or not status['singer']: raise ValueError('Incomplete packaged engine')
             break
-        time.sleep(.2)
-    else: raise TimeoutError('Native package startup deadline')
+        # Drain startup messages between process samples, even on noisy launches.
+        next_sample = time.monotonic() + .2
+        while child.poll() is None and time.monotonic() < next_sample:
+            pump(max(0, next_sample - time.monotonic()))
+    else: raise TimeoutError(diagnostic('Native package startup deadline'))
+    print('Native document and engine ready; requesting shutdown', file=sys.stderr, flush=True)
     child.send_signal(signal.SIGTERM)
-    try:
-        child.wait(timeout=45)
-    except subprocess.TimeoutExpired as error:
-        while selector.select(0):
-            chunk = os.read(child.stdout.fileno(), 4096)
-            if not chunk: break
-            output += chunk
-        raise RuntimeError('Native save-gated exit failed: ' + output[-4096:].decode(errors='replace')) from error
-    if child.returncode != 0: raise RuntimeError('App launcher did not stop cleanly')
+    stop_deadline = time.monotonic() + 45
+    while child.poll() is None and time.monotonic() < stop_deadline:
+        pump(.1)
+    if child.poll() is None:
+        raise RuntimeError(diagnostic('Native save-gated exit failed: ' + output[-4096:].decode(errors='replace')))
+    if child.returncode != 0:
+        pump(0)
+        raise RuntimeError(diagnostic('App launcher did not stop cleanly'))
     try:
         urllib.request.urlopen('http://127.0.0.1:8765/__nova_generation/status', timeout=1)
     except OSError: pass
