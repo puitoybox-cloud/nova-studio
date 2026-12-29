@@ -52,6 +52,9 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#musicHandoff [data-total]').textContent.includes('合計 5'));
   await loc('provider').selectOption('NOVA');await loc('save').click();
   await page.waitForFunction(()=>document.querySelector('#musicHandoff [data-total]').textContent.includes('NOVA 1件'));
+  assert.match(await loc('monthly').textContent(),/Flow Music.*失敗 1.*5 C/);
+  await loc('scope').selectOption('all');
+  assert.match(await loc('monthly').textContent(),/NOVA.*失敗 1.*0 C/);
   await loc('close').click();
   await page.setViewportSize({width:1180,height:820});
   await start();await loc('return').locator('summary').click();
@@ -67,15 +70,17 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>MusicStudio.state.projects[0].pcmMix?.assets.length||0),0);
   await loc('wave').setInputFiles(first);
   await page.waitForFunction(()=>document.querySelector('#musicHandoff [data-info]').textContent.includes('一致'));
+  assert.match(await loc('info').textContent(),/16 bit PCM/);
+  await loc('part').fill('ピアノ');
   await loc('add').click();
   await page.waitForFunction(()=>MusicStudio.state.projects[0].pcmMix?.assets.length===1);
   await browser.close();page=await open();
   const stored=await page.evaluate(async id=>{
     const a=MusicStudio,r=a.indexedDbRepository();a.setRepository(r);await a.refresh();
     const p=await r.get(id);a.openMidiEditor(id);
-    return [p.pcmMix.assets[0].original.channels[0].length,p.productionNotes,p.midiData.tracks[0].notes[0].pitch];
+    return [p.pcmMix.assets[0].name.includes('ピアノ'),p.pcmMix.assets[0].original.channels[0].length,p.productionNotes,p.midiData.tracks[0].notes[0].pitch];
   },id);
-  assert.deepEqual(stored,[4800,'秘密のメモ',60]);
+  assert.deepEqual(stored,[true,4800,'秘密のメモ',60]);
   await start();await page.waitForFunction(()=>document.querySelector('#musicHandoff [data-total]').textContent.includes('合計 5'));
   await loc('task').selectOption('lyrics');await loc('words').fill('あ');await loc('apply').click();
   await page.waitForSelector('#musicLyricsForm textarea[name=text]',{state:'attached'});
